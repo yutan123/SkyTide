@@ -2,8 +2,10 @@ import 'builtin_generation_settings.dart';
 import 'chat_api_endpoint.dart';
 import 'chat_model_selection.dart';
 import 'platform_editor.dart';
+import 'builtin_platform_editor.dart';
 import 'platform_editor_form.dart';
 import 'plugin_service.dart';
+import 'plugin_reply_draft.dart';
 import 'proactive_request_gate.dart';
 import 'native_background_coordinator.dart';
 import 'global_notice.dart';
@@ -360,6 +362,10 @@ class AIManager {
                 task == AIRequestTask.chat && !diaryTask && !quoteTask
                 ? await PluginService.instance.takePrompts(botId)
                 : (persistent: '', once: '');
+            final replyInterceptors =
+                (persistResponse || nativeOwnsDelivery) && !task.internal
+                ? await PluginService.instance.replyInterceptors(botId)
+                : const <String>[];
             try {
               Map<String, dynamic>? lastFailure;
               var attempted = 0;
@@ -408,6 +414,7 @@ class AIManager {
                     // 部分服务商在非流式模式下长期不返回，聊天室最终只看到超时。
                     onDelta: onDelta,
                     showInnerThoughtFirst: showInnerThoughtFirst,
+                    replyInterceptors: replyInterceptors,
                     onPreviewReset: onPreviewReset,
                     onToolProgress: onToolProgress == null
                         ? null
@@ -951,6 +958,7 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
     AICancellationToken? cancellationToken,
     void Function(String delta)? onDelta,
     required bool showInnerThoughtFirst,
+    required List<String> replyInterceptors,
     void Function()? onPreviewReset,
     required void Function() onToolExecutionStarted,
     void Function(Map<String, dynamic> message)? onToolProgress,
@@ -1036,7 +1044,10 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
     // The provider may put the thought after some body text, even within the
     // same chunk. Keep SSE enabled, but let the foreground queue reveal the
     // complete reply in order instead of publishing speculative body text.
-    final holdBodyPreview = showInnerThoughtFirst && innerThoughtEnabled;
+    // An interceptor must also see the draft before any public preview.
+    final holdBodyPreview =
+        replyInterceptors.isNotEmpty ||
+        (showInnerThoughtFirst && innerThoughtEnabled);
     final previewDelta = holdBodyPreview ? null : onDelta;
     if (holdBodyPreview) onPreviewReset?.call();
     if (task.internal) {
@@ -1254,7 +1265,8 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
               includeEmotion: true,
               platformEditing: task == AIRequestTask.chat && !diaryTask &&
                   !quoteTask && !isVoiceCall && activeGame == null &&
-                  onDelta != null && platformEditorInForeground,
+                  onDelta != null && platformEditorInForeground &&
+                  await BuiltinPlatformEditor.enabled(),
               allowSticker: stickerEmotions.isNotEmpty,
               stickerTypes: stickerEmotions.toSet(),
             )
@@ -2470,10 +2482,50 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
         // 语音模态处理：TTS 生成改为后台执行，绝不阻塞文本回复，
         // 否则 TTS 请求最长 20 秒会卡死整个发送链路，导致"发送没反应/无气泡"。
         token?.throwIfCancelled();
+        final segmented =
+            !forceSingleReply &&
+            (await db.getKV('segmented_reply_enabled')) != 'false';
+        var segments = replyText.isEmpty && replyInterceptors.isNotEmpty
+            ? <String>[]
+            : segmented
+            ? splitChatReplySegments(replyText)
+            : <String>[replyText];
+        var explicitSegments = false;
+        var textOnly = false;
+        var sticker = toolSticker;
+        if (replyInterceptors.isNotEmpty) {
+          final draft = await PluginService.instance.interceptReply(
+            replyInterceptors,
+            PluginReplyDraft(
+              botId: botId,
+              messages: segments,
+              hasMedia: generatedImagePath != null || toolSticker != null,
+              hasInnerThought:
+                  innerThoughtEnabled && innerThought?.isNotEmpty == true,
+            ),
+            checkActive: token?.throwIfCancelled,
+          );
+          await token?.checkRequestAllowed();
+          if (draft.suppressReply) {
+            if (persistResponse &&
+                beginResponseCommit != null &&
+                !beginResponseCommit()) {
+              throw const AICancelledException();
+            }
+            return {'success': true, 'silent': true, 'reply': '', 'usage': usage};
+          }
+          explicitSegments = draft.rewritten;
+          if (draft.rewritten) replyText = draft.messages.join('\n');
+          segments = draft.messages;
+          if (draft.hideInnerThought) innerThought = null;
+          textOnly = draft.hideMedia;
+          if (textOnly) {
+            generatedImagePath = null;
+            sticker = null;
+          }
+        }
         final ts = DateTime.now().millisecondsSinceEpoch;
         final msgId = 'msg_a_${ts + 1}';
-        final persistedSticker = toolSticker;
-        Map<String, dynamic>? sticker = persistedSticker;
         String? audioPath;
         if (persistResponse) {
           final shouldVoice =
@@ -2481,7 +2533,11 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
               ttsModel.isNotEmpty &&
               (toolRequestedVoice || randomVoice) &&
               (!allowTools || voiceSpeechStyle != null);
-          if (shouldVoice) {
+          // Do not collapse a plugin's explicit multi-message replacement.
+          if (shouldVoice &&
+              !textOnly &&
+              replyText.isNotEmpty &&
+              (!explicitSegments || segments.length <= 1)) {
             audioPath = await _generateTTS(
               replyText,
               ttsModel,
@@ -2491,13 +2547,7 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
           }
         }
         final hasInnerThought = innerThought?.isNotEmpty == true;
-        final segmented =
-            !forceSingleReply &&
-            audioPath == null &&
-            (await db.getKV('segmented_reply_enabled')) != 'false';
-        final segments = segmented
-            ? splitChatReplySegments(replyText)
-            : <String>[replyText];
+        if (audioPath != null && audioPath.isNotEmpty) segments = [replyText];
         final replyGroupId = 'reply_$ts';
         final persistedMessages = <Map<String, dynamic>>[];
 
@@ -4569,7 +4619,7 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
       Map<String, dynamic> result;
       try {
         if (PlatformEditor.isRobotTool(name)) {
-          // Native approvals and form responses never pass through plugin hooks.
+          // Native edits and form responses never pass through plugin hooks.
           final function = call['function'] as Map;
           final args = _decodeToolArguments(function['arguments']);
           final editing = name == 'skytide_edit';

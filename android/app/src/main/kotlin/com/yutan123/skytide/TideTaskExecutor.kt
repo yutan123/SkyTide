@@ -149,7 +149,10 @@ object TideTaskExecutor {
                     return@transaction
                 }
                 val response = result.getOrNull()
-                val sent = response != null && !response.optBoolean("silent") && (response.optString("reply").isNotBlank() || response.optString("image_path").isNotBlank() || response.optJSONObject("sticker") != null)
+                val sent = response != null && !response.optBoolean("silent") &&
+                    (response.optString("reply").isNotBlank() || response.optString("image_path").isNotBlank() ||
+                        response.optJSONObject("sticker") != null ||
+                        (response.optString("inner_thought").isNotBlank() && TideStore.kv(db, "inner_thought_enabled") == "true"))
                 if (sent) {
                     publishMessage(db, botId, taskConfig.getString("task_id"), response!!.optString("reply"), executionId, response)
                     val count = TideStore.kv(db, "proactive_unanswered_$botId")?.toIntOrNull() ?: 0

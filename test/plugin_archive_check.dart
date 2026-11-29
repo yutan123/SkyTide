@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:skytide/plugin_archive.dart';
+import 'package:skytide/plugin_contract.dart';
 
 // Builds real ZIP records to preserve duplicate names and inconsistent headers.
 class Entry {
@@ -84,6 +85,21 @@ Future<void> main() async {
     Entry('manifest.json', utf8.encode(jsonEncode({...manifest, ...?changes}))),
     Entry('main.js', utf8.encode('// infrastructure test fixture')),
   ];
+  for (final id in [
+    PluginContract.builtinPlatformEditorId,
+    PluginContract.builtinPlatformEditorId.toUpperCase(),
+    'tidebot.builtin.platform-editor',
+  ]) {
+    try {
+      PluginArchive.decode(
+        zip(base({'id': id})),
+        expectedMarketId: PluginArchive.marketId(id),
+      );
+      throw StateError('Built-in ID can be installed: $id');
+    } on FormatException {
+      checks++;
+    }
+  }
   final wrapped = base()
       .map((entry) => Entry('repo-commit/${entry.name}', entry.bytes))
       .toList();
@@ -282,6 +298,15 @@ Future<void> main() async {
   );
   rejects(base({'entry': 'missing.js'}));
   rejects(base({'apiVersion': 2}));
+  rejects(base({
+    'hooks': ['chat.reply.before'],
+    'permissions': ['chat.read', 'chat.send'],
+  }));
+  accepts(base({
+    'hooks': ['chat.reply.before'],
+    'permissions': ['chat.reply.intercept', 'chat.send', 'tasks'],
+    'requiredCapabilities': ['chat.reply.intercept', 'chat.scheduleText'],
+  }));
   rejects(
     base({
       'networkOrigins': ['https://example.com/path'],

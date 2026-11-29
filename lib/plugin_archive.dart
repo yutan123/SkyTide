@@ -223,6 +223,7 @@ class PluginArchive {
         (!hasProgram && !appearanceOnly)) {
       throw const FormatException('插件 manifest 的 id/name/version/entry 无效');
     }
+    PluginContract.requireExternalPackage(id);
     if (!{'script', 'commonjs'}.contains(m['entryFormat'] ?? 'script'))
       throw const FormatException('entryFormat 必须为 script/commonjs');
     for (final field in ['modules', 'resources']) {
@@ -335,6 +336,12 @@ class PluginArchive {
           (item) => !PluginMediaContract.permissions.contains(item),
         )) {
       throw const FormatException('permissions 包含不支持的权限');
+    }
+    if (hooks.contains('chat.reply.before') &&
+        !permissions.contains('chat.reply.intercept')) {
+      throw const FormatException(
+        'chat.reply.before 需要 chat.reply.intercept 权限',
+      );
     }
     final endpoints = m['networkEndpoints'] ?? [];
     if (endpoints is! List ||

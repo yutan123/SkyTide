@@ -5,6 +5,7 @@ import 'package:archive/archive.dart';
 import 'package:flutter/foundation.dart';
 import 'db.dart';
 import 'plugin_archive.dart';
+import 'plugin_contract.dart';
 import 'plugin_operation.dart';
 import 'plugin_market_routes.dart';
 import 'plugin_market_version.dart';
@@ -117,6 +118,7 @@ class PluginMarket extends ChangeNotifier {
     final root = jsonDecode(text) as Map<String, dynamic>;
     final list = (root['plugins'] as List)
         .map((v) => MarketPlugin(Map<String, dynamic>.from(v as Map)))
+        .where((plugin) => !PluginContract.isBuiltIn(plugin.id))
         .toList();
     if (list.map((p) => p.id).toSet().length != list.length) {
       throw const FormatException('市场包含重复插件 ID');

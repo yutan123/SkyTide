@@ -40,6 +40,25 @@
         getRecentMessages: (options = {}) => call('chat.getRecentMessages', options),
         getUnreadCount: () => call('chat.getUnreadCount'),
         sendText: options => call('chat.sendText', options),
+        sendTextBatch: async messages => {
+          if (!Array.isArray(messages) || messages.length === 0) {
+            throw new Error('sendTextBatch requires a non-empty array');
+          }
+          const ids = new Set();
+          const batch = Array.from(messages, item => {
+            const {requestId, text} = item || {};
+            if (typeof requestId !== 'string' || !requestId.trim() || requestId.length > 128 ||
+                ids.has(requestId) || typeof text !== 'string' || !text.trim() || text.length > 16000) {
+              throw new Error('Invalid text or duplicate requestId in sendTextBatch');
+            }
+            ids.add(requestId);
+            return {requestId, text};
+          });
+          const receipts = [];
+          for (const message of batch) receipts.push(await call('chat.sendText', message));
+          return receipts;
+        },
+        scheduleText: options => call('chat.scheduleText', options),
         sendCard: options => call('chat.sendCard', options),
         storage: Object.freeze({
           get: key => call('botStorage.get', {key}),
@@ -147,7 +166,7 @@
     platform: Object.freeze({
       execute: (operation, args = {}) => rpc('platform.execute', { operation, arguments: args }),
     }),
-    capabilities: Object.freeze(['chat.read', 'chat.send', 'chat.files', 'media.download', 'invocation.context', 'modules.commonjs', 'resources.read', 'ui.web', 'events.chat', 'tasks', 'notifications', 'network.transfer', 'media.requestHeaders', 'network.originPatterns', 'files', 'network.files', 'media.process', 'schema.nested', 'config.ui', 'storage.large', 'tasks.recurring', 'workers', 'runtime.sleep', 'database', 'database.vector', 'ai', 'commands', 'chat.messageActions', 'events.priority', 'network.sockets', 'network.websocket', 'network.stream', 'network.binary', 'network.endpoints', 'crypto', 'auth.pkce', 'auth.oauth', 'credentials', 'background.send', 'background.generate', 'context.inject', 'context.prompts', 'platform.editor']),
+    capabilities: Object.freeze(['chat.reply.intercept', 'chat.scheduleText', 'chat.read', 'chat.send', 'chat.files', 'media.download', 'invocation.context', 'modules.commonjs', 'resources.read', 'ui.web', 'events.chat', 'tasks', 'notifications', 'network.transfer', 'media.requestHeaders', 'network.originPatterns', 'files', 'network.files', 'media.process', 'schema.nested', 'config.ui', 'storage.large', 'tasks.recurring', 'workers', 'runtime.sleep', 'database', 'database.vector', 'ai', 'commands', 'chat.messageActions', 'events.priority', 'network.sockets', 'network.websocket', 'network.stream', 'network.binary', 'network.endpoints', 'crypto', 'auth.pkce', 'auth.oauth', 'credentials', 'background.send', 'background.generate', 'context.inject', 'context.prompts', 'platform.editor']),
     chat: Object.freeze({
       getContext: context => context.chat.getContext(),
       getBotInfo: context => context.chat.getBotInfo(),

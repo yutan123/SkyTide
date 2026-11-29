@@ -18,6 +18,8 @@ class PluginTaskSqlTests(unittest.TestCase):
         self.db.execute("INSERT INTO plugin_tasks(plugin_id,id,bot_id,due_at,payload,state) VALUES ('p','legacy','b',1000,'null','pending')")
         migration = re.search(r"txn.execute\(\s*'([^']*ALTER TABLE[^']*)'\s*,?\s*\)", SOURCE)
         self.db.execute(migration.group(1))
+        kind = re.search(r'ALTER TABLE plugin_tasks ADD COLUMN kind[^"]+', SOURCE)
+        self.db.execute(kind.group(0))
         self.recovery = [strings(match) for match in re.findall(r"txn.rawUpdate\(\s*((?:'[^']*'\s*)+),", SOURCE)]
 
     def tearDown(self):
@@ -26,6 +28,7 @@ class PluginTaskSqlTests(unittest.TestCase):
     def test_existing_tasks_survive_migration(self):
         row = self.db.execute('SELECT * FROM plugin_tasks').fetchone()
         self.assertEqual(row['interval_ms'], 0)
+        self.assertEqual(row['kind'], 'event')
         self.assertEqual(row['payload'], 'null')
         self.assertEqual(row['state'], 'pending')
 

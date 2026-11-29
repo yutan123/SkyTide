@@ -3062,18 +3062,18 @@ class DBManager {
   }
 
   // 查询记忆 (memories 表)
+  // Legacy backups may still contain an enabled column; it no longer gates
+  // a personal world-book entry. Deletion and expiry still apply.
   Future<List<Map<String, dynamic>>> queryMemories(
     String botId, {
     String? type,
     int? limit,
     bool includeExpired = false,
-    bool includeDisabled = false,
   }) async {
     final db = await database;
     final now = DateTime.now().millisecondsSinceEpoch;
     final whereParts = <String>[
       'bot_id = ?', 'COALESCE(is_deleted, 0) = 0',
-      if (!includeDisabled) 'enabled = 1',
     ];
     final whereArgs = <dynamic>[botId];
     if (type != null) {

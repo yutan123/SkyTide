@@ -302,13 +302,26 @@ Future<void> main() async {
         'invalid signature $kind',
       );
     }
-    final quota = make();
+    final bulk = make(plugin: 'bulk.plugin');
+    final expected = List.generate(32, (index) => 'batch-$index');
+    final delivered = <String>[];
+    for (final text in expected) {
+      final receipt = await call(bulk, 'chat.sendText', {
+        'text': text,
+        'requestId': text,
+      });
+      delivered.add(host.rows[receipt['messageId']]!['content'] as String);
+    }
+    check(
+      delivered.join(',') == expected.join(','),
+      'more than ten text messages in one session',
+    );
     for (var i = 0; i < 10; i++) {
-      await call(quota, 'chat.sendText', {'text': 'q', 'requestId': 'quota$i'});
+      await call(bulk, 'chat.sendCard', {'title': 'q', 'requestId': 'quota$i'});
     }
     await rejects(
-      () => call(quota, 'chat.sendText', {'text': 'q', 'requestId': 'quota10'}),
-      'message quota',
+      () => call(bulk, 'chat.sendCard', {'title': 'q', 'requestId': 'quota10'}),
+      'non-text quota still enforced',
     );
     await a.close();
     check(await File(imagePath).exists(), 'session cleanup keeps sent media');

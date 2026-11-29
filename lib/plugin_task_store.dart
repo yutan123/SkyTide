@@ -16,6 +16,11 @@ class PluginTaskStore {
     );
     await db.transaction((txn) async {
       final columns = await txn.rawQuery('PRAGMA table_info(plugin_tasks)');
+      if (!columns.any((row) => row['name'] == 'kind')) {
+        await txn.execute(
+          "ALTER TABLE plugin_tasks ADD COLUMN kind TEXT NOT NULL DEFAULT 'event'",
+        );
+      }
       if (!columns.any((row) => row['name'] == 'interval_ms')) {
         await txn.execute(
           'ALTER TABLE plugin_tasks ADD COLUMN interval_ms INTEGER NOT NULL DEFAULT 0',
@@ -27,7 +32,12 @@ class PluginTaskStore {
     );
   }
 
-  static Future<void> schedule(String pluginId, String botId, Map args) async {
+  static Future<void> schedule(
+    String pluginId,
+    String botId,
+    Map args, {
+    bool sendText = false,
+  }) async {
     final id = args['id'];
     final due = args['at'];
     final now = DateTime.now().millisecondsSinceEpoch;
@@ -38,7 +48,9 @@ class PluginTaskStore {
         due > now + const Duration(days: 365).inMilliseconds) {
       throw const FormatException('任务 id 无效或 at 不在未来一年内');
     }
-    final interval = PluginTaskTiming.interval(args['intervalMs']);
+    final interval = sendText
+        ? 0
+        : PluginTaskTiming.interval(args['intervalMs']);
     final payload = jsonEncode(args['payload']);
     if (utf8.encode(payload).length > 16384)
       throw const FormatException('任务 payload 超过 16 KiB');
@@ -52,8 +64,17 @@ class PluginTaskStore {
       if ((count.first['n'] as int) >= 100)
         throw StateError('每个插件最多保留 100 个活动任务');
       await db.rawInsert(
-        'INSERT INTO plugin_tasks (plugin_id,id,bot_id,due_at,payload,state,interval_ms) VALUES (?,?,?,?,?,?,?)',
-        [pluginId, id, botId, due, payload, 'pending', interval],
+        'INSERT INTO plugin_tasks (plugin_id,id,bot_id,due_at,payload,state,interval_ms,kind) VALUES (?,?,?,?,?,?,?,?)',
+        [
+          pluginId,
+          id,
+          botId,
+          due,
+          payload,
+          'pending',
+          interval,
+          sendText ? 'sendText' : 'event',
+        ],
       );
     });
   }
@@ -79,12 +100,15 @@ class PluginTaskStore {
       changes['payload'] = value;
     }
     if (changes.isEmpty) throw const FormatException('没有可修改的任务字段');
+    final timeOnly = changes.length == 1 && changes.containsKey('due_at');
     await ensure();
     final db = await DBManager().database;
     return await db.update(
           'plugin_tasks',
           changes,
-          where: 'plugin_id = ? AND bot_id = ? AND id = ? AND state = ?',
+          where:
+              'plugin_id = ? AND bot_id = ? AND id = ? AND state = ?'
+              "${timeOnly ? '' : " AND kind = 'event'"}",
           whereArgs: [pluginId, botId, id, 'pending'],
         ) >
         0;
@@ -110,7 +134,15 @@ class PluginTaskStore {
     final db = await DBManager().database;
     return db.query(
       'plugin_tasks',
-      columns: ['id', 'due_at', 'state', 'attempts', 'error', 'interval_ms'],
+      columns: [
+        'id',
+        'due_at',
+        'state',
+        'attempts',
+        'error',
+        'interval_ms',
+        'kind',
+      ],
       where: 'plugin_id = ? AND bot_id = ?',
       whereArgs: [pluginId, botId],
       orderBy: 'due_at DESC',

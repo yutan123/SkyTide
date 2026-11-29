@@ -35,7 +35,7 @@ function host() {
 
 test('platform editor uses the dedicated host RPC and returns a denial unchanged', async () => {
   const h = host();
-  h.run("tide.registerTool('edit', () => tide.platform.execute('worldBook.update', {robotId: 'b', id: 'w', enabled: false}))");
+  h.run("tide.registerTool('edit', () => tide.platform.execute('worldBook.update', {robotId: 'b', id: 'w', importance: 5}))");
   const pending = h.call('tool', 'edit', {});
   await h.tick();
   assert.equal(h.context.tide.capabilities.includes('platform.editor'), true);
@@ -44,7 +44,7 @@ test('platform editor uses the dedicated host RPC and returns a denial unchanged
   assert.equal(method, 'platform.execute');
   assert.deepEqual(args, {
     operation: 'worldBook.update',
-    arguments: {robotId: 'b', id: 'w', enabled: false},
+    arguments: {robotId: 'b', id: 'w', importance: 5},
   });
   const denied = {ok: false, error: 'cancelled'};
   h.context.__tideResolve(id, denied, null);

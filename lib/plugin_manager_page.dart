@@ -11,6 +11,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'plugin_market_version.dart';
 
 import 'db.dart';
+import 'plugin_contract.dart';
 import 'plugin_package_files.dart';
 import 'plugin_launch_spec.dart';
 import 'plugin_config_dialog.dart';
@@ -153,6 +154,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
   }
 
   MarketPlugin? _marketUpdate(Map<String, dynamic> row) {
+    if (PluginContract.isBuiltIn(row['id'] as String)) return null;
     for (final plugin in PluginMarket.instance.plugins) {
       if (plugin.id == row['id'] &&
           plugin.newerThan(row['version'].toString())) {
@@ -282,7 +284,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
   Future<void> _reload() async {
     try {
       await PluginService.instance.initialize();
-      final rows = await PluginSystem.instance.list();
+      final rows = await PluginSystem.instance.list(includeBuiltIn: true);
       final packs = <String, TidePluginPackage>{};
       for (final row in rows) {
         try {
@@ -295,6 +297,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
       }
       final readmes = <String, File>{};
       for (final entry in packs.entries) {
+        if (PluginContract.isBuiltIn(entry.key)) continue;
         await for (final entity in entry.value.directory.list(
           followLinks: false,
         )) {
@@ -840,7 +843,8 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                     : '未启用',
                 style: TextStyle(fontSize: 12, color: theme.textWeak),
               ),
-              if (pack != null) ...[
+              if (pack != null &&
+                  !PluginContract.isBuiltIn(row['id'] as String)) ...[
                 const SizedBox(height: 8),
                 Text(
                   '工具 ${(pack.manifest['tools'] as List? ?? []).length} 个',
@@ -1049,6 +1053,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
   Widget _card(Map<String, dynamic> row) {
     final theme = TideTheme.of(context);
     final id = row['id'] as String;
+    final builtIn = PluginContract.isBuiltIn(id);
     final pack = _packages[id];
     final update = _marketUpdate(row);
     final enabled = row['enabled'] == 1;
@@ -1246,21 +1251,22 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                           _busy ? null : () => _devicePermissions(pack),
                         ),
                       ),
-                    SizedBox(
-                      height: 32,
-                      width: 48,
-                      child: _action(
-                        Icons.upgrade_rounded,
-                        '从本地 ZIP 更新',
-                        _busy
-                            ? null
-                            : () => _operate(
-                                () => _update(row),
-                                cancellable: true,
-                                label: '正在更新插件…',
-                              ),
+                    if (!builtIn)
+                      SizedBox(
+                        height: 32,
+                        width: 48,
+                        child: _action(
+                          Icons.upgrade_rounded,
+                          '从本地 ZIP 更新',
+                          _busy
+                              ? null
+                              : () => _operate(
+                                  () => _update(row),
+                                  cancellable: true,
+                                  label: '正在更新插件…',
+                                ),
+                        ),
                       ),
-                    ),
                   ],
                 ),
                 const SizedBox(height: 4),
@@ -1309,7 +1315,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                         '查看自述文件',
                         _busy ? null : () => _showReadme(id),
                       ),
-                    if (pack != null)
+                    if (pack != null && !builtIn)
                       _action(
                         Icons.group_outlined,
                         '选择启用的机器人',
@@ -1337,12 +1343,13 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                                 ),
                               ),
                       ),
-                    _action(
-                      Icons.delete_outline_rounded,
-                      '卸载插件',
-                      _busy ? null : () => _remove(row),
-                      destructive: true,
-                    ),
+                    if (!builtIn)
+                      _action(
+                        Icons.delete_outline_rounded,
+                        '卸载插件',
+                        _busy ? null : () => _remove(row),
+                        destructive: true,
+                      ),
                   ],
                 ),
               ],

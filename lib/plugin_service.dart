@@ -8,6 +8,7 @@ import 'plugin_worker_runner.dart';
 import 'plugin_database.dart';
 import 'plugin_ai.dart';
 import 'plugin_event_policy.dart';
+import 'plugin_reply_draft.dart';
 import 'package:path_provider/path_provider.dart';
 import 'plugin_file_store.dart';
 import 'plugin_file_transfer.dart';
@@ -19,6 +20,7 @@ import 'plugin_crypto.dart';
 import 'plugin_event_store.dart';
 import 'plugin_media_contract.dart';
 import 'chat_event_bus.dart';
+import 'bot_state.dart';
 import 'db.dart';
 import 'plugin_operation.dart';
 import 'dart:async';
@@ -167,15 +169,20 @@ class PluginService {
           final botId = task['bot_id'] as String;
           final pack = _packages[id];
           final runtime = _running[id];
+          final sendText = task['kind'] == 'sendText';
           if (pack == null ||
               runtime == null ||
               runtime.closed ||
               !(pack.manifest['permissions'] as List? ?? []).contains(
                 'tasks',
               ) ||
-              !(pack.manifest['hooks'] as List? ?? []).contains(
-                'task.trigger',
-              )) {
+              (sendText
+                  ? !(pack.manifest['permissions'] as List? ?? []).contains(
+                      'chat.send',
+                    )
+                  : !(pack.manifest['hooks'] as List? ?? []).contains(
+                      'task.trigger',
+                    ))) {
             throw StateError('任务所属插件已停用或未声明任务能力');
           }
           session = PluginChatSession(
@@ -191,16 +198,33 @@ class PluginService {
           await session.check();
           if (!await const AppPluginChatHost().hasBot(botId))
             throw StateError('任务机器人已删除');
-          await runtime.call('event', 'task.trigger', {
-            '__tideEvent': true,
-            'contextToken': session.token,
-            'payload': {
-              'id': task['id'],
-              'botId': botId,
-              'scheduledAt': task['due_at'],
-              'payload': jsonDecode(task['payload'] as String),
-            },
-          });
+          if (sendText) {
+            final bot = await DBManager().getBotById(botId);
+            if (bot == null || isBotDisabled(bot['is_disabled'])) {
+              throw StateError('任务机器人已停用');
+            }
+            final payload = jsonDecode(task['payload'] as String) as Map;
+            await session.call(
+              'chat.sendText',
+              {
+                'requestId': 'scheduled:${task['id']}:${payload['nonce']}',
+                'text': payload['text'],
+              },
+              pack.manifest['permissions'] as List,
+              const [],
+            );
+          } else {
+            await runtime.call('event', 'task.trigger', {
+              '__tideEvent': true,
+              'contextToken': session.token,
+              'payload': {
+                'id': task['id'],
+                'botId': botId,
+                'scheduledAt': task['due_at'],
+                'payload': jsonDecode(task['payload'] as String),
+              },
+            });
+          }
           await session.check();
         } catch (error) {
           failure = error;
@@ -341,6 +365,11 @@ class PluginService {
     PluginOperation? operation,
   }) => _exclusive(() async {
     operation?.check();
+    if (PluginContract.isBuiltIn(id)) {
+      operation?.beginCommit();
+      await PluginSystem.instance.setEnabled(id, enabled);
+      return;
+    }
     _fileTransfers.remove(id)?.close();
     _networks.remove(id)?.close();
     errors.remove(id);
@@ -531,6 +560,7 @@ class PluginService {
   }
 
   Future<void> delete(String id) => _exclusive(() async {
+    PluginContract.requireExternalPackage(id);
     await PluginSystem.instance.setEnabled(id, false);
     await _stop(id);
     await PluginDatabase.delete(id);
@@ -551,6 +581,7 @@ class PluginService {
     PluginOperation? operation,
   }) => _exclusive(() async {
     operation?.check();
+    PluginContract.requireExternalPackage(id);
     final system = PluginSystem.instance;
     final previous = (await system.list()).firstWhere((row) => row['id'] == id);
     final wasEnabled = previous['enabled'] == 1;
@@ -791,6 +822,92 @@ class PluginService {
     return {
       'result': {'ok': false, 'error': '插件工具不存在或已停用'},
     };
+  }
+
+  bool _canInterceptReply(TidePluginPackage pack) =>
+      (pack.manifest['hooks'] as List? ?? []).contains('chat.reply.before') &&
+      (pack.manifest['permissions'] as List? ?? []).contains(
+        'chat.reply.intercept',
+      );
+
+  /// Snapshot before preview starts. A plugin enabled mid-turn joins the next
+  /// turn, not one whose unfiltered text may already have appeared.
+  Future<List<String>> replyInterceptors(String botId) async {
+    try {
+      await initialize();
+      final ids = <String>[];
+      for (final pack in _orderedPackages()) {
+        if (_canInterceptReply(pack) &&
+            _running[pack.id]?.closed == false &&
+            await allowsBot(pack.id, botId)) {
+          ids.add(pack.id);
+        }
+      }
+      return ids;
+    } catch (error) {
+      _log('chat.reply.before', '初始化失败：$error');
+      return const [];
+    }
+  }
+
+  Future<PluginReplyDraft> interceptReply(
+    List<String> ids,
+    PluginReplyDraft draft, {
+    void Function()? checkActive,
+  }) async {
+    final deadline = Stopwatch()..start();
+    const budget = Duration(seconds: 3);
+    for (final id in ids) {
+      checkActive?.call();
+      if (draft.cancelled || deadline.elapsed >= budget) break;
+      final pack = _packages[id];
+      final runtime = _running[id];
+      if (pack == null ||
+          runtime == null ||
+          runtime.closed ||
+          !_canInterceptReply(pack))
+        continue;
+      final botId = draft.botId;
+      final session = PluginChatSession(
+        host: const AppPluginChatHost(),
+        pluginId: id,
+        botId: botId,
+        assertCurrent: () async {
+          await _assertBotAllowed(pack, botId);
+          checkActive?.call();
+        },
+      );
+      _chatSessions[session.token] = session;
+      try {
+        await session.check();
+        final remaining = budget - deadline.elapsed;
+        if (remaining <= Duration.zero) break;
+        final result = await runtime
+            .call('event', 'chat.reply.before', {
+              '__tideEvent': true,
+              'contextToken': session.token,
+              'payload': draft.payload,
+            })
+            .timeout(
+              remaining > const Duration(seconds: 1)
+                  ? const Duration(seconds: 1)
+                  : remaining,
+            );
+        await session.check();
+        draft = draft.apply(result);
+      } catch (error) {
+        _log(id, 'chat.reply.before：$error');
+      } finally {
+        _chatSessions.remove(session.token);
+        session.cancel();
+        unawaited(
+          session.close().catchError((Object error) {
+            _log(id, 'chat.reply.before 清理：$error');
+          }),
+        );
+      }
+    }
+    return draft;
   }
 
   /// A failing hook cannot prevent other plugins or the host from progressing.
@@ -1348,9 +1465,44 @@ class PluginService {
       if (method == 'tasks.cancel') {
         final id = args['id'];
         if (id is! String) throw const FormatException('任务 id 必须是字符串');
-        return PluginTaskStore.cancel(pack.id, session.botId, id);
+        return PluginCoordinator.locked('lifecycle', () async {
+          await session.check();
+          return PluginTaskStore.cancel(pack.id, session.botId, id);
+        });
       }
       throw StateError('未知任务 API');
+    }
+    if (method == 'chat.scheduleText') {
+      final session = _chatSessions[args['contextToken']];
+      if (session == null || session.pluginId != pack.id) {
+        throw StateError('延时发送需要有效的会话上下文');
+      }
+      if (!permissions.contains('chat.send') ||
+          !permissions.contains('tasks')) {
+        throw StateError('延时发送需要 chat.send 和 tasks 权限');
+      }
+      final id = args['id'];
+      if (id is! String || id.length > 85) {
+        throw const FormatException('延时发送任务 id 最长 85 字符');
+      }
+      final text = PluginMediaContract.text(
+        args['text'],
+        'text',
+        4000,
+        required: true,
+      );
+      await PluginCoordinator.locked('lifecycle', () async {
+        await session.check();
+        await PluginTaskStore.schedule(pack.id, session.botId, {
+          'id': id,
+          'at': args['at'],
+          'payload': {
+            'text': text,
+            'nonce': DateTime.now().microsecondsSinceEpoch,
+          },
+        }, sendText: true);
+      });
+      return {'id': id, 'status': 'pending'};
     }
     if (method.startsWith('chat.') || method.startsWith('media.')) {
       final session = _chatSessions[args['contextToken']];

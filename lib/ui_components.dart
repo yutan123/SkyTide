@@ -435,9 +435,16 @@ class TideDialogs {
     required BuildContext context,
     required WidgetBuilder builder,
     bool barrierDismissible = true,
+  }) => Navigator.of(context, rootNavigator: true).push(
+    route<T>(builder: builder, barrierDismissible: barrierDismissible),
+  );
+
+  /// Exposes the same SkyTide dialog route for flows that own cancellation.
+  static RawDialogRoute<T> route<T>({
+    required WidgetBuilder builder,
+    bool barrierDismissible = true,
   }) {
-    return showGeneralDialog<T>(
-      context: context,
+    return RawDialogRoute<T>(
       barrierDismissible: barrierDismissible,
       barrierLabel: '',
       barrierColor: Colors.black.withValues(alpha: 0.35),

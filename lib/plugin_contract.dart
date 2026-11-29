@@ -3,6 +3,17 @@ import 'plugin_config_ui.dart';
 
 /// The supported, deliberately small JSON Schema subset shared by settings and SDK.
 class PluginContract {
+  static const builtinPlatformEditorId = 'skytide.builtin.platform-editor';
+
+  static bool isBuiltIn(String id) =>
+      id.toLowerCase() == builtinPlatformEditorId;
+
+  static void requireExternalPackage(String id) {
+    if (isBuiltIn(id)) {
+      throw const FormatException('内置插件不能安装、卸载或单独更新');
+    }
+  }
+
   static const capabilities = {
     'network.sockets',
     'network.websocket',
@@ -20,6 +31,8 @@ class PluginContract {
     'context.prompts',
 
     'chat.read',
+    'chat.reply.intercept',
+    'chat.scheduleText',
     'chat.send',
     'media.download',
     'invocation.context',
@@ -59,6 +72,7 @@ class PluginContract {
     'app.ready',
     'chat.message',
     'chat.sent',
+    'chat.reply.before',
     'task.trigger',
   };
   static final identifier = RegExp(r'^[a-zA-Z][a-zA-Z0-9_]{0,39}$');

@@ -22,6 +22,7 @@ class PluginMediaContract {
 
     'chat.send',
     'chat.read',
+    'chat.reply.intercept',
     'tasks',
     'notifications',
     'media.download',

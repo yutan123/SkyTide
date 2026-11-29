@@ -9,8 +9,10 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'db.dart';
+import 'builtin_platform_editor.dart';
 import 'plugin_archive.dart';
 import 'plugin_coordinator.dart';
+import 'plugin_contract.dart';
 import 'plugin_install_journal.dart';
 import 'plugin_launch_spec.dart';
 
@@ -56,8 +58,16 @@ class PluginSystem {
         await _recover(root);
         return work(root);
       });
-  Future<List<Map<String, dynamic>>> list() =>
-      _transaction((_) => DBManager().queryPlugins());
+  Future<List<Map<String, dynamic>>> list({bool includeBuiltIn = false}) =>
+      _transaction((_) async => [
+        if (includeBuiltIn) await BuiltinPlatformEditor.listRow(),
+        ...await _installedRows(),
+      ]);
+
+  Future<List<Map<String, dynamic>>> _installedRows() async =>
+      (await DBManager().queryPlugins())
+          .where((row) => !PluginContract.isBuiltIn(row['id'] as String))
+          .toList();
 
   late final _recovery = PluginInstallJournal(
     queryRows: () => DBManager().queryPlugins(),
@@ -134,7 +144,7 @@ class PluginSystem {
     if (expectedId != null && id != expectedId) {
       throw const FormatException('更新包 ID 与当前插件不一致');
     }
-    final rows = await DBManager().queryPlugins();
+    final rows = await _installedRows();
     final previous = rows.where((row) => row['id'] == id).firstOrNull;
     final launch = pluginLaunchDeclaration(manifest) != null;
     final enabled = update && previous?['enabled'] == 1;
@@ -275,7 +285,7 @@ class PluginSystem {
   Future<TidePluginPackage?> interfaceThemePackage() => _transaction((
     root,
   ) async {
-    final rows = await DBManager().queryPlugins();
+    final rows = await _installedRows();
     TidePluginPackage? selected;
     var order = -1;
     for (final row in rows.where((row) => row['enabled'] == 1)) {
@@ -299,7 +309,7 @@ class PluginSystem {
   Future<TidePluginPackage?> launchAnimationPackage() => _transaction((
     root,
   ) async {
-    final rows = await DBManager().queryPlugins();
+    final rows = await _installedRows();
     TidePluginPackage? selected;
     var selectedOrder = -1;
     for (final row in rows) {
@@ -323,11 +333,16 @@ class PluginSystem {
     return selected;
   });
 
-  Future<void> setEnabled(String id, bool enabled) => _transaction((_) async {
+  Future<void> setEnabled(String id, bool enabled) =>
+      PluginContract.isBuiltIn(id)
+      ? BuiltinPlatformEditor.setEnabled(enabled)
+      : _setExternalEnabled(id, enabled);
+
+  Future<void> _setExternalEnabled(String id, bool enabled) => _transaction((_) async {
     _checkId(id);
     if (!enabled) await PluginCoordinator.invalidate(id);
     final db = DBManager();
-    final rows = await db.queryPlugins();
+    final rows = await _installedRows();
     final row = rows.where((row) => row['id'] == id).firstOrNull;
     String? manifestJson;
     var changesTheme = false;
@@ -362,13 +377,16 @@ class PluginSystem {
     await db.setPluginEnabled(id, enabled, manifestJson: manifestJson);
     if (changesTheme) _interfaceThemeChanges.add(null);
   });
-  Future<void> delete(String id) => _transaction((root) async {
+  Future<void> delete(String id) async {
     _checkId(id);
-    await PluginCoordinator.invalidate(id);
-    await _journal(root, {'op': 'delete', 'id': id});
-    await _recover(root);
-    _interfaceThemeChanges.add(null);
-  });
+    PluginContract.requireExternalPackage(id);
+    await _transaction((root) async {
+      await PluginCoordinator.invalidate(id);
+      await _journal(root, {'op': 'delete', 'id': id});
+      await _recover(root);
+      _interfaceThemeChanges.add(null);
+    });
+  }
   String _configKey(String id) => 'plugin_config_$id';
   Future<void> saveConfig(String id, Map<String, dynamic> values) =>
       _transaction((_) async {
@@ -390,7 +408,9 @@ class PluginSystem {
     final id = row['id'] as String;
     _checkId(id);
     return TidePluginPackage(
-      jsonDecode(row['manifest_json'] as String) as Map<String, dynamic>,
+      PluginContract.isBuiltIn(id)
+          ? BuiltinPlatformEditor.manifest
+          : jsonDecode(row['manifest_json'] as String) as Map<String, dynamic>,
       Directory(p.join((await _root).path, id)),
     );
   }

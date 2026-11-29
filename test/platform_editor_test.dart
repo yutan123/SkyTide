@@ -3,8 +3,11 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:skytide/builtin_platform_editor.dart';
 import 'package:skytide/db.dart';
 import 'package:skytide/platform_editor.dart';
+import 'package:skytide/plugin_service.dart';
+import 'package:skytide/plugin_system.dart';
 
 import 'support/sqlite_bridge.dart';
 
@@ -39,12 +42,10 @@ void main() {
           return selection.future;
         },
       );
-      final first = editor.call(
-        'robot.update',
-        {'name': 'Changed'},
-        source: 'bot',
-        robotId: 'me',
-      );
+      final first = editor.call('robot.update', {
+        'robotId': 'me',
+        'name': 'Changed',
+      }, source: 'plugin');
       await started.future;
       expect(
         (await editor.call('providers.list', {}, source: 'plugin'))['ok'],
@@ -54,12 +55,10 @@ void main() {
       selection.complete({});
       expect((await first)['ok'], false);
       expect(
-        (await editor.call(
-          'robot.update',
-          {'name': 'Changed'},
-          source: 'bot',
-          robotId: 'me',
-        ))['ok'],
+        (await editor.call('robot.update', {
+          'robotId': 'me',
+          'name': 'Changed',
+        }, source: 'plugin'))['ok'],
         false,
       );
       editor = PlatformEditor(
@@ -67,12 +66,10 @@ void main() {
         form: (_, _, _, _) async => null,
       );
       expect(
-        (await editor.call(
-          'robot.update',
-          {'name': 'Changed'},
-          source: 'bot',
-          robotId: 'me',
-        ))['ok'],
+        (await editor.call('robot.update', {
+          'robotId': 'me',
+          'name': 'Changed',
+        }, source: 'plugin'))['ok'],
         false,
       );
       var checks = 0;
@@ -83,9 +80,8 @@ void main() {
       expect(
         (await editor.call(
           'robot.update',
-          {'name': 'Changed'},
+          {'robotId': 'me', 'name': 'Changed'},
           source: 'plugin',
-          robotId: 'me',
           check: () async {
             if (++checks > 1) throw StateError('revoked');
           },
@@ -97,7 +93,104 @@ void main() {
   );
 
   test(
-    'robot cannot redirect its changes; world book honors enable and ownership',
+    'built-in switch controls direct robot writes and plugin access',
+    () async {
+      var formCalls = 0;
+      editor = PlatformEditor(
+        available: () => true,
+        form: (_, _, _, _) async {
+          formCalls++;
+          return null;
+        },
+      );
+      final plugins = PluginService.instance;
+      final system = PluginSystem.instance;
+      const id = BuiltinPlatformEditor.id;
+      expect(await system.list(), isEmpty);
+      final builtIn = (await system.list(includeBuiltIn: true)).single;
+      expect(builtIn['id'], id);
+      expect(builtIn['name'], 'SkyTide 平台编辑器');
+      expect(builtIn['enabled'], 1);
+      expect((await system.packageFor(builtIn)).hasProgram, false);
+      expect(
+        (await editor.call(
+          'robot.update',
+          {'name': 'Direct'},
+          source: 'bot',
+          robotId: 'me',
+        ))['ok'],
+        true,
+      );
+      expect(formCalls, 0);
+
+      await plugins.setEnabled(id, false);
+      expect((await system.list(includeBuiltIn: true)).single['enabled'], 0);
+      expect(
+        (await editor.call(
+          'robot.update',
+          {'name': 'Blocked'},
+          source: 'bot',
+          robotId: 'me',
+        ))['ok'],
+        false,
+      );
+      expect(
+        (await editor.call('providers.list', {}, source: 'plugin'))['ok'],
+        false,
+      );
+      expect(formCalls, 0);
+
+      await plugins.setEnabled(id, true);
+      expect(await BuiltinPlatformEditor.enabled(), true);
+      expect(
+        (await editor.call('robot.update', {
+          'robotId': 'me',
+          'name': 'Rejected',
+        }, source: 'plugin'))['ok'],
+        false,
+      );
+      expect(formCalls, 1);
+      expect((await db.getBotById('me'))?['name'], 'Direct');
+      await expectLater(plugins.delete(id), throwsFormatException);
+      await expectLater(system.delete(id), throwsFormatException);
+      await expectLater(
+        plugins.updateZip(id.toUpperCase(), 'never-opened.zip'),
+        throwsFormatException,
+      );
+      expect(await BuiltinPlatformEditor.enabled(), true);
+    },
+  );
+
+  test(
+    'switching off and back on invalidates an open robot input form',
+    () async {
+      final started = Completer<void>();
+      final input = Completer<Map<String, Object?>>();
+      editor = PlatformEditor(
+        available: () => true,
+        form: (_, _, _, _) {
+          started.complete();
+          return input.future;
+        },
+      );
+      final pending = editor.call(
+        'user.request',
+        {'title': 'Question', 'message': 'Provide a name'},
+        source: 'bot',
+        robotId: 'me',
+      );
+      await started.future;
+      await BuiltinPlatformEditor.setEnabled(false);
+      await BuiltinPlatformEditor.setEnabled(true);
+      input.complete({'name': 'Do not return'});
+      final result = await pending;
+      expect(result['ok'], false);
+      expect(result.containsKey('values'), false);
+    },
+  );
+
+  test(
+    'world-book edits honor ownership without a per-entry injection switch',
     () async {
       final changed = await editor.call(
         'robot.update',
@@ -127,15 +220,32 @@ void main() {
       );
       expect(add['ok'], true);
       final id = add['id'];
-      expect(await db.queryMemories('other'), isEmpty);
+      final database = await db.database;
+      expect((await db.queryMemories('other')).single['id'], id);
+      expect((await db.queryMemories('other')).single['enabled'], 1);
+      // A backup from an older version may still mark an entry as disabled.
+      await database.update(
+        'memories',
+        {'enabled': 0},
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+      expect((await db.queryMemories('other')).single['id'], id);
       expect(
-        (await db.queryMemories('other', includeDisabled: true)).single['id'],
+        (await db.queryMemoriesRelevant('other', 'share')).single['id'],
         id,
       );
+      final listed = await editor.call(
+        'worldBook.list',
+        {},
+        source: 'bot',
+        robotId: 'other',
+      );
+      expect((listed['entries'] as List).single.containsKey('enabled'), false);
       expect(
         (await editor.call(
           'worldBook.update',
-          {'id': id, 'enabled': true},
+          {'id': id, 'content': 'Wrong robot'},
           robotId: 'me',
           source: 'bot',
         ))['ok'],
@@ -144,13 +254,16 @@ void main() {
       expect(
         (await editor.call(
           'worldBook.update',
-          {'id': id, 'enabled': true},
+          {'id': id, 'content': 'Updated', 'enabled': true},
           robotId: 'other',
           source: 'bot',
         ))['ok'],
         true,
       );
-      expect((await db.queryMemories('other')).single['id'], id);
+      final updated = (await db.queryMemories('other')).single;
+      expect(updated['id'], id);
+      expect(updated['content'], 'Updated');
+      expect(updated['enabled'], 0);
     },
   );
 
@@ -158,24 +271,37 @@ void main() {
     'provider needs a native credential, masks reads and stores no plaintext in SQLite',
     () async {
       const key = 'abc-private-secret-xyz';
+      var formCalls = 0;
       editor = PlatformEditor(
         available: () => true,
-        form: (_, _, _, fields) async {
-          if (fields.isEmpty) return {};
+        form: (_, _, message, fields) async {
+          formCalls++;
           expect(fields.single.type, 'secret');
+          expect(message, contains('https://example.invalid/v1'));
           return {'credential': key};
         },
       );
-      final add = await editor.call('providers.add', {
-        'type': 'chat',
-        'name': 'Example',
-        'url': 'https://example.invalid/v1',
-        'model': 'demo',
-      }, source: 'bot');
+      final add = await editor.call(
+        'providers.add',
+        {
+          'type': 'chat',
+          'name': 'Example',
+          'url': 'https://example.invalid/v1',
+          'model': 'demo',
+        },
+        source: 'bot',
+        robotId: 'me',
+      );
       expect(add['ok'], true);
       expect(jsonEncode(add), isNot(contains(key)));
-      final list = await editor.call('providers.list', {}, source: 'bot');
+      final list = await editor.call(
+        'providers.list',
+        {},
+        source: 'bot',
+        robotId: 'me',
+      );
       expect((list['providers'] as List).single['maskedKey'], 'abc******xyz');
+      expect(formCalls, 1);
       expect(PlatformEditor.maskKey('short'), '********');
       expect(
         jsonEncode(
@@ -185,11 +311,12 @@ void main() {
         ),
         isNot(contains(key)),
       );
-      final wrong = await editor.call('providers.update', {
-        'type': 'chat',
-        'id': add['id'],
-        'url': 'https://other.invalid/v1',
-      }, source: 'bot');
+      final wrong = await editor.call(
+        'providers.update',
+        {'type': 'chat', 'id': add['id'], 'url': 'https://other.invalid/v1'},
+        source: 'bot',
+        robotId: 'me',
+      );
       expect(wrong['ok'], false);
       expect(
         (await db.queryChatProviders()).single['base_url'],
