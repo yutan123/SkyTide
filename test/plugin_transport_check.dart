@@ -149,7 +149,7 @@ Future<void> main() async {
   await rejected(exiting.call('tool', 'exit', null), '意外退出');
   expect(exiting.closed);
 
-  // Exercise timeout cleanup with a real unresponsive isolate and a short test budget.
+  // A single unfinished async handler must not kill a responsive isolate.
   final timeout = PluginTransport(
     (_, args) async => args,
     workerEntry: worker,
@@ -179,7 +179,17 @@ Future<void> main() async {
     await timeout.call('tool', 'wait', null);
     throw StateError('Expected timeout');
   } on TimeoutException {
-    expect(timeout.closed);
+    expect(!timeout.closed);
   }
+  expect(
+    await timeout.call('tool', 'echo', 'still running') == 'still running',
+  );
+  await Future.wait([
+    for (var i = 0; i < 31; i++)
+      rejected(timeout.call('tool', 'wait', null), '插件调用超时'),
+  ]);
+  expect(!timeout.closed);
+  await rejected(timeout.call('tool', 'overflow', null), '已占满运行环境');
+  expect(timeout.closed);
   print('Plugin transport: $checks checks passed');
 }

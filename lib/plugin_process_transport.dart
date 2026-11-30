@@ -32,7 +32,10 @@ class PluginProcessTransport {
   ).join();
   final _ready = Completer<void>();
   final _pending = <int, Completer<dynamic>>{};
+  final _timedOut = <int>{};
   bool _closed = false;
+  Object? _closeError;
+  Object? get closeError => _closeError;
   bool _started = false;
   int _sequence = 0;
   int _hostCalls = 0;
@@ -89,6 +92,7 @@ class PluginProcessTransport {
       case 'fatal':
         _fail(StateError(event['error'].toString()));
       case 'result':
+        _timedOut.remove(event['id']);
         final pending = _pending.remove(event['id']);
         if (event['error'] != null) {
           pending?.completeError(StateError(event['error'].toString()));
@@ -143,7 +147,15 @@ class PluginProcessTransport {
     PluginCallCancellation? onCancel,
   }) async {
     if (_closed || !_ready.isCompleted) throw StateError('插件未运行');
-    if (_pending.length >= 32) throw StateError('插件调用过多');
+    if (_pending.length >= 32) {
+      // Recycle only when every slot is occupied by already-expired calls.
+      if (_timedOut.length == _pending.length) {
+        final error = StateError('插件未完成的超时调用已占满运行环境');
+        _fail(error);
+        throw error;
+      }
+      throw StateError('插件调用过多');
+    }
     final id = ++_sequence;
     // Local encoding failures never reach the process and cannot break IPC.
     final message = _encode({
@@ -169,12 +181,13 @@ class PluginProcessTransport {
         response,
       ], eagerError: true);
       return values[1];
-    } on TimeoutException catch (error) {
-      _fail(error);
-      rethrow;
+    } on TimeoutException {
+      // Timeout does not cancel JS. Keep the slot until its actual reply.
+      if (_pending.containsKey(id)) _timedOut.add(id);
+      throw TimeoutException('插件调用超时：$kind/$name', callTimeout);
     } finally {
       unsubscribe?.call();
-      _pending.remove(id);
+      if (!_timedOut.contains(id)) _pending.remove(id);
     }
   }
 
@@ -183,17 +196,18 @@ class PluginProcessTransport {
       await bridge.send('send', message);
     } catch (error) {
       // Unlike a plugin result carrying an error, delivery failure is fatal.
-      _fail(error);
+      _fail(StateError('插件进程通信中断：$error'));
       rethrow;
     }
   }
 
   void _fail(Object error) => _close(error);
 
-  void close() => _close();
+  void close([Object? error]) => _close(error);
 
   void _close([Object? error]) {
     if (_closed) return;
+    _closeError = error;
     _closed = true;
     if (_started && !_ready.isCompleted) {
       _ready.completeError(error ?? StateError('插件启动已取消'));
@@ -203,6 +217,7 @@ class PluginProcessTransport {
       pending.completeError(error ?? StateError('插件独立进程已停止'));
     }
     _pending.clear();
+    _timedOut.clear();
     unawaited(_invoke('close', {}).catchError((Object _) {}));
     onClosed?.call();
   }

@@ -70,8 +70,24 @@ Future<void> main() async {
     await rejects(() => files.text('../escape'));
     await rejects(() => files.text('/etc/passwd'));
     await rejects(() => files.text('data.json', maxBytes: 2));
-    await Link('${root.path}/escape').create('/etc/hosts');
-    await rejects(() => files.text('escape'));
+    final outside = await root.parent.createTemp('tide-outside-');
+    try {
+      final target = await File(
+        '${outside.path}/secret.txt',
+      ).writeAsString('outside');
+      final link = Link('${root.path}/escape');
+      try {
+        await link.create(target.path);
+        await rejects(() => files.text('escape'));
+      } on FileSystemException catch (error) {
+        if (!Platform.isWindows || error.osError?.errorCode != 1314) rethrow;
+        print(
+          'Skipped symlink escape check: Windows symlink privilege unavailable',
+        );
+      }
+    } finally {
+      await outside.delete(recursive: true);
+    }
     await write('legacy.js', 'globalThis.legacy=7;');
     check(
       (await files.program('legacy.js')).contains('globalThis.legacy=7;'),

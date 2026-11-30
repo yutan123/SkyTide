@@ -9,6 +9,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:archive/archive.dart';
 import 'package:skytide/plugin_archive.dart';
 import 'package:skytide/plugin_contract.dart';
 import 'package:skytide/plugin_transport.dart';
@@ -358,11 +359,21 @@ Future<void> main() async {
     checks++;
   }
 
-  // 1. Validate the hello.tideplugin produced by pack_plugin.py
+  // 1. Validate the sample packaged with a current SkyTide plugin ID.
   {
-    final bytes = File('assets/plugins/hello.tideplugin').readAsBytesSync();
-    final archive = PluginArchive.decode(bytes);
-    expect(archive.manifest['id'] == 'tide.example.hello', 'archive id');
+    final sample = Directory('assets/plugins/hello');
+    final manifest =
+        jsonDecode(File('${sample.path}/manifest.json').readAsStringSync())
+            as Map;
+    manifest['id'] = 'skytide.example.hello';
+    final zip = Archive()
+      ..addFile(ArchiveFile.string('manifest.json', jsonEncode(manifest)));
+    for (final name in ['main.js', 'ui.json']) {
+      final bytes = File('${sample.path}/$name').readAsBytesSync();
+      zip.addFile(ArchiveFile(name, bytes.length, bytes));
+    }
+    final archive = PluginArchive.decode(ZipEncoder().encode(zip));
+    expect(archive.manifest['id'] == 'skytide.example.hello', 'archive id');
     expect((archive.manifest['tools'] as List).length == 2, 'tool count');
     expect(archive.files.containsKey('ui.json'), 'ui.json present');
   }

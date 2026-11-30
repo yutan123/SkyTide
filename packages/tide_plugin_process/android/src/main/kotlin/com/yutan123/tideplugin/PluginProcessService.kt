@@ -3,71 +3,171 @@ package com.yutan123.tideplugin
 import android.app.Service
 import android.content.Intent
 import android.os.*
-import android.os.Process
 import io.flutter.FlutterInjector
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.dart.DartExecutor
 import io.flutter.plugin.common.MethodChannel
 import org.json.JSONObject
 
-/** One bound owner and one QuickJS worker per OS process. Never runs application main(). */
+/** One FlutterEngine per service process, one Dart isolate and QuickJS engine per session. */
 open class PluginProcessService : Service() {
+    companion object { internal const val CLOSE_SESSION = 2 }
     private var engine: FlutterEngine? = null
     private var channel: MethodChannel? = null
-    private var owner: Messenger? = null
-    private val reader = Wire.Reader()
+    private var booted = false
+    private var destroyed = false
     private val handler = Handler(Looper.getMainLooper())
+    private val owners = mutableMapOf<IBinder, Session>()
+    private val tokens = mutableMapOf<String, Session>()
     private val messenger = Messenger(Handler(Looper.getMainLooper()) { message ->
-        try {
-            val reply = message.replyTo ?: error("Missing owner")
-            check(owner == null || owner!!.binder == reply.binder)
-            if (owner == null) {
-                owner = reply
-                reply.binder.linkToDeath({ handler.post { terminate() } }, 0)
+        val reply = message.replyTo
+        if (destroyed || reply == null) {
+            if (message.what != CLOSE_SESSION) Wire.discard(message)
+        } else {
+            val current = owners[reply.binder]
+            if (message.what == CLOSE_SESSION) {
+                current?.close()
+            } else {
+                val session = current ?: Session(reply).also { owners[reply.binder] = it }
+                session.read(message)
             }
-            reader.read(message, { text ->
-                try { receive(text) } catch (_: Exception) { terminate() }
-            }, { terminate() })
-        } catch (_: Exception) { terminate() }
+        }
         true
     })
     override fun onBind(intent: Intent): IBinder = messenger.binder
-    private fun receive(text: String) {
-        val json = JSONObject(text)
-        when (json.getString("op")) {
-            "start" -> {
-                check(engine == null)
-                Wire.send(owner!!, JSONObject().put("type", "process").put("pid", Process.myPid()).toString())
-                val loader = FlutterInjector.instance().flutterLoader()
-                loader.startInitialization(applicationContext)
-                loader.ensureInitializationComplete(applicationContext, null)
-                // Do not register application plugins in an untrusted execution process.
-                val flutter = FlutterEngine(applicationContext, null, false)
-                engine = flutter
-                val bridge = MethodChannel(flutter.dartExecutor.binaryMessenger, "skytide.plugin.worker")
-                channel = bridge
-                bridge.setMethodCallHandler { call, result ->
-                    when (call.method) {
-                        "boot" -> result.success(text)
-                        "event" -> {
-                            try { Wire.send(owner!!, call.arguments as String); result.success(null) }
-                            catch (_: Exception) { result.error("ipc", "Owner unavailable", null); terminate() }
-                        }
-                        else -> result.notImplemented()
+
+    private fun ensureEngine() {
+        if (engine != null) return
+        val loader = FlutterInjector.instance().flutterLoader()
+        loader.startInitialization(applicationContext)
+        loader.ensureInitializationComplete(applicationContext, null)
+        // Do not register application plugins in an untrusted execution process.
+        val flutter = FlutterEngine(applicationContext, null, false)
+        val bridge = MethodChannel(flutter.dartExecutor.binaryMessenger, "skytide.plugin.worker")
+        engine = flutter
+        channel = bridge
+        try {
+            bridge.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "boot" -> {
+                        booted = true
+                        result.success(null)
+                        tokens.values.toList().forEach { it.flushStart() }
                     }
+                    "event" -> {
+                        try {
+                            val text = call.arguments as String
+                            val token = JSONObject(text).getString("token")
+                            tokens[token]?.event(text)
+                            result.success(null)
+                        } catch (_: Exception) {
+                            result.error("ipc", "Invalid plugin event", null)
+                        }
+                    }
+                    else -> result.notImplemented()
                 }
-                flutter.dartExecutor.executeDartEntrypoint(DartExecutor.DartEntrypoint(
-                    loader.findAppBundlePath(), "package:skytide/main.dart", "tidePluginProcessMain"))
             }
-            "close" -> terminate()
-            else -> channel?.invokeMethod("command", text)
+            flutter.dartExecutor.executeDartEntrypoint(DartExecutor.DartEntrypoint(
+                loader.findAppBundlePath(), "package:skytide/main.dart", "tidePluginProcessMain"))
+        } catch (e: Exception) {
+            destroyEngine()
+            throw e
         }
     }
-    private fun terminate() {
-        // Do not wait for a hung FFI thread or native destructor.
-        Process.killProcess(Process.myPid())
+
+    private inner class Session(private val reply: Messenger) {
+        private val reader = Wire.Reader()
+        private val onDeath = IBinder.DeathRecipient { handler.post { close() } }
+        private var token: String? = null
+        private var pendingStart: String? = null
+        private var dispatched = false
+        private var linked = false
+        private var closed = false
+
+        fun read(message: Message) {
+            try {
+                // Read/own the pipe even if the owner dies while we attach the death listener.
+                reader.read(message, { text -> if (!closed) receive(text) }, { fail("插件执行进程 IPC 读取失败") })
+                if (!linked) {
+                    reply.binder.linkToDeath(onDeath, 0)
+                    linked = true
+                }
+            } catch (_: Exception) { fail("插件执行进程 IPC 消息无效") }
+        }
+
+        private fun receive(text: String) {
+            val json = JSONObject(text)
+            val id = json.getString("token")
+            val op = json.getString("op")
+            if (op == "start") {
+                check(token == null && !tokens.containsKey(id))
+                token = id
+                tokens[id] = this
+                pendingStart = text
+                try { ensureEngine() }
+                catch (e: Exception) {
+                    fail("插件执行进程启动失败：${e.message ?: e.javaClass.simpleName}")
+                    return
+                }
+                flushStart()
+            } else {
+                check(id == token && dispatched && (op == "call" || op == "resolve"))
+                channel?.invokeMethod("command", text)
+            }
+        }
+
+        fun flushStart() {
+            if (!booted || closed) return
+            val text = pendingStart ?: return
+            pendingStart = null
+            dispatched = true
+            channel?.invokeMethod("command", text)
+        }
+
+        fun event(text: String) {
+            try { Wire.send(reply, text) }
+            catch (_: Exception) { close() }
+        }
+
+        private fun fail(reason: String) {
+            if (!closed) event(JSONObject().put("type", "fatal").put("error", reason).toString())
+            close()
+        }
+
+        fun close() {
+            if (closed) return
+            closed = true
+            reader.close()
+            if (linked) runCatching { reply.binder.unlinkToDeath(onDeath, 0) }
+            owners.remove(reply.binder)
+            val id = token ?: return
+            tokens.remove(id)
+            pendingStart = null
+            if (dispatched) channel?.invokeMethod("command", JSONObject()
+                .put("op", "close").put("token", id).toString())
+        }
     }
-    override fun onUnbind(intent: Intent): Boolean { terminate(); return false }
+
+    private fun destroyEngine(graceful: Boolean = false) {
+        channel?.setMethodCallHandler(null)
+        channel = null
+        booted = false
+        val flutter = engine
+        engine = null
+        if (flutter != null) {
+            // Let the queued close messages dispose QuickJS before destroying
+            // the root isolate. A new binding can create its own engine meanwhile.
+            if (graceful) handler.postDelayed({ flutter.destroy() }, 2250)
+            else flutter.destroy()
+        }
+    }
+
+    override fun onDestroy() {
+        destroyed = true
+        owners.values.toList().forEach { it.close() }
+        destroyEngine(graceful = booted)
+        super.onDestroy()
+    }
 }
 class PluginSlot0 : PluginProcessService()
 class PluginSlot1 : PluginProcessService()

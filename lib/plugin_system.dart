@@ -13,6 +13,7 @@ import 'builtin_platform_editor.dart';
 import 'plugin_archive.dart';
 import 'plugin_coordinator.dart';
 import 'plugin_contract.dart';
+import 'plugin_conflicts.dart';
 import 'plugin_install_journal.dart';
 import 'plugin_launch_spec.dart';
 
@@ -148,6 +149,7 @@ class PluginSystem {
     final previous = rows.where((row) => row['id'] == id).firstOrNull;
     final launch = pluginLaunchDeclaration(manifest) != null;
     final enabled = update && previous?['enabled'] == 1;
+    if (enabled) PluginConflicts.check(manifest, rows);
     final customTheme = _hasInterfaceTheme(manifest);
     if (customTheme && enabled) {
       final old = jsonDecode(previous!['manifest_json'] as String);
@@ -349,6 +351,7 @@ class PluginSystem {
     if (row != null) {
       final manifest =
           jsonDecode(row['manifest_json'] as String) as Map<String, dynamic>;
+      if (enabled) PluginConflicts.check(manifest, rows);
       if (pluginLaunchDeclaration(manifest) != null) {
         if (!enabled) {
           manifest.remove(pluginLaunchEnabledOrderKey);

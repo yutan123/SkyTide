@@ -1,4 +1,5 @@
 import 'plugin_backup_data.dart';
+import 'plugin_failure_store.dart';
 import 'model_credentials.dart';
 import 'user_profile_changes.dart';
 import 'proactive_request_gate.dart';
@@ -512,6 +513,8 @@ class DBManager {
         await db.execute('PRAGMA secure_delete = ON');
       },
       onOpen: (db) async {
+        await db.execute(PluginFailureStore.schema);
+        await db.execute(PluginFailureStore.index);
         await _createSkillTables(db);
         await MediaStorageService.ensureSchema(db);
         await db.execute(

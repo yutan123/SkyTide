@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:skytide/builtin_platform_editor.dart';
 import 'package:skytide/db.dart';
+import 'package:skytide/plugin_failure_store.dart';
 import 'package:skytide/plugin_manager_page.dart';
 import 'package:skytide/plugin_market.dart';
 import 'package:skytide/plugin_system.dart';
@@ -31,6 +32,88 @@ Future<void> _installFixture(String id, bool enabled) async {
 }
 
 void main() {
+  testWidgets(
+    'exception button opens history and full details; deletion hides it',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(340, 720));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final sqlite = SqliteBridge();
+      final store = PluginFailureStore.instance;
+      const id = 'test.failures';
+      SharedPreferences.setMockInitialValues({});
+      await tester.runAsync(() async {
+        await sqlite.open();
+        addTearDown(sqlite.close);
+        await _installFixture(id, true);
+        await tester.pumpWidget(const MaterialApp(home: PluginManagerPage()));
+      });
+
+      Future<void> waitFor(Finder finder) async {
+        for (var i = 0; i < 150 && finder.evaluate().isEmpty; i++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+        }
+        expect(finder, findsAtLeastNWidgets(1));
+        await tester.pumpAndSettle();
+      }
+
+      final card = find.byKey(const ValueKey(id));
+      final logButton = find.byTooltip('插件异常日志');
+      await waitFor(card);
+      expect(logButton, findsNothing);
+      await tester.runAsync(() async {
+        await store.record(id, 'first error');
+        store.log(id, 'last plugin operation');
+        await store.record(id, 'complete error text');
+      });
+      await waitFor(logButton);
+      final author = find.text('Fixture · 版本:1.0.0', findRichText: true);
+      expect(
+        tester.getCenter(logButton).dx,
+        lessThan(tester.getCenter(author).dx),
+      );
+      expect(
+        tester.getCenter(logButton).dy,
+        closeTo(tester.getCenter(author).dy, 1),
+      );
+
+      await tester.runAsync(() => tester.tap(logButton));
+      final removeOne = find.byTooltip('删除此记录');
+      await waitFor(removeOne);
+      expect(removeOne, findsNWidgets(2));
+      final dates = find.textContaining(
+        RegExp(r'\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}'),
+      );
+      expect(dates, findsNWidgets(2));
+      await tester.runAsync(() => tester.tap(dates.first));
+      await tester.runAsync(() => tester.pump());
+      await waitFor(find.text('complete error text'));
+      expect(find.textContaining('last plugin operation'), findsOneWidget);
+      await tester.tap(find.byTooltip('返回日志列表'));
+      await tester.pumpAndSettle();
+
+      await tester.runAsync(() => tester.tap(removeOne.first));
+      for (var i = 0; i < 100 && removeOne.evaluate().length != 1; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+      }
+      expect(removeOne, findsOneWidget);
+      await tester.tap(find.text('全部删除'));
+      await tester.pumpAndSettle();
+      await tester.runAsync(() => tester.tap(find.text('删除全部')));
+      await waitFor(find.text('暂无异常记录'));
+      await tester.tap(find.text('关闭'));
+      await tester.pumpAndSettle();
+      expect(logButton, findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   testWidgets('built-in card keeps standard spacing and stays last on reload', (
     tester,
   ) async {

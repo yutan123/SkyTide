@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'plugin_coordinator.dart';
@@ -17,6 +19,12 @@ class PluginWebPage extends StatefulWidget {
 }
 
 class _PluginWebPageState extends State<PluginWebPage> {
+  // The web view owns its viewport. Deliver the complete touch sequence so
+  // Chromium can scroll nested containers and handle horizontal gestures.
+  static const _webGestures = <Factory<OneSequenceGestureRecognizer>>{
+    Factory<EagerGestureRecognizer>(EagerGestureRecognizer.new),
+  };
+
   PluginWebServer? _server;
   WebViewController? _controller;
   String? _error;
@@ -141,9 +149,17 @@ class _PluginWebPageState extends State<PluginWebPage> {
             ),
           )
         : Stack(
+            fit: StackFit.expand,
             children: [
-              if (_controller != null) WebViewWidget(controller: _controller!),
-              if (!_ready) const Center(child: CircularProgressIndicator()),
+              if (_controller != null)
+                WebViewWidget(
+                  controller: _controller!,
+                  gestureRecognizers: _webGestures,
+                ),
+              if (!_ready)
+                const IgnorePointer(
+                  child: Center(child: CircularProgressIndicator()),
+                ),
             ],
           ),
   );

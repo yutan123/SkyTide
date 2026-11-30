@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/services.dart';
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:skytide/skill_package.dart';
@@ -13,6 +14,21 @@ List<int> zip(Map<String, String> files) {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('bundled talk skill includes guidance for unfamiliar topics', () async {
+    final bytes = await rootBundle.load('assets/skills/talk.md');
+    final package = SkillPackage.parse(
+      'talk.md',
+      bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes),
+    );
+    expect(package.manifest['name'], 'talk');
+    expect(
+      package.manifest['instructions'],
+      allOf(contains('你有自己的知识盲区'), contains('我不知道'), contains('不要为了接话编造')),
+    );
+  });
+
   test('Markdown YAML metadata and body are available without tools', () {
     final package = SkillPackage.parse(
         'SKILL.md',

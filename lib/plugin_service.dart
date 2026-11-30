@@ -38,7 +38,10 @@ import 'plugin_chat_session.dart';
 import 'plugin_chat_host.dart';
 import 'plugin_coordinator.dart';
 import 'plugin_runtime.dart';
+import 'plugin_runtime_recovery.dart';
+import 'plugin_failure_store.dart';
 import 'plugin_system.dart';
+import 'plugin_conflicts.dart';
 import 'plugin_package_files.dart';
 import 'plugin_device_access.dart';
 import 'package:image_picker/image_picker.dart';
@@ -273,6 +276,7 @@ class PluginService {
   void _invalidateLocal(String id, int epoch) {
     if ((_epochs[id] ?? -1) >= epoch) return;
     _epochs[id] = epoch;
+    _recovery.reset(id);
     _stopping.add(id);
     unawaited(PluginDeviceAccess.close(id));
     _cancelChats(id);
@@ -294,6 +298,9 @@ class PluginService {
   final _packages = <String, TidePluginPackage>{};
   final _configSnapshots = <String, String>{};
   final errors = <String, String>{};
+  final _runtimeChanges = StreamController<String>.broadcast();
+  Stream<String> get runtimeChanges => _runtimeChanges.stream;
+  final _recovery = PluginRuntimeRecovery();
   Future<void> _queue = Future.value();
   static const _secure = FlutterSecureStorage();
   final _clients = <String, Set<http.Client>>{};
@@ -330,31 +337,34 @@ class PluginService {
     }
     for (final row in enabled) {
       final id = row['id'] as String;
+      var retrying = false;
       try {
         final epoch = await PluginCoordinator.epoch(id);
         if (_epochs[id] != epoch) _invalidateLocal(id, epoch);
-        if (_running[id]?.closed == true) {
-          errors[id] = '插件运行已停止，请关闭后重新启用';
-          await _stop(id);
-        }
         if (_running.containsKey(id)) {
           // Compare against the saved snapshot. Only stop if the plugin is
           // actually running (snapshot was set at startup) and config changed.
           final config = await PluginSystem.instance.loadConfig(id);
           final snap = _configSnapshots[id];
           if (snap != null && snap != jsonEncode(config)) {
+            _recovery.reset(id);
             await _stop(id);
             _fileTransfers.remove(id)?.close();
             _networks.remove(id)?.close();
             errors.remove(id);
           }
         }
-        if (!_running.containsKey(id) && !errors.containsKey(id)) {
-          await _start(await PluginSystem.instance.packageFor(row));
+        if (_running.containsKey(id)) continue;
+        retrying = _recovery.takeIfDue(id);
+        if (!retrying && errors.containsKey(id)) continue;
+        await _start(await PluginSystem.instance.packageFor(row));
+        if (retrying) _log(id, '插件运行环境已自动恢复');
+      } catch (error, stack) {
+        if (retrying) {
+          _recordRuntimeFailure(id, '自动恢复失败：$error', stackTrace: stack);
+        } else {
+          _recordPluginFailure(id, '启动或配置同步失败：$error', stackTrace: stack);
         }
-      } catch (error) {
-        errors[id] = error.toString();
-        _log(id, '启动或配置同步失败：$error');
       }
     }
   });
@@ -370,25 +380,30 @@ class PluginService {
       await PluginSystem.instance.setEnabled(id, enabled);
       return;
     }
+    TidePluginPackage? candidate;
+    if (enabled) {
+      final system = PluginSystem.instance;
+      final rows = await system.list();
+      final row = rows.firstWhere((row) => row['id'] == id);
+      if (row['enabled'] == 1) return;
+      candidate = await system.packageFor(row);
+      PluginConflicts.check(candidate.manifest, rows);
+      operation?.check();
+    }
     _fileTransfers.remove(id)?.close();
     _networks.remove(id)?.close();
+    _recovery.reset(id);
     errors.remove(id);
     if (!enabled) {
       await PluginSystem.instance.setEnabled(id, false);
       await _stop(id);
       return;
     }
-    final row = (await PluginSystem.instance.list()).firstWhere(
-      (row) => row['id'] == id,
-    );
     try {
-      await _start(
-        await PluginSystem.instance.packageFor(row),
-        operation: operation,
-      );
+      await _start(candidate!, operation: operation);
       operation?.beginCommit();
       await PluginSystem.instance.setEnabled(id, true);
-    } catch (error) {
+    } catch (error, stack) {
       await _stop(id);
       await PluginSystem.instance.setEnabled(id, false);
       if (operation?.cancelled == true) {
@@ -396,7 +411,7 @@ class PluginService {
         _networks.remove(id)?.close();
         errors.remove(id);
       } else {
-        errors[id] = error.toString();
+        _recordPluginFailure(id, '启用失败：$error', stackTrace: stack);
       }
       rethrow;
     } finally {
@@ -431,11 +446,10 @@ class PluginService {
         _running.remove(pack.id);
         _packages.remove(pack.id);
         _configSnapshots.remove(pack.id);
-        for (final client in _clients.remove(pack.id) ?? <http.Client>{}) {
-          client.close();
-        }
-        errors[pack.id] = '插件运行已停止，请关闭后重新启用';
-        _log(pack.id, errors[pack.id]!);
+        _recordRuntimeFailure(
+          pack.id,
+          '运行环境中断：${runtime.closeError ?? '未知原因'}',
+        );
       },
     );
     final detachCancellation = operation?.listen(() {
@@ -486,7 +500,8 @@ class PluginService {
         specs.map((s) => s['name']).toList(),
       );
       if (specs.isNotEmpty) {
-        final runner = PluginWorkerRunner(
+        late final PluginWorkerRunner runner;
+        runner = PluginWorkerRunner(
           pluginId: pack.id,
           specs: specs,
           check: () => _assertCurrent(pack),
@@ -494,9 +509,10 @@ class PluginService {
               runtime.call('worker', name, {'workerToken': token}),
           log: (message) => _log(pack.id, message),
           lost: () {
+            if (!identical(_workers[pack.id], runner)) return;
             _stopping.add(pack.id);
             _closeExtensions(pack.id);
-            runtime.close();
+            runtime.close(StateError('插件常驻任务执行租约已失效'));
           },
         );
         _workers[pack.id] = runner;
@@ -507,8 +523,12 @@ class PluginService {
       }
       await _assertCurrent(pack);
       operation?.check();
-      if (runtime.closed) throw StateError('插件在启动时停止运行');
+      if (runtime.closed) {
+        throw runtime.closeError ?? StateError('插件在启动时停止运行');
+      }
       _running[pack.id] = runtime;
+      _recovery.started(pack.id);
+      if (errors.remove(pack.id) != null) _runtimeChanges.add(pack.id);
       _configSnapshots[pack.id] = jsonEncode(config);
     } catch (_) {
       // Mark stopping so any in-flight host callbacks do not proceed, then
@@ -532,11 +552,12 @@ class PluginService {
   }
 
   Future<void> _stop(String id) async {
+    _recovery.reset(id);
     _stopping.add(id);
+    final runtime = _running.remove(id);
     await PluginDeviceAccess.close(id);
     _cancelChats(id);
     _closeExtensions(id);
-    final runtime = _running.remove(id);
     _fileTransfers.remove(id)?.close();
     _networks.remove(id)?.close();
     // Cancel network work before invoking teardown; a plugin may be awaiting it.
@@ -622,9 +643,12 @@ class PluginService {
           }
           errors.remove(id);
           if (wasEnabled) await _start(await system.packageFor(recovered));
-        } catch (restartError) {
-          errors[id] = '更新失败，旧版恢复失败：$restartError';
-          _log(id, errors[id]!);
+        } catch (restartError, restartStack) {
+          _recordPluginFailure(
+            id,
+            '更新失败，旧版恢复失败：$restartError',
+            stackTrace: restartStack,
+          );
           throw PluginUpdateRecoveryFailure(error, restartError);
         }
       }
@@ -646,14 +670,15 @@ class PluginService {
       );
       await PluginSystem.instance.saveConfig(id, values);
       if (row['enabled'] == 1) {
+        _recovery.reset(id);
         await _stop(id);
         _fileTransfers.remove(id)?.close();
         _networks.remove(id)?.close();
         errors.remove(id);
         try {
           await _start(pack);
-        } catch (error) {
-          errors[id] = error.toString();
+        } catch (error, stack) {
+          _recordPluginFailure(id, '应用插件配置失败：$error', stackTrace: stack);
           await PluginSystem.instance.setEnabled(id, false);
           rethrow;
         }
@@ -804,6 +829,7 @@ class PluginService {
             'result': {'ok': true, 'data': value},
           };
         } catch (error) {
+          _log(pack.id, '工具 ${tool['name']} 调用失败：$error');
           return {
             'result': {'ok': false, 'error': error.toString()},
           };
@@ -1304,8 +1330,82 @@ class PluginService {
     return assets;
   }
 
-  void _log(String id, String message) =>
-      AppLogService.instance.add('PLUGIN', '[$id] $message');
+  void _log(String id, String message) {
+    PluginFailureStore.instance.log(id, message);
+    AppLogService.instance.add('PLUGIN', '[$id] $message');
+  }
+
+  void _recordPluginFailure(
+    String id,
+    String reason, {
+    String? status,
+    StackTrace? stackTrace,
+  }) {
+    errors[id] = status ?? reason;
+    _runtimeChanges.add(id);
+    AppLogService.instance.add('PLUGIN', '[$id] ${errors[id]}');
+    final store = PluginFailureStore.instance;
+    unawaited(
+      store.record(id, reason, stackTrace: stackTrace).catchError((Object _) {
+        AppLogService.instance.add('PLUGIN', '[$id] 无法保存插件异常记录');
+      }),
+    );
+    store.clearRecent(id);
+  }
+
+  void _recordRuntimeFailure(
+    String id,
+    String reason, {
+    StackTrace? stackTrace,
+  }) {
+    final retry = _recovery.interrupted(
+      id,
+      onDue: (claim) => unawaited(_retryRuntime(id, claim)),
+    );
+    final detail = reason.length <= 1000 ? reason : reason.substring(0, 1000);
+    _recordPluginFailure(
+      id,
+      reason,
+      status: retry ? '$detail；等待自动恢复' : '$detail；已达到自动恢复上限，可关闭后重新启用',
+      stackTrace: stackTrace,
+    );
+  }
+
+  Future<void> _retryRuntime(String id, bool Function() claim) async {
+    try {
+      await _exclusive(() async {
+        if (!claim() || _running.containsKey(id)) return;
+        final previousEpoch = _epochs[id];
+        try {
+          final epoch = await PluginCoordinator.epoch(id);
+          if (_epochs[id] != epoch) {
+            _invalidateLocal(id, epoch);
+            return;
+          }
+          final rows = await PluginSystem.instance.list();
+          if (_epochs[id] != epoch) return;
+          for (final row in rows) {
+            if (row['id'] != id || row['enabled'] != 1) continue;
+            final pack = await PluginSystem.instance.packageFor(row);
+            if (_epochs[id] != epoch) return;
+            await _start(pack);
+            _log(id, '插件运行环境已自动恢复');
+            return;
+          }
+          _recovery.reset(id);
+        } catch (error, stack) {
+          if (_epochs[id] == previousEpoch) {
+            _recordRuntimeFailure(id, '自动恢复失败：$error', stackTrace: stack);
+          }
+        }
+      });
+    } catch (error, stack) {
+      // A platform coordination failure must not escape the timer callback.
+      if (claim()) {
+        _recordRuntimeFailure(id, '恢复调度失败：$error', stackTrace: stack);
+      }
+    }
+  }
 
   Future<void> _assertCurrent(TidePluginPackage pack) async {
     final epoch = await PluginCoordinator.epoch(pack.id);

@@ -216,8 +216,29 @@ Future<void> main() async {
   check(cancelReply == null && !timeout.closed);
   await rejected(
     timeout.call('tool', 'hang', {}),
-    contains: 'TimeoutException',
+    contains: '插件调用超时：tool/hang',
   );
+  check(!timeout.closed);
+  final lateId = timeoutBridge.calls.last['id'];
+  final afterTimeout = timeout.call('tool', 'afterTimeout', {});
+  final afterTimeoutId = timeoutBridge.calls.last['id'];
+  timeoutBridge.event(timeoutToken, {
+    'type': 'result',
+    'id': lateId,
+    'error': 'late error',
+  });
+  timeoutBridge.event(timeoutToken, {
+    'type': 'result',
+    'id': afterTimeoutId,
+    'value': 'still running',
+  });
+  check(await afterTimeout == 'still running');
+  await Future.wait([
+    for (var i = 0; i < 32; i++)
+      rejected(timeout.call('tool', 'hang', {}), contains: '插件调用超时'),
+  ]);
+  check(!timeout.closed);
+  await rejected(timeout.call('tool', 'overflow', {}), contains: '已占满运行环境');
   check(timeout.closed);
   await turn();
   print('Plugin process transport: $checks checks passed');

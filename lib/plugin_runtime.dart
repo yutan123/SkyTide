@@ -36,6 +36,8 @@ class PluginRuntime {
   PluginProcessTransport? _process;
   PluginTransport? _local;
   bool get closed => _process?.closed ?? _local!.closed;
+  Object? get closeError =>
+      _process != null ? _process!.closeError : _local!.closeError;
   Future<void> start(String sdk, String script, Map<String, dynamic> config) =>
       _process?.start(sdk, script, config) ??
       _local!.start(sdk, script, config);
@@ -47,11 +49,11 @@ class PluginRuntime {
   }) =>
       _process?.call(kind, name, payload, onCancel: onCancel) ??
       _local!.call(kind, name, payload, onCancel: onCancel);
-  void close() {
+  void close([Object? error]) {
     if (_process != null) {
-      _process!.close();
+      _process!.close(error);
     } else {
-      _local!.close();
+      _local!.close(error);
     }
   }
 }

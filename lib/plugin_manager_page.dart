@@ -12,12 +12,15 @@ import 'plugin_market_version.dart';
 
 import 'db.dart';
 import 'plugin_contract.dart';
+import 'plugin_conflicts.dart';
 import 'plugin_package_files.dart';
 import 'plugin_launch_spec.dart';
 import 'plugin_config_dialog.dart';
 import 'plugin_config_resources.dart';
 import 'plugin_config_ui.dart';
 import 'plugin_service.dart';
+import 'plugin_failure_page.dart';
+import 'plugin_failure_store.dart';
 import 'plugin_device_access.dart';
 import 'plugin_operation.dart';
 import 'transfer_progress.dart';
@@ -38,9 +41,17 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
   var _loading = true;
   var _busy = false;
   PluginOperation? _operation;
+  StreamSubscription<String>? _runtimeChanges;
+  StreamSubscription<String>? _failureChanges;
+  Timer? _failurePoll;
+  Set<String> _failureIds = {};
+  int _failureRevision = 0;
 
   @override
   void dispose() {
+    unawaited(_runtimeChanges?.cancel());
+    unawaited(_failureChanges?.cancel());
+    _failurePoll?.cancel();
     PluginMarket.instance.removeListener(_marketChanged);
     _marketScrollController.dispose();
     _marketSearchController.dispose();
@@ -56,11 +67,47 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
   @override
   void initState() {
     super.initState();
+    _runtimeChanges = PluginService.instance.runtimeChanges.listen((id) {
+      if (mounted && _plugins.any((row) => row['id'] == id)) setState(() {});
+    });
+    _failureChanges = PluginFailureStore.instance.changes.listen((_) {
+      unawaited(_refreshFailureIds());
+    });
+    // A background Flutter engine writes to the same DB, not this stream.
+    _failurePoll = Timer.periodic(const Duration(seconds: 3), (_) {
+      if (_tab == 0 &&
+          ModalRoute.of(context)?.isCurrent == true &&
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        unawaited(_refreshFailureIds());
+      }
+    });
+    unawaited(_refreshFailureIds());
     _syncMarketOrder();
     _marketScrollController.addListener(_queueMarketScrollCheck);
     _reload();
     PluginMarket.instance.addListener(_marketChanged);
     unawaited(PluginMarket.instance.refresh());
+  }
+
+  Future<void> _refreshFailureIds() async {
+    final revision = ++_failureRevision;
+    try {
+      final ids = await PluginFailureStore.instance.pluginIds();
+      if (!mounted || revision != _failureRevision) return;
+      if (ids.length != _failureIds.length || !ids.containsAll(_failureIds)) {
+        setState(() => _failureIds = ids);
+      }
+    } catch (_) {
+      // Diagnostics must not prevent the regular plugin list from loading.
+    }
+  }
+
+  Future<void> _showFailureLogs(String id, String name) async {
+    await TideDialogs.show<void>(
+      context: context,
+      builder: (_) => PluginFailureDialog(id: id, name: name),
+    );
+    if (mounted) await _refreshFailureIds();
   }
 
   String _query = '';
@@ -378,7 +425,25 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
       );
     } catch (error) {
       if (mounted) {
-        if (operation?.cancelled == true &&
+        if (error is PluginConflictException) {
+          await TideDialogs.show<void>(
+            context: context,
+            builder: (dialogContext) => TideDialogSurface(
+              kind: TideDialogKind.notice,
+              title: const Text('插件冲突'),
+              maxHeightFactor: .65,
+              content: SingleChildScrollView(
+                child: Text('请先停用以下冲突插件：\n\n${error.conflicts.join('\n\n')}'),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  child: const Text('知道了'),
+                ),
+              ],
+            ),
+          );
+        } else if (operation?.cancelled == true &&
             error is! PluginUpdateRecoveryFailure) {
           try {
             operation?.check();
@@ -436,8 +501,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
     }
   }
 
-  void _noticeLaunchInstalled() =>
-      _notice('启动动画插件已安装，启用后将于下次启动时应用');
+  void _noticeLaunchInstalled() => _notice('启动动画插件已安装，启用后将于下次启动时应用');
 
   Future<void> _setEnabled(TidePluginPackage pack, bool enabled) async {
     await PluginService.instance.setEnabled(
@@ -1200,7 +1264,21 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                 ),
                 Row(
                   children: [
-                    const SizedBox(width: 56),
+                    SizedBox(
+                      width: 56,
+                      child: _failureIds.contains(id)
+                          ? Align(
+                              alignment: Alignment.centerLeft,
+                              child: Padding(
+                                padding: const EdgeInsets.only(left: 6),
+                                child: _failureButton(
+                                  id,
+                                  row['name']?.toString() ?? id,
+                                ),
+                              ),
+                            )
+                          : null,
+                    ),
                     Expanded(
                       child: Wrap(
                         spacing: 5,
@@ -1255,6 +1333,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                       ),
                     ),
                     const SizedBox(width: 6),
+                    if (update != null) _marketUpdateButton(update),
                     if (Platform.isAndroid &&
                         pack != null &&
                         PluginDeviceAccess.declared(pack.manifest).isNotEmpty)
@@ -1291,18 +1370,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                 const SizedBox(height: 4),
                 Row(
                   children: [
-                    SizedBox(
-                      width: 56,
-                      child: update == null
-                          ? null
-                          : Align(
-                              alignment: Alignment.centerRight,
-                              child: Padding(
-                                padding: const EdgeInsets.only(right: 6),
-                                child: _marketUpdateButton(update),
-                              ),
-                            ),
-                    ),
+                    const SizedBox(width: 56),
                     Container(
                       width: 5,
                       height: 5,
@@ -1384,6 +1452,22 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
 
   static const _updateHighlight = Color(0xFFFFD76A);
   static const _updateForeground = Color(0xFF624400);
+
+  Widget _failureButton(String id, String name) {
+    final colors = Theme.of(context).colorScheme;
+    return IconButton.filled(
+      tooltip: '插件异常日志',
+      style: IconButton.styleFrom(
+        backgroundColor: colors.error,
+        foregroundColor: colors.onError,
+        minimumSize: const Size.square(32),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        padding: EdgeInsets.zero,
+      ),
+      onPressed: () => _showFailureLogs(id, name),
+      icon: const Icon(Icons.report_gmailerrorred_rounded, size: 19),
+    );
+  }
 
   Widget _marketUpdateButton(MarketPlugin plugin) => IconButton.filled(
     tooltip: '在线更新插件',

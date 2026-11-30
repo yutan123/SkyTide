@@ -4,6 +4,7 @@ import 'plugin_launch_spec.dart';
 import 'dart:convert';
 import 'plugin_worker_policy.dart';
 import 'plugin_event_policy.dart';
+import 'plugin_conflicts.dart';
 
 import 'package:archive/archive.dart';
 import 'package:path/path.dart' as p;
@@ -203,6 +204,7 @@ class PluginArchive {
             'apiVersion',
             'appearance',
             'requiredCapabilities',
+            'conflicts',
           }.contains(key),
         )) {
       throw const FormatException('无 entry 的外观插件只允许声明外观和元数据');
@@ -299,6 +301,10 @@ class PluginArchive {
     }
     PluginMessageAction.parse(m['messageActions']);
     final commands = PluginEventPolicy.commands(m['commands']);
+    if (m.containsKey('conflicts') && m['conflicts'] == null) {
+      throw const FormatException('conflicts 必须是插件 ID 列表');
+    }
+    PluginConflicts.declared(m['conflicts'], id);
     PluginEventPolicy.priority(m['eventPriority']);
     if (commands.isNotEmpty &&
         !(m['permissions'] is List &&
