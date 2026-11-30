@@ -104,6 +104,13 @@ Future<void> main() async {
   }) => s.call(m, a, permissions, origins);
   try {
     final a = make(), b = make(bot: 'b'), same = make();
+    final waiting = make();
+    final cancelledWait = rejects(() => waiting.sleep(60000), 'cancelled wait');
+    await Future<void>.delayed(Duration.zero);
+    waiting.cancel();
+    await cancelledWait.timeout(const Duration(seconds: 1));
+    await rejects(() => waiting.sleep(1), 'ended context cannot sleep');
+    await b.sleep(1);
     check(
       (await call(a, 'chat.context', {}))['botId'] == 'a',
       'context binding',

@@ -1,6 +1,7 @@
 import 'plugin_media_pipeline.dart';
 import 'plugin_file_store.dart';
 import 'plugin_operation.dart';
+import 'plugin_worker_policy.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -43,6 +44,7 @@ class PluginChatSession {
   ).join();
   final _resources = <String, Map<String, dynamic>>{};
   final _clients = <http.Client>{};
+  final _waits = PluginWaits();
   Future<void> _queue = Future.value();
   bool _active = true;
   int _sentNonText = 0;
@@ -83,6 +85,8 @@ class PluginChatSession {
     await assertCurrent();
     if (!_active) throw StateError('调用上下文已结束');
   }
+
+  Future<void> sleep(Object? milliseconds) => _waits.sleep(milliseconds, check);
 
   Future<dynamic> call(
     String method,
@@ -645,6 +649,7 @@ class PluginChatSession {
 
   void cancel() {
     _active = false;
+    _waits.close();
     for (final client in _clients.toList()) {
       client.close();
     }

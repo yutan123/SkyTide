@@ -8,6 +8,46 @@ import 'support/sqlite_bridge.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test('delayed texts can be created and moved beyond one year', () async {
+    final sqlite = SqliteBridge();
+    await sqlite.open();
+    addTearDown(sqlite.close);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    const yearMs = 365 * 86400000;
+    final far = now + 2 * yearMs;
+    final args = {
+      'id': 'far',
+      'at': far,
+      'payload': {'text': 'later'},
+    };
+    await PluginTaskStore.schedule('plugin', 'bot', args, sendText: true);
+    await expectLater(
+      PluginTaskStore.schedule('plugin', 'bot', {...args, 'id': 'event'}),
+      throwsFormatException,
+    );
+    await PluginTaskStore.schedule('plugin', 'bot', {
+      ...args,
+      'id': 'event',
+      'at': now + 60000,
+    });
+    expect(
+      await PluginTaskStore.update('plugin', 'bot', {'id': 'event', 'at': far}),
+      isFalse,
+    );
+    expect(
+      await PluginTaskStore.update('plugin', 'bot', {
+        'id': 'far',
+        'at': far + yearMs,
+      }),
+      isTrue,
+    );
+    expect(
+      (await PluginTaskStore.list('plugin', 'bot')).first['due_at'],
+      far + yearMs,
+    );
+    expect(await PluginTaskStore.claim(), isNull);
+  });
+
   test(
     'scheduled texts are scoped, durable and editable only before claim',
     () async {

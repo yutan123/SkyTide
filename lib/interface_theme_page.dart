@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'global_notice.dart';
 import 'theme.dart';
+import 'tide_glass_island.dart';
 import 'ui_components.dart';
 
 class InterfaceThemePage extends StatefulWidget {
@@ -68,15 +69,24 @@ class _InterfaceThemePageState extends State<InterfaceThemePage> {
     );
     final applied = preview.id == theme.interfaceTheme;
     final canApply = !applied || preview.id != 'default';
+    final floatingAppBar = theme.usesMessagingLayout
+        ? null
+        : TideGlassIslandHeader(
+            title: '界面风格',
+            toolbarHeight: kToolbarHeight,
+            onBack: () => Navigator.maybePop(context),
+          );
     return TideBackground(
       child: Scaffold(
         backgroundColor: Colors.transparent,
-        appBar: AppBar(
-          title: const Text('界面风格'),
-          backgroundColor: Colors.transparent,
-          foregroundColor: theme.textStrong,
-          scrolledUnderElevation: 0,
-        ),
+        appBar:
+            floatingAppBar ??
+            AppBar(
+              title: const Text('界面风格'),
+              backgroundColor: Colors.transparent,
+              foregroundColor: theme.textStrong,
+              scrolledUnderElevation: 0,
+            ),
         body: SafeArea(
           top: false,
           child: Center(

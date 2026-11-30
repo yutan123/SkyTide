@@ -136,7 +136,12 @@ class PluginProcessTransport {
     }
   }
 
-  Future<dynamic> call(String kind, String name, dynamic payload) async {
+  Future<dynamic> call(
+    String kind,
+    String name,
+    dynamic payload, {
+    PluginCallCancellation? onCancel,
+  }) async {
     if (_closed || !_ready.isCompleted) throw StateError('插件未运行');
     if (_pending.length >= 32) throw StateError('插件调用过多');
     final id = ++_sequence;
@@ -151,8 +156,14 @@ class PluginProcessTransport {
     final completer = Completer<dynamic>();
     _pending[id] = completer;
     // Attach before send: disconnect may reject pending while send is in flight.
-    final response = completer.future.timeout(callTimeout);
+    final response = kind == 'event' && name == 'chat.reply.before'
+        ? completer.future
+        : completer.future.timeout(callTimeout);
+    void Function()? unsubscribe;
     try {
+      unsubscribe = onCancel?.call(() {
+        _pending.remove(id)?.completeError(const PluginOperationCancelled());
+      });
       final values = await Future.wait<dynamic>([
         _sendCall(message),
         response,
@@ -162,6 +173,7 @@ class PluginProcessTransport {
       _fail(error);
       rethrow;
     } finally {
+      unsubscribe?.call();
       _pending.remove(id);
     }
   }

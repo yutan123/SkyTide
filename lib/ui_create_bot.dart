@@ -10,6 +10,7 @@ import 'db.dart';
 import 'ui_components.dart';
 import 'global_notice.dart';
 import 'theme.dart';
+import 'tide_glass_island.dart';
 
 class CreateBotPage extends StatefulWidget {
   final Map<String, dynamic>? editBot;
@@ -148,10 +149,16 @@ class _CreateBotPageState extends State<CreateBotPage> {
   @override
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
+    final floatingAppBar = theme.usesMessagingLayout
+        ? null
+        : TideGlassIslandHeader(
+            title: _isEdit ? '编辑机器人' : '创建机器人',
+            onBack: () => Navigator.pop(context),
+          );
     return TideBackground(
       child: Scaffold(
         backgroundColor: Colors.transparent,
-        appBar: AppBar(
+        appBar: floatingAppBar ?? AppBar(
             title: Text(_isEdit ? '编辑机器人' : '创建机器人',
                 style: TextStyle(
                     fontWeight: FontWeight.w700,

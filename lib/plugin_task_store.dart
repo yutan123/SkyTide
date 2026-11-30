@@ -5,6 +5,8 @@ import 'plugin_coordinator.dart';
 
 /// SQLite owns scheduling; JavaScript timers are never used for durable work.
 class PluginTaskStore {
+  static const _eventHorizonMs = 365 * 86400000;
+
   static Future<void> ensure() async {
     final db = await DBManager().database;
     await db.execute(
@@ -41,12 +43,14 @@ class PluginTaskStore {
     final id = args['id'];
     final due = args['at'];
     final now = DateTime.now().millisecondsSinceEpoch;
-    if (id is! String ||
-        !RegExp(r'^[a-zA-Z0-9_.-]{1,128}$').hasMatch(id) ||
-        due is! int ||
-        due < now ||
-        due > now + const Duration(days: 365).inMilliseconds) {
-      throw const FormatException('任务 id 无效或 at 不在未来一年内');
+    if (id is! String || !RegExp(r'^[a-zA-Z0-9_.-]{1,128}$').hasMatch(id)) {
+      throw const FormatException('任务 id 无效');
+    }
+    if (due is! int || due < now) {
+      throw const FormatException('at 必须是尚未到达的 Unix 毫秒时间');
+    }
+    if (!sendText && due > now + _eventHorizonMs) {
+      throw const FormatException('普通任务的 at 必须在未来一年内');
     }
     final interval = sendText
         ? 0
@@ -84,11 +88,13 @@ class PluginTaskStore {
     final id = args['id'];
     if (id is! String) throw const FormatException('任务 id 必须为字符串');
     final changes = <String, Object?>{};
+    var beyondEventHorizon = false;
     if (args.containsKey('at')) {
       final due = args['at'];
       final now = DateTime.now().millisecondsSinceEpoch;
-      if (due is! int || due < now || due > now + 365 * 86400000)
-        throw const FormatException('at 必须在未来一年内');
+      if (due is! int || due < now)
+        throw const FormatException('at 必须是尚未到达的 Unix 毫秒时间');
+      beyondEventHorizon = due > now + _eventHorizonMs;
       changes['due_at'] = due;
     }
     if (args.containsKey('intervalMs'))
@@ -101,14 +107,21 @@ class PluginTaskStore {
     }
     if (changes.isEmpty) throw const FormatException('没有可修改的任务字段');
     final timeOnly = changes.length == 1 && changes.containsKey('due_at');
+    if (beyondEventHorizon && !timeOnly) {
+      throw const FormatException('普通任务的 at 必须在未来一年内');
+    }
+    final kindFilter = !timeOnly
+        ? " AND kind = 'event'"
+        : beyondEventHorizon
+        ? " AND kind = 'sendText'"
+        : '';
     await ensure();
     final db = await DBManager().database;
     return await db.update(
           'plugin_tasks',
           changes,
           where:
-              'plugin_id = ? AND bot_id = ? AND id = ? AND state = ?'
-              "${timeOnly ? '' : " AND kind = 'event'"}",
+              'plugin_id = ? AND bot_id = ? AND id = ? AND state = ?$kindFilter',
           whereArgs: [pluginId, botId, id, 'pending'],
         ) >
         0;

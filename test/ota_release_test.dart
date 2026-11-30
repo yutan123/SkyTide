@@ -49,6 +49,33 @@ void main() {
       );
     });
 
+    test(
+      'retains the legacy URL and adds unique safe routes in manifest order',
+      () {
+        final info = OtaRelease.fromManifest({
+          ...manifest,
+          'downloadUrls': [
+            manifest['downloadUrl'],
+            'https://second.example/a.apk',
+            'http://insecure.example/a.apk',
+            'https://user@unsafe.example/a.apk',
+            'https://third.example/a.apk',
+            'https://fourth.example/a.apk',
+          ],
+        })!;
+        expect(info.routes.map((url) => url.host), [
+          'example.com',
+          'second.example',
+          'third.example',
+          'fourth.example',
+        ]);
+        expect(
+          OtaRelease.fromManifest(info.toDownloadRecord())!.routes,
+          info.routes,
+        );
+      },
+    );
+
     test('rejects invalid update links', () {
       expect(
         () => OtaRelease.fromManifest({

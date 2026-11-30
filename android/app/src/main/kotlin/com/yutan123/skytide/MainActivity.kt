@@ -79,6 +79,7 @@ class MainActivity: FlutterActivity() {
     private var selectionMenu: NativeSelectionMenu? = null
     private var pluginOverlay: TidePluginOverlay? = null
     private var pendingInstallApk: File? = null
+    private val otaDownloads by lazy { TideOtaDownloads(applicationContext) }
 
 
     override fun onNewIntent(intent: Intent) {
@@ -128,10 +129,14 @@ class MainActivity: FlutterActivity() {
     }
 
     private fun openApkInstaller(apk: File) {
-        val directory = File(cacheDir, "shared_files/apk/${java.util.UUID.randomUUID()}")
-        check(directory.mkdirs()) { "无法准备安装包" }
-        val shared = File(directory, "SkyTide.apk")
-        apk.copyTo(shared)
+        val otaRoot = getExternalFilesDir(null)?.let { File(it, "ota").canonicalPath }
+        val shared = if (otaRoot != null && apk.canonicalPath.startsWith("$otaRoot/")) {
+            apk
+        } else {
+            val directory = File(cacheDir, "shared_files/apk/${java.util.UUID.randomUUID()}")
+            check(directory.mkdirs()) { "无法准备安装包" }
+            File(directory, "SkyTide.apk").also { apk.copyTo(it) }
+        }
         val uri = androidx.core.content.FileProvider.getUriForFile(
             this, "$packageName.fileprovider", shared)
         val intent = Intent(Intent.ACTION_VIEW).apply {
@@ -441,6 +446,19 @@ class MainActivity: FlutterActivity() {
                 "openLocationSettings" -> {
                     startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
                     result.success(null)
+                }
+                "otaDownloadStatus" -> backgroundResult(result, "OTA_DOWNLOAD_FAILED") {
+                    otaDownloads.status()
+                }
+                "otaDownloadStart" -> backgroundResult(result, "OTA_DOWNLOAD_FAILED") {
+                    otaDownloads.start(checkNotNull(call.argument<String>("record")))
+                }
+                "otaDownloadCancel" -> backgroundResult(result, "OTA_DOWNLOAD_FAILED") {
+                    otaDownloads.cancel()
+                    null
+                }
+                "otaVerifiedApk" -> backgroundResult(result, "OTA_INSTALL_FAILED") {
+                    otaDownloads.verifiedApk()
                 }
                 "openUpdateInBrowser" -> {
                     val uri = call.argument<String>("url")?.let { Uri.parse(it) }

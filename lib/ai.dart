@@ -2503,7 +2503,7 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
               hasInnerThought:
                   innerThoughtEnabled && innerThought?.isNotEmpty == true,
             ),
-            checkActive: token?.throwIfCancelled,
+            cancellationToken: token,
           );
           await token?.checkRequestAllowed();
           if (draft.suppressReply) {

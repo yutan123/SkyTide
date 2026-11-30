@@ -160,19 +160,24 @@ class PlatformEditor {
     if (!available() || _busy) return _error('平台编辑器在后台或正在处理另一项请求');
     _busy = true;
     try {
-      final revision = await BuiltinPlatformEditor.enabledRevision();
-      if (revision == null) return _error('平台编辑器已停用');
+      // robotId is supplied by the native robot tool, never by plugin RPC.
+      final needsApproval = robotId == null;
+      final revision = needsApproval
+          ? null
+          : await BuiltinPlatformEditor.enabledRevision();
+      if (!needsApproval && revision == null) {
+        return _error('机器人的平台编辑器工具已停用');
+      }
       Future<void> guard() async {
         if (!available()) throw const FormatException('App 不在前台，操作已取消');
         await check?.call();
-        if (await BuiltinPlatformEditor.enabledRevision() != revision) {
-          throw const FormatException('平台编辑器已停用或开关状态已变更');
+        if (!needsApproval &&
+            await BuiltinPlatformEditor.enabledRevision() != revision) {
+          throw const FormatException('机器人工具已停用或开关状态已变更');
         }
         if (!available()) throw const FormatException('App 不在前台，操作已取消');
       }
 
-      // robotId is supplied by the native robot tool, never by plugin RPC.
-      final needsApproval = robotId == null;
       await guard();
       if (op == 'user.request') {
         final fields = _fields(args['fields']);

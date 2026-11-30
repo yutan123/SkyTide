@@ -6,6 +6,7 @@ import 'dart:isolate';
 
 typedef PluginHostCall =
     Future<dynamic> Function(String method, Map<String, dynamic> args);
+typedef PluginCallCancellation = void Function() Function(void Function());
 
 /// One engine and Dart isolate per enabled plugin. Only JSON crosses the bridge.
 class PluginTransport {
@@ -114,7 +115,12 @@ class PluginTransport {
     }
   }
 
-  Future<dynamic> call(String kind, String name, dynamic payload) async {
+  Future<dynamic> call(
+    String kind,
+    String name,
+    dynamic payload, {
+    PluginCallCancellation? onCancel,
+  }) async {
     if (_closed || _worker == null) throw StateError('插件未运行');
     if (_pending.length >= 32) throw StateError('插件调用过多');
     final id = ++_sequence;
@@ -128,12 +134,19 @@ class PluginTransport {
       _pending.remove(id);
       rethrow;
     }
+    void Function()? unsubscribe;
     try {
-      return await completer.future.timeout(callTimeout);
+      unsubscribe = onCancel?.call(() {
+        _pending.remove(id)?.completeError(const PluginOperationCancelled());
+      });
+      return await (kind == 'event' && name == 'chat.reply.before'
+          ? completer.future
+          : completer.future.timeout(callTimeout));
     } on TimeoutException {
       close();
       rethrow;
     } finally {
+      unsubscribe?.call();
       _pending.remove(id);
     }
   }

@@ -179,12 +179,41 @@ Future<void> main() async {
   await interrupted;
   check(broken.closed);
 
+  final timeoutBridge = Bridge();
   final timeout = PluginProcessTransport(
     (_, _) async => null,
-    bridge: Bridge(),
+    bridge: timeoutBridge,
     callTimeout: const Duration(milliseconds: 30),
   );
   await timeout.start('', '', {});
+  final waitingReply = timeout.call('event', 'chat.reply.before', {});
+  await Future<void>.delayed(const Duration(milliseconds: 60));
+  check(!timeout.closed);
+  final timeoutToken = timeoutBridge.opens.single['token'] as String;
+  timeoutBridge.event(timeoutToken, {
+    'type': 'result',
+    'id': timeoutBridge.calls.last['id'],
+    'value': 'rewritten',
+  });
+  check(await waitingReply == 'rewritten');
+  void Function()? cancelReply;
+  final cancelledReply = rejected(
+    timeout.call(
+      'event',
+      'chat.reply.before',
+      {},
+      onCancel: (cancel) {
+        cancelReply = cancel;
+        return () => cancelReply = null;
+      },
+    ),
+    contains: '已取消',
+  );
+  final cancelledId = timeoutBridge.calls.last['id'];
+  cancelReply!();
+  await cancelledReply;
+  timeoutBridge.event(timeoutToken, {'type': 'result', 'id': cancelledId});
+  check(cancelReply == null && !timeout.closed);
   await rejected(
     timeout.call('tool', 'hang', {}),
     contains: 'TimeoutException',

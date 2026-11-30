@@ -24,7 +24,16 @@ void worker(List<dynamic> initial) {
       });
     } else if (message['name'] == 'exit') {
       commands.close();
-    } else if (message['name'] == 'wait') {
+    } else if (message['name'] == 'chat.reply.before' &&
+        message['payload'] == 'delayed') {
+      Timer(const Duration(milliseconds: 180), () {
+        parent.send({
+          'type': 'result',
+          'data': {'id': message['id'], 'value': 'rewritten'},
+        });
+      });
+    } else if (message['name'] == 'wait' ||
+        message['name'] == 'chat.reply.before') {
       // Keep the port alive without answering, like an unfinished async task.
     } else if (message['name'] == 'host') {
       parent.send({
@@ -147,6 +156,25 @@ Future<void> main() async {
     callTimeout: const Duration(milliseconds: 100),
   );
   await timeout.start('', '', {});
+  expect(
+    await timeout.call('event', 'chat.reply.before', 'delayed') == 'rewritten',
+  );
+  void Function()? cancelReply;
+  final cancelledReply = rejected(
+    timeout.call(
+      'event',
+      'chat.reply.before',
+      null,
+      onCancel: (cancel) {
+        cancelReply = cancel;
+        return () => cancelReply = null;
+      },
+    ),
+    '已取消',
+  );
+  cancelReply!();
+  await cancelledReply;
+  expect(cancelReply == null && !timeout.closed);
   try {
     await timeout.call('tool', 'wait', null);
     throw StateError('Expected timeout');

@@ -24,6 +24,7 @@ import 'transfer_progress.dart';
 import 'plugin_system.dart';
 import 'plugin_ui_page.dart';
 import 'theme.dart';
+import 'tide_glass_island.dart';
 import 'ui_components.dart';
 
 class PluginManagerPage extends StatefulWidget {
@@ -310,18 +311,26 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
       }
       if (!mounted) return;
       setState(() {
+        final installed = <Map<String, dynamic>>[];
+        final builtIns = <Map<String, dynamic>>[];
+        for (final row in rows) {
+          (PluginContract.isBuiltIn(row['id'] as String) ? builtIns : installed)
+              .add(row);
+        }
         if (_loading) {
           _plugins = [
-            ...rows.where((row) => row['enabled'] == 1),
-            ...rows.where((row) => row['enabled'] != 1),
+            ...installed.where((row) => row['enabled'] == 1),
+            ...installed.where((row) => row['enabled'] != 1),
+            ...builtIns,
           ];
         } else {
           // Keep card positions stable until the page is opened again.
-          final remaining = {for (final row in rows) row['id']: row};
+          final remaining = {for (final row in installed) row['id']: row};
           _plugins = [
             for (final previous in _plugins)
               if (remaining.remove(previous['id']) case final row?) row,
             ...remaining.values,
+            ...builtIns,
           ];
         }
         _readmes
@@ -1059,6 +1068,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
     final enabled = row['enabled'] == 1;
     final error = PluginService.instance.errors[id];
     return Container(
+      key: ValueKey(id),
       decoration: BoxDecoration(
         color: theme.surface,
         borderRadius: BorderRadius.circular(22),
@@ -1125,11 +1135,17 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                     Padding(
                       padding: const EdgeInsets.only(top: 2),
                       child: Semantics(
-                        label: '启用插件',
+                        label: builtIn ? '机器人平台编辑工具' : '启用插件',
                         toggled: enabled,
                         button: true,
                         child: Tooltip(
-                          message: enabled ? '停用插件' : '启用插件',
+                          message: builtIn
+                              ? enabled
+                                    ? '停用机器人工具'
+                                    : '启用机器人工具'
+                              : enabled
+                              ? '停用插件'
+                              : '启用插件',
                           child: InkWell(
                             borderRadius: BorderRadius.circular(20),
                             onTap: _busy || pack == null
@@ -1251,7 +1267,10 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                           _busy ? null : () => _devicePermissions(pack),
                         ),
                       ),
-                    if (!builtIn)
+                    // Keep the standard action row height without exposing an update button.
+                    if (builtIn)
+                      const SizedBox(width: 48, height: 32)
+                    else
                       SizedBox(
                         height: 32,
                         width: 48,
@@ -1343,7 +1362,10 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                                 ),
                               ),
                       ),
-                    if (!builtIn)
+                    // Match the space normally occupied by scope and uninstall actions.
+                    if (builtIn)
+                      const SizedBox(width: 80, height: 40)
+                    else
                       _action(
                         Icons.delete_outline_rounded,
                         '卸载插件',
@@ -1720,49 +1742,72 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
   @override
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
-    return Scaffold(
-      backgroundColor: theme.pageBackground,
-      appBar: AppBar(
-        title: const Text('插件'),
-        backgroundColor: theme.pageBackground,
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(64),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 2, 20, 14),
-            child: _tabs(),
-          ),
+    final tabs = PreferredSize(
+      preferredSize: const Size.fromHeight(64),
+      child: ColoredBox(
+        color: theme.pageBackground,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 2, 20, 14),
+          child: _tabs(),
         ),
       ),
-      body: _tab == 1
-          ? _marketBody()
-          : _loading
-          ? const Center(child: CircularProgressIndicator())
-          : _error != null
-          ? Center(
-              child: TextButton(
-                onPressed: _reload,
-                child: Text('加载失败，点击重试：$_error'),
-              ),
+    );
+    final floating = !theme.usesMessagingLayout;
+    final page = Scaffold(
+      backgroundColor: floating ? Colors.transparent : theme.pageBackground,
+      appBar: floating
+          ? TideGlassIslandHeader(
+              title: '插件',
+              toolbarHeight: kToolbarHeight,
+              onBack: () => Navigator.maybePop(context),
+              bottom: tabs,
             )
-          : Column(
-              children: [
-                Expanded(
-                  child: _plugins.isEmpty
-                      ? const Center(child: Text('暂无已安装插件'))
-                      : RefreshIndicator(
-                          onRefresh: _refreshAll,
-                          child: ListView.separated(
-                            physics: const AlwaysScrollableScrollPhysics(),
-                            padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
-                            itemCount: _plugins.length,
-                            separatorBuilder: (_, __) =>
-                                const SizedBox(height: 12),
-                            itemBuilder: (_, index) => _card(_plugins[index]),
-                          ),
-                        ),
-                ),
-              ],
+          : AppBar(
+              title: const Text('插件'),
+              backgroundColor: theme.pageBackground,
+              bottom: tabs,
             ),
+      body: SizedBox.expand(
+        child: ColoredBox(
+          color: theme.pageBackground,
+          child: _tab == 1
+              ? _marketBody()
+              : _loading
+              ? const Center(child: CircularProgressIndicator())
+              : _error != null
+              ? Center(
+                  child: TextButton(
+                    onPressed: _reload,
+                    child: Text('加载失败，点击重试：$_error'),
+                  ),
+                )
+              : Column(
+                  children: [
+                    Expanded(
+                      child: _plugins.isEmpty
+                          ? const Center(child: Text('暂无已安装插件'))
+                          : RefreshIndicator(
+                              onRefresh: _refreshAll,
+                              child: ListView.separated(
+                                physics: const AlwaysScrollableScrollPhysics(),
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  12,
+                                  16,
+                                  96,
+                                ),
+                                itemCount: _plugins.length,
+                                separatorBuilder: (_, __) =>
+                                    const SizedBox(height: 12),
+                                itemBuilder: (_, index) =>
+                                    _card(_plugins[index]),
+                              ),
+                            ),
+                    ),
+                  ],
+                ),
+        ),
+      ),
       floatingActionButton: _tab == 0
           ? FloatingActionButton(
               onPressed: _busy
@@ -1774,5 +1819,6 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
             )
           : null,
     );
+    return floating ? TideBackground(child: page) : page;
   }
 }

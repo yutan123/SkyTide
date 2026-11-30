@@ -7,6 +7,7 @@ import 'package:flutter/cupertino.dart';
 import 'bot_vital_model.dart';
 import 'bot_vital_signs_service.dart';
 import 'theme.dart';
+import 'tide_glass_island.dart';
 import 'sleep_timeline.dart';
 import 'ui_components.dart';
 
@@ -472,6 +473,7 @@ class BotDataPage extends StatefulWidget {
 }
 
 class _BotDataPageState extends State<BotDataPage> {
+  final _scroll = ScrollController();
   Map<String, dynamic>? data;
   Object? error;
   Timer? timer;
@@ -485,6 +487,7 @@ class _BotDataPageState extends State<BotDataPage> {
   @override
   void dispose() {
     timer?.cancel();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -504,13 +507,10 @@ class _BotDataPageState extends State<BotDataPage> {
   @override
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
-    return TideBackground(
-        child: Scaffold(
-            backgroundColor: Colors.transparent,
-            appBar: AppBar(
-                title: const Text('TA的数据'),
-                backgroundColor: Colors.transparent),
-            body: data == null
+    return _VitalPage(
+            title: 'TA的数据',
+            scroll: _scroll,
+            builder: (inset) => data == null
                 ? Center(
                     child: error == null
                         ? const CircularProgressIndicator()
@@ -518,6 +518,8 @@ class _BotDataPageState extends State<BotDataPage> {
                             onPressed: load, child: const Text('读取失败，点击重试')))
                 : _VitalRefresh(
                     onRefresh: load,
+                    controller: _scroll,
+                    topInset: inset,
                     child: ListView(
                         addRepaintBoundaries: true,
                         padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
@@ -563,7 +565,7 @@ class _BotDataPageState extends State<BotDataPage> {
                                       color: theme.textWeak,
                                       height: 1.6,
                                       fontSize: 12))),
-                        ]))));
+                        ])));
   }
 }
 
@@ -580,6 +582,7 @@ class VitalDetailPage extends StatefulWidget {
 }
 
 class _VitalDetailPageState extends State<VitalDetailPage> {
+  final _scroll = ScrollController();
   Map<String, dynamic>? data, selected;
   int days = 7;
   String body = 'weight';
@@ -606,6 +609,7 @@ class _VitalDetailPageState extends State<VitalDetailPage> {
   @override
   void dispose() {
     timer?.cancel();
+    _scroll.dispose();
     _heightCtrl.dispose();
     _weightCtrl.dispose();
     _temperatureCtrl.dispose();
@@ -646,17 +650,14 @@ class _VitalDetailPageState extends State<VitalDetailPage> {
                     ? stressTrendColor(vitalDouble(data?['stress'], 3))
                     : vitalColors[i];
     if (data == null)
-      return TideBackground(
-          child: Scaffold(
-              backgroundColor: Colors.transparent,
-              appBar: AppBar(
-                  title: Text(vitalTitles[i]),
-                  backgroundColor: Colors.transparent),
-              body: Center(
+      return _VitalPage(
+              title: vitalTitles[i],
+              scroll: _scroll,
+              builder: (_) => Center(
                   child: error == null
                       ? const CircularProgressIndicator()
                       : TextButton(
-                          onPressed: load, child: const Text('读取失败，点击重试')))));
+                          onPressed: load, child: const Text('读取失败，点击重试'))));
     final points = metricPoints(data!, i, body: body, days: days);
     final samples = vitalList(data!['samples']);
     final clock = DateTime.now();
@@ -671,14 +672,13 @@ class _VitalDetailPageState extends State<VitalDetailPage> {
         .take(48)
         .toList();
     final values = points.map((p) => vitalDouble(p['value'])).toList();
-    return TideBackground(
-        child: Scaffold(
-            backgroundColor: Colors.transparent,
-            appBar: AppBar(
-                title: Text(vitalTitles[i]),
-                backgroundColor: Colors.transparent),
-            body: _VitalRefresh(
+    return _VitalPage(
+            title: vitalTitles[i],
+            scroll: _scroll,
+            builder: (inset) => _VitalRefresh(
                 onRefresh: load,
+                controller: _scroll,
+                topInset: inset,
                 child: ListView(
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 36),
                     children: [
@@ -887,7 +887,7 @@ class _VitalDetailPageState extends State<VitalDetailPage> {
                                                     : '${e['health']}')
                                   ])))
                       ]
-                    ]))));
+                    ])));
   }
 
   Widget stat(String title, String value) => Column(children: [
@@ -1276,19 +1276,63 @@ class _VitalDetailPageState extends State<VitalDetailPage> {
       SleepTimeline(segments: segments, onSelect: showSegment);
 }
 
+class _VitalPage extends StatelessWidget {
+  const _VitalPage({
+    required this.title,
+    required this.scroll,
+    required this.builder,
+  });
+
+  final String title;
+  final ScrollController scroll;
+  final Widget Function(double topInset) builder;
+
+  @override
+  Widget build(BuildContext context) {
+    final floating = !TideTheme.of(context).usesMessagingLayout;
+    return TideBackground(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: floating
+            ? null
+            : AppBar(title: Text(title), backgroundColor: Colors.transparent),
+        body: floating
+            ? TideGlassIslandViewport(
+                header: TideGlassIslandHeader(
+                  title: title,
+                  scrollController: scroll,
+                  onBack: () => Navigator.maybePop(context),
+                ),
+                builder: builder,
+              )
+            : builder(0),
+      ),
+    );
+  }
+}
+
 /// An inset refresh header that moves with the content, without a floating disc.
 class _VitalRefresh extends StatelessWidget {
-  const _VitalRefresh({required this.onRefresh, required this.child});
+  const _VitalRefresh({
+    required this.onRefresh,
+    required this.child,
+    required this.controller,
+    required this.topInset,
+  });
   final Future<void> Function() onRefresh;
   final ListView child;
+  final ScrollController controller;
+  final double topInset;
 
   @override
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
     return CustomScrollView(
+      controller: topInset > 0 ? controller : null,
       physics:
           const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
       slivers: [
+        if (topInset > 0) SliverToBoxAdapter(child: SizedBox(height: topInset)),
         CupertinoSliverRefreshControl(
           onRefresh: onRefresh,
           refreshTriggerPullDistance: 90,

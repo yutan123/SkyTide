@@ -39,8 +39,14 @@ class PluginRuntime {
   Future<void> start(String sdk, String script, Map<String, dynamic> config) =>
       _process?.start(sdk, script, config) ??
       _local!.start(sdk, script, config);
-  Future<dynamic> call(String kind, String name, dynamic payload) =>
-      _process?.call(kind, name, payload) ?? _local!.call(kind, name, payload);
+  Future<dynamic> call(
+    String kind,
+    String name,
+    dynamic payload, {
+    PluginCallCancellation? onCancel,
+  }) =>
+      _process?.call(kind, name, payload, onCancel: onCancel) ??
+      _local!.call(kind, name, payload, onCancel: onCancel);
   void close() {
     if (_process != null) {
       _process!.close();

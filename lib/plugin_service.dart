@@ -853,13 +853,11 @@ class PluginService {
   Future<PluginReplyDraft> interceptReply(
     List<String> ids,
     PluginReplyDraft draft, {
-    void Function()? checkActive,
+    AICancellationToken? cancellationToken,
   }) async {
-    final deadline = Stopwatch()..start();
-    const budget = Duration(seconds: 3);
     for (final id in ids) {
-      checkActive?.call();
-      if (draft.cancelled || deadline.elapsed >= budget) break;
+      cancellationToken?.throwIfCancelled();
+      if (draft.cancelled) break;
       final pack = _packages[id];
       final runtime = _running[id];
       if (pack == null ||
@@ -874,28 +872,31 @@ class PluginService {
         botId: botId,
         assertCurrent: () async {
           await _assertBotAllowed(pack, botId);
-          checkActive?.call();
+          cancellationToken?.throwIfCancelled();
         },
       );
       _chatSessions[session.token] = session;
       try {
         await session.check();
-        final remaining = budget - deadline.elapsed;
-        if (remaining <= Duration.zero) break;
-        final result = await runtime
-            .call('event', 'chat.reply.before', {
-              '__tideEvent': true,
-              'contextToken': session.token,
-              'payload': draft.payload,
-            })
-            .timeout(
-              remaining > const Duration(seconds: 1)
-                  ? const Duration(seconds: 1)
-                  : remaining,
-            );
+        final result = await runtime.call(
+          'event',
+          'chat.reply.before',
+          {
+            '__tideEvent': true,
+            'contextToken': session.token,
+            'payload': draft.payload,
+          },
+          onCancel: cancellationToken == null
+              ? null
+              : (cancelCall) {
+                  cancellationToken.addOnCancel(cancelCall);
+                  return () => cancellationToken.removeOnCancel(cancelCall);
+                },
+        );
         await session.check();
         draft = draft.apply(result);
       } catch (error) {
+        cancellationToken?.throwIfCancelled();
         _log(id, 'chat.reply.before：$error');
       } finally {
         _chatSessions.remove(session.token);
@@ -1343,6 +1344,13 @@ class PluginService {
       );
     }
     if (method == 'runtime.sleep') {
+      if (args.containsKey('contextToken')) {
+        final session = _chatSessions[args['contextToken']];
+        if (session == null || session.pluginId != pack.id) {
+          throw StateError('等待需要有效的会话上下文');
+        }
+        return session.sleep(args['ms']);
+      }
       return (_waits[pack.id] ??= PluginWaits()).sleep(args['ms'], () async {
         await _assertCurrent(pack);
         if (args['workerToken'] != null) {

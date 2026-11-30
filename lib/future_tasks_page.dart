@@ -6,6 +6,7 @@ import 'future_task_button.dart';
 import 'global_notice.dart';
 import 'theme.dart';
 import 'tide_appearance_surface.dart';
+import 'tide_glass_island.dart';
 import 'ui_components.dart';
 
 int _taskInt(dynamic value) =>
@@ -30,6 +31,7 @@ class FutureTasksPage extends StatefulWidget {
 
 class _FutureTasksPageState extends State<FutureTasksPage>
     with WidgetsBindingObserver {
+  final _scroll = ScrollController();
   List<Map<String, dynamic>> _tasks = [];
   bool _loading = true;
   bool _failed = false;
@@ -47,6 +49,7 @@ class _FutureTasksPageState extends State<FutureTasksPage>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -284,10 +287,26 @@ class _FutureTasksPageState extends State<FutureTasksPage>
     final tasks = _tasks
         .where((t) => _filter == 'all' || t['frequency'] == _filter)
         .toList();
+    final floating = !theme.usesMessagingLayout;
+    final header = floating
+        ? TideGlassIslandHeader(
+            title: '未来任务',
+            onBack: () => Navigator.maybePop(context),
+            scrollController: _scroll,
+            pinTrailing: true,
+            trailing: TideGlassIsland(
+              circular: true,
+              tooltip: '刷新',
+              onPressed: _load,
+              child: Icon(Icons.refresh_rounded,
+                  size: 22, color: theme.textStrong),
+            ),
+          )
+        : null;
     return TideBackground(
         child: Scaffold(
       backgroundColor: Colors.transparent,
-      appBar: AppBar(
+      appBar: floating ? null : AppBar(
           title: const Text('未来任务'),
           backgroundColor: Colors.transparent,
           leading: FutureTaskButton(
@@ -327,15 +346,17 @@ class _FutureTasksPageState extends State<FutureTasksPage>
                         fontFamily: 'TideFont',
                         fontWeight: FontWeight.w700)),
               ]))),
-      body: _loading
+      body: _taskViewport(header, (inset) => _loading
           ? Center(child: CircularProgressIndicator(color: theme.primary))
           : RefreshIndicator(
               onRefresh: _load,
               color: theme.primary,
+              edgeOffset: inset,
               child: ListView(
+                  controller: floating ? _scroll : null,
                   physics: const AlwaysScrollableScrollPhysics(
                       parent: BouncingScrollPhysics()),
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 112),
+                  padding: EdgeInsets.fromLTRB(16, inset + 8, 16, 112),
                   children: [
                     Padding(
                         padding: const EdgeInsets.fromLTRB(2, 6, 2, 18),
@@ -429,9 +450,16 @@ class _FutureTasksPageState extends State<FutureTasksPage>
                       ...tasks.expand((task) =>
                           [_card(theme, task), const SizedBox(height: 12)]),
                   ]),
-            ),
+            )),
     ));
   }
+
+  Widget _taskViewport(
+    TideGlassIslandHeader? header,
+    Widget Function(double topInset) content,
+  ) => header == null
+      ? content(0)
+      : TideGlassIslandViewport(header: header, builder: content);
 }
 
 class _FutureTaskEditor extends StatefulWidget {

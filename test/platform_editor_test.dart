@@ -93,7 +93,7 @@ void main() {
   );
 
   test(
-    'built-in switch controls direct robot writes and plugin access',
+    'built-in switch controls robot writes without changing plugin approval',
     () async {
       var formCalls = 0;
       editor = PlatformEditor(
@@ -110,6 +110,8 @@ void main() {
       final builtIn = (await system.list(includeBuiltIn: true)).single;
       expect(builtIn['id'], id);
       expect(builtIn['name'], 'SkyTide 平台编辑器');
+      expect(builtIn['author'], 'SkyTide');
+      expect(builtIn['version'], '1.0.0');
       expect(builtIn['enabled'], 1);
       expect((await system.packageFor(builtIn)).hasProgram, false);
       expect(
@@ -134,14 +136,8 @@ void main() {
         ))['ok'],
         false,
       );
-      expect(
-        (await editor.call('providers.list', {}, source: 'plugin'))['ok'],
-        false,
-      );
       expect(formCalls, 0);
 
-      await plugins.setEnabled(id, true);
-      expect(await BuiltinPlatformEditor.enabled(), true);
       expect(
         (await editor.call('robot.update', {
           'robotId': 'me',
@@ -151,6 +147,8 @@ void main() {
       );
       expect(formCalls, 1);
       expect((await db.getBotById('me'))?['name'], 'Direct');
+      await plugins.setEnabled(id, true);
+      expect(await BuiltinPlatformEditor.enabled(), true);
       await expectLater(plugins.delete(id), throwsFormatException);
       await expectLater(system.delete(id), throwsFormatException);
       await expectLater(
@@ -158,6 +156,30 @@ void main() {
         throwsFormatException,
       );
       expect(await BuiltinPlatformEditor.enabled(), true);
+    },
+  );
+
+  test(
+    'switching robot tools does not invalidate plugin approval in progress',
+    () async {
+      final started = Completer<void>();
+      final approval = Completer<Map<String, Object?>>();
+      editor = PlatformEditor(
+        available: () => true,
+        form: (_, _, _, _) {
+          started.complete();
+          return approval.future;
+        },
+      );
+      final pending = editor.call('robot.update', {
+        'robotId': 'me',
+        'name': 'Approved',
+      }, source: 'plugin');
+      await started.future;
+      await BuiltinPlatformEditor.setEnabled(false);
+      approval.complete({});
+      expect((await pending)['ok'], true);
+      expect((await db.getBotById('me'))?['name'], 'Approved');
     },
   );
 

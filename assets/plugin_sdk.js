@@ -34,6 +34,17 @@
       return rpc(method, {...options, contextToken: token});
     };
     return Object.freeze({
+      sleep: async ms => {
+        if (!Number.isSafeInteger(ms) || ms < 1) throw new Error('sleep requires a positive integer in milliseconds');
+        // Keep each host RPC within its normal deadline without capping
+        // the total asynchronous wait for a reply interceptor.
+        let remaining = ms;
+        while (remaining > 0) {
+          const chunk = Math.min(remaining, 60000);
+          await call('runtime.sleep', {ms: chunk});
+          remaining -= chunk;
+        }
+      },
       chat: Object.freeze({
         getContext: () => call('chat.context'),
         getBotInfo: () => call('chat.getBotInfo'),
