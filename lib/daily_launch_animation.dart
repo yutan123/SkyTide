@@ -1,29 +1,46 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
-/// Keeps the destination mounted behind an opaque scene until the final reveal.
+/// Keeps the destination mounted behind a black curtain until the final reveal.
 class DailyLaunchAnimation extends StatefulWidget {
   final Widget child;
   final bool force;
+  final bool playEveryOpen;
   final String? lastPlayedDate;
   final Future<void> Function(String) savePlayedDate;
+  final VoidCallback? _onDismissed;
+
   const DailyLaunchAnimation({
     super.key,
     required this.child,
     required this.lastPlayedDate,
     required this.savePlayedDate,
     this.force = false,
-  });
+    this.playEveryOpen = false,
+  }) : _onDismissed = null;
 
-  static const lightBackground = Color(0xFFE8FAF7);
-  static const darkBackground = Color(0xFF071725);
+  const DailyLaunchAnimation._foreground({
+    required this.lastPlayedDate,
+    required this.savePlayedDate,
+    required VoidCallback onDismissed,
+  }) : child = const SizedBox.expand(),
+       force = true,
+       playEveryOpen = false,
+       _onDismissed = onDismissed;
 
-  static Color backgroundOf(BuildContext context) =>
-      Theme.of(context).brightness == Brightness.dark
-      ? darkBackground
-      : lightBackground;
+  static const background = Colors.black;
+  static const duration = Duration(seconds: 3);
+  static const systemUiStyle = SystemUiOverlayStyle(
+    statusBarColor: Colors.transparent,
+    systemNavigationBarColor: Colors.transparent,
+    statusBarBrightness: Brightness.dark,
+    statusBarIconBrightness: Brightness.light,
+    systemNavigationBarIconBrightness: Brightness.light,
+  );
 
   @override
   State<DailyLaunchAnimation> createState() => _DailyLaunchAnimationState();
@@ -33,60 +50,106 @@ class _DailyLaunchAnimationState extends State<DailyLaunchAnimation>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final AnimationController _controller;
   late bool _visible;
-  late final String _today;
+  late String? _recordedDate;
+  bool _wasInBackground = false;
+  OverlayEntry? _foregroundCurtain;
+
+  String get _today {
+    final now = DateTime.now();
+    return '${now.year}-${now.month}-${now.day}';
+  }
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    final now = DateTime.now();
-    _today = '${now.year}-${now.month}-${now.day}';
-    _visible = widget.force || widget.lastPlayedDate != _today;
+    _recordedDate = widget.lastPlayedDate;
+    _visible = widget.playEveryOpen || widget.force || _recordedDate != _today;
     _controller =
         AnimationController(
           vsync: this,
-          duration: const Duration(milliseconds: 2300),
+          duration: DailyLaunchAnimation.duration,
           animationBehavior: AnimationBehavior.preserve,
         )..addStatusListener((status) {
           if (status == AnimationStatus.completed) _dismiss();
         });
-    if (_visible) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || !_visible) return;
-        if (MediaQuery.disableAnimationsOf(context)) {
-          _controller.duration = const Duration(milliseconds: 220);
-        }
-        _controller.forward();
-      });
-    }
+    if (_visible) _startAfterFrame();
+  }
+
+  void _startAfterFrame() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_visible || _controller.isAnimating) return;
+      _controller.duration = MediaQuery.disableAnimationsOf(context)
+          ? const Duration(milliseconds: 220)
+          : DailyLaunchAnimation.duration;
+      _controller.forward(from: 0);
+    });
   }
 
   void _dismiss() {
     if (!mounted || !_visible) return;
     _controller.stop();
     setState(() => _visible = false);
-    unawaited(_saveDate());
+    final date = _today;
+    if (date != _recordedDate) unawaited(_saveDate(date));
+    widget._onDismissed?.call();
   }
 
-  Future<void> _saveDate() async {
+  Future<void> _saveDate(String date) async {
     try {
-      await widget.savePlayedDate(_today);
+      await widget.savePlayedDate(date);
+      _recordedDate = date;
     } catch (_) {
       // A failed date write should only cause the animation to play again.
     }
+  }
+
+  void _showForegroundCurtain() {
+    final overlay = Overlay.maybeOf(context, rootOverlay: true);
+    if (overlay != null) {
+      // Returning to the app can land on a chat or settings route. Paint above
+      // the navigator so the original home route doesn't cover/mute playback.
+      final entry = OverlayEntry(
+        builder: (_) => DailyLaunchAnimation._foreground(
+          lastPlayedDate: _recordedDate,
+          savePlayedDate: _saveDate,
+          onDismissed: _removeForegroundCurtain,
+        ),
+      );
+      _foregroundCurtain = entry;
+      overlay.insert(entry);
+      return;
+    }
+    _controller.reset();
+    setState(() => _visible = true);
+    _startAfterFrame();
+  }
+
+  void _removeForegroundCurtain() {
+    final entry = _foregroundCurtain;
+    _foregroundCurtain = null;
+    if (entry == null) return;
+    entry.remove();
+    entry.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.hidden ||
         state == AppLifecycleState.paused) {
+      _wasInBackground = true;
+      _removeForegroundCurtain();
       _dismiss();
+    } else if (state == AppLifecycleState.resumed && _wasInBackground) {
+      _wasInBackground = false;
+      if (widget.playEveryOpen) _showForegroundCurtain();
     }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _removeForegroundCurtain();
     _controller.dispose();
     super.dispose();
   }
@@ -94,12 +157,10 @@ class _DailyLaunchAnimationState extends State<DailyLaunchAnimation>
   @override
   Widget build(BuildContext context) {
     final reduced = MediaQuery.disableAnimationsOf(context);
-    final dark = Theme.of(context).brightness == Brightness.dark;
 
     return Stack(
       fit: StackFit.expand,
       children: [
-        // Keep the same wrapper after dismissal so the home state survives.
         widget.child,
         if (_visible)
           BlockSemantics(
@@ -112,30 +173,27 @@ class _DailyLaunchAnimationState extends State<DailyLaunchAnimation>
                 behavior: HitTestBehavior.opaque,
                 excludeFromSemantics: true,
                 onTap: _dismiss,
-                child: AnimatedBuilder(
-                  animation: _controller,
-                  child: Image.asset(
-                    'assets/images/launch_jellyfish.png',
-                    fit: BoxFit.contain,
-                    filterQuality: FilterQuality.medium,
-                    excludeFromSemantics: true,
-                  ),
-                  builder: (context, mascot) {
-                    final t = _controller.value;
-                    final reveal = _phase(t, reduced ? .35 : .80, 1);
-                    return Opacity(
-                      key: const ValueKey('builtin-launch-curtain'),
-                      opacity: 1 - reveal,
-                      child: RepaintBoundary(
-                        child: _LaunchScene(
-                          progress: reduced ? .76 : t,
-                          dark: dark,
-                          reduced: reduced,
-                          mascot: mascot!,
+                child: AnnotatedRegion<SystemUiOverlayStyle>(
+                  value: DailyLaunchAnimation.systemUiStyle,
+                  child: AnimatedBuilder(
+                    animation: _controller,
+                    child: RepaintBoundary(
+                      key: const ValueKey('builtin-launch-stars'),
+                      child: ColoredBox(
+                        color: DailyLaunchAnimation.background,
+                        child: CustomPaint(
+                          painter: _ConstellationPainter(_controller, reduced),
+                          child: const SizedBox.expand(),
                         ),
                       ),
-                    );
-                  },
+                    ),
+                    builder: (context, scene) => Opacity(
+                      key: const ValueKey('builtin-launch-curtain'),
+                      opacity:
+                          1 - _phase(_controller.value, reduced ? .35 : .90, 1),
+                      child: scene,
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -145,194 +203,183 @@ class _DailyLaunchAnimationState extends State<DailyLaunchAnimation>
   }
 }
 
-class _LaunchScene extends StatelessWidget {
-  const _LaunchScene({
-    required this.progress,
-    required this.dark,
-    required this.reduced,
-    required this.mascot,
-  });
-
-  final double progress;
-  final bool dark;
-  final bool reduced;
-  final Widget mascot;
-
-  @override
-  Widget build(BuildContext context) => ColoredBox(
-    color: DailyLaunchAnimation.backgroundOf(context),
-    child: LayoutBuilder(
-      builder: (context, constraints) {
-        final size = constraints.biggest;
-        final center = _mascotCenter(size, progress);
-        final side = math.min(size.shortestSide * .43, 206.0);
-        final lift = _phase(progress, .04, .54);
-        final pulse = reduced
-            ? 0.0
-            : math.sin(lift * math.pi) * math.sin(lift * 4 * math.pi);
-        final title = _phase(progress, .49, .70);
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            CustomPaint(painter: _TidePainter(progress, dark, reduced)),
-            Positioned(
-              left: center.dx - side / 2,
-              top: center.dy - side / 2,
-              width: side,
-              height: side,
-              child: Opacity(
-                opacity: _phase(progress, .07, .32),
-                child: Transform.rotate(
-                  angle: -.22 * math.sin(lift * math.pi),
-                  child: Transform.scale(
-                    scaleX: (.70 + .30 * lift) * (1 - .08 * pulse),
-                    scaleY: (.70 + .30 * lift) * (1 + .10 * pulse),
-                    child: mascot,
-                  ),
-                ),
-              ),
-            ),
-            Positioned(
-              top: size.height * .56 + 14 * (1 - title),
-              left: 12,
-              right: 12,
-              child: Opacity(
-                opacity: title,
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    'SkyTide',
-                    style: TextStyle(
-                      decoration: TextDecoration.none,
-                      color: dark
-                          ? const Color(0xFFE1FFF7)
-                          : const Color(0xFF123C4C),
-                      fontSize: 38,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 4,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        );
-      },
-    ),
-  );
-}
-
 double _phase(double t, double from, double to) =>
     Curves.easeInOutCubic.transform(((t - from) / (to - from)).clamp(0.0, 1.0));
 
-Offset _mascotCenter(Size size, double t) {
-  final lift = _phase(t, .04, .54);
-  return Offset(
-    size.width * (.5 - .19 * math.sin(lift * math.pi)),
-    size.height * (.72 - .32 * lift),
-  );
-}
+typedef _Star = ({Offset point, double birth, double phase, double weight});
+typedef _Link = ({int from, int to, double birth, bool cross});
 
-class _TidePainter extends CustomPainter {
-  const _TidePainter(this.t, this.dark, this.reduced);
+class _ConstellationPainter extends CustomPainter {
+  _ConstellationPainter(this.progress, this.reduced)
+    : super(repaint: reduced ? null : progress);
 
-  final double t;
-  final bool dark;
+  final Animation<double> progress;
   final bool reduced;
+
+  static const _ice = Color(0xFFABDBFF);
+  static const _violet = Color(0xFFADADFF);
+  static const _white = Color(0xFFF1F8FF);
+  static final _network = _makeNetwork();
+  static final _brand = TextPainter(
+    text: const TextSpan(
+      text: 'SkyTide',
+      style: TextStyle(
+        color: _white,
+        fontSize: 22,
+        fontWeight: FontWeight.w600,
+        letterSpacing: 5,
+      ),
+    ),
+    textDirection: TextDirection.ltr,
+  )..layout();
+
+  static ({List<_Star> stars, List<_Link> links}) _makeNetwork() {
+    const count = 58;
+    final random = math.Random(77231);
+    final stars = <_Star>[];
+    final links = <_Link>[];
+    for (var i = 0; i < count; i++) {
+      final fraction = i / (count - 1);
+      final birth = .015 + .75 * (1 - math.pow(1 - fraction, 2.5));
+      final angle = i * 2.399963 + (random.nextDouble() - .5) * .68;
+      final radius = i == 0
+          ? 0.0
+          : math.sqrt(fraction) * (.77 + random.nextDouble() * .23);
+      final point = Offset(math.cos(angle), math.sin(angle)) * radius;
+      if (i > 0) {
+        final neighbors = List<int>.generate(i, (j) => j)
+          ..sort(
+            (a, b) => (stars[a].point - point).distanceSquared.compareTo(
+              (stars[b].point - point).distanceSquared,
+            ),
+          );
+        links.add((
+          from: neighbors.first,
+          to: i,
+          birth: birth - .027,
+          cross: false,
+        ));
+        if (i > 7 && (i % 3 != 0)) {
+          final other = neighbors[1 + (i % 4 == 0 ? 1 : 0)];
+          links.add((
+            from: i.isEven ? i : other,
+            to: i.isEven ? other : i,
+            birth: birth + .012 + random.nextDouble() * .043,
+            cross: true,
+          ));
+        }
+      }
+      stars.add((
+        point: point,
+        birth: birth,
+        phase: random.nextDouble() * math.pi * 2,
+        weight: .65 + random.nextDouble() * 1.05,
+      ));
+    }
+    return (stars: stars, links: links);
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
-    final rect = Offset.zero & size;
-    final tide = _phase(t, 0, .49);
-    final light = dark ? const Color(0xFF77F6DD) : const Color(0xFF008880);
-    final deep = dark ? const Color(0xFF0D3A53) : const Color(0xFFA5DFE2);
-    final base = dark
-        ? DailyLaunchAnimation.darkBackground
-        : DailyLaunchAnimation.lightBackground;
-    final crestY = size.height * (.95 - .50 * tide);
-    final w = size.width;
-    final h = size.height;
+    if (size.isEmpty) return;
+    final t = reduced ? .91 : progress.value;
+    final compact = _phase(t, .69, .88);
+    final brand = _phase(t, .73, .90);
+    final center = size.center(Offset(0, -size.shortestSide * .065 * compact));
+    final spread = size.shortestSide;
+    final scale = ui.lerpDouble(1, .31, compact)!;
+    final origin = size.center(Offset.zero);
 
-    // Two moving crests turn the blank launch surface into a lit underwater scene.
-    for (var i = 0; i < 2; i++) {
-      final y = crestY + (i == 0 ? 0 : h * .075);
-      final bend = w * (i == 0 ? .13 : .09);
-      final wave = Path()
-        ..moveTo(0, y)
-        ..cubicTo(w * .25, y - bend, w * .44, y + bend, w * .63, y)
-        ..quadraticBezierTo(w * .84, y - bend, w, y - bend * .2)
-        ..lineTo(w, h)
-        ..lineTo(0, h)
-        ..close();
-      canvas.drawPath(
-        wave,
-        Paint()
-          ..shader = LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              light.withValues(alpha: i == 0 ? .32 : .20),
-              deep.withValues(alpha: .89),
-              base,
-            ],
-          ).createShader(rect),
-      );
-    }
-
-    final center = _mascotCenter(size, t);
-    final halo = _phase(t, .28, .58);
-    final radius = size.shortestSide * .48;
-    final glowRect = Rect.fromCircle(center: center, radius: radius);
-    canvas.drawCircle(
-      center,
-      radius,
-      Paint()
-        ..shader = RadialGradient(
-          colors: [
-            light.withValues(alpha: halo * (dark ? .25 : .17)),
-            light.withValues(alpha: 0),
-          ],
-        ).createShader(glowRect),
-    );
-
-    // The ascent leaves bubbles; the final pulse launches expanding rings.
-    final paint = Paint()..color = light;
-    if (!reduced) {
-      for (var i = 0; i < 18; i++) {
-        final birth = .10 + i * .021;
-        final age = ((t - birth) / .37).clamp(0.0, 1.0);
-        if (age == 0 || age == 1) continue;
-        final origin = _mascotCenter(size, birth);
-        final dx = math.sin(i * 2.4 + age * 2) * w * (.045 + .11 * age);
-        final point = origin + Offset(dx, (1 - age) * 40 - age * 54);
-        paint.color = light.withValues(
-          alpha: math.sin(age * math.pi) * (dark ? .73 : .55),
-        );
-        canvas.drawCircle(point, 1.2 + (i % 4) * .65, paint);
-      }
-    }
-
-    for (var i = 0; i < 3; i++) {
-      final start = .44 + i * .065;
-      final ring = reduced ? .60 - i * .15 : _phase(t, start, start + .34);
-      if (ring == 0 || ring == 1) continue;
-      final width = size.shortestSide * (.24 + ring * .57);
-      paint
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.25
-        ..color = light.withValues(alpha: (1 - ring) * .60);
-      canvas.drawOval(
-        Rect.fromCenter(
-          center: Offset(w / 2, h * .49),
-          width: width,
-          height: width * .23,
+    canvas.save();
+    canvas.translate(center.dx, center.dy);
+    canvas.scale(scale);
+    final points = [
+      for (final star in _network.stars)
+        Offset(
+          star.point.dx * spread * .47 +
+              (reduced ? 0 : 3.0 * math.sin(star.phase + t * 7.2)),
+          star.point.dy * math.min(size.height * .42, spread * .75) +
+              (reduced ? 0 : 3.0 * math.cos(star.phase + t * 6.4)),
         ),
-        paint,
+    ];
+    final line = Paint()..strokeCap = StrokeCap.round;
+    final dot = Paint();
+
+    for (var i = 0; i < _network.links.length; i++) {
+      final link = _network.links[i];
+      if (t <= link.birth) continue;
+      final age = ((t - link.birth) / (link.cross ? .095 : .128)).clamp(
+        0.0,
+        1.0,
       );
+      final a = points[link.from];
+      final b = points[link.to];
+      final head = Offset.lerp(a, b, Curves.easeOutCubic.transform(age))!;
+      final ink = link.cross ? _violet : _ice;
+      line
+        ..strokeWidth = (link.cross ? .85 : 1.15) + compact * .85
+        ..color = ink.withValues(
+          alpha:
+              (link.cross ? .27 : .48) *
+              (.72 + .28 * math.sin(i * 1.7 + t * 13)),
+        );
+      canvas.drawLine(a, head, line);
+      if (reduced) continue;
+
+      // The first pulse draws the edge; later pulses travel along it, even
+      // while the entire network is contracting into its final mark.
+      final travel = age < 1
+          ? age
+          : ((t - link.birth) * (2.0 + .23 * (i % 6)) + i * .133) % 1;
+      if (age == 1 && travel > .48) continue;
+      final fraction = age < 1
+          ? Curves.easeOutCubic.transform(age)
+          : travel / .48;
+      final pulse = Offset.lerp(a, b, fraction)!;
+      final trail = Offset.lerp(a, b, math.max(0, fraction - .29))!;
+      final energy = age < 1 ? .9 : math.sin(fraction * math.pi) * .73;
+      line
+        ..strokeWidth = 1.55 + compact * 1.3
+        ..color = ink.withValues(alpha: energy * .79);
+      canvas.drawLine(trail, pulse, line);
+      dot.color = _white.withValues(alpha: energy);
+      canvas.drawCircle(pulse, 1.55 + compact * 1.1, dot);
+    }
+
+    for (var i = 0; i < points.length; i++) {
+      final star = _network.stars[i];
+      final fade = _phase(t, star.birth, star.birth + .12);
+      if (fade == 0) continue;
+      final twinkle = reduced
+          ? .9
+          : .78 + .22 * math.sin(star.phase + t * (12 + i % 8));
+      final alpha = fade * twinkle;
+      final r = (star.weight + compact * .95) * (.72 + twinkle * .40);
+      dot.color = _ice.withValues(alpha: alpha * .13);
+      canvas.drawCircle(points[i], r * 3.1, dot);
+      dot.color = _ice.withValues(alpha: alpha * .32);
+      canvas.drawCircle(points[i], r * 1.65, dot);
+      dot.color = _white.withValues(alpha: alpha);
+      canvas.drawCircle(points[i], r, dot);
+    }
+    canvas.restore();
+
+    if (brand > 0) {
+      final location = Offset(
+        origin.dx - _brand.width / 2,
+        origin.dy + spread * .23 + 10 * (1 - brand),
+      );
+      final bounds = location & _brand.size;
+      canvas.saveLayer(
+        bounds.inflate(2),
+        Paint()..color = Colors.white.withValues(alpha: brand),
+      );
+      _brand.paint(canvas, location);
+      canvas.restore();
     }
   }
 
   @override
-  bool shouldRepaint(covariant _TidePainter old) =>
-      old.t != t || old.dark != dark || old.reduced != reduced;
+  bool shouldRepaint(covariant _ConstellationPainter old) =>
+      old.progress != progress || old.reduced != reduced;
 }

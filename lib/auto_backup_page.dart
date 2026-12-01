@@ -138,13 +138,12 @@ class _AutoBackupPageState extends State<AutoBackupPage>
     final config = _config;
     final total = _files.fold<int>(0, (n, f) => n + (f['size'] as num).toInt());
     return TideBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: tidePageHeader(
+      child: TideIslandScaffold(
+        header: tidePageHeader(
           context,
           title: '备份管理',
         ),
-        body: config == null
+        body: (topInset) => config == null
             ? Center(
                 child: _error == null
                     ? CircularProgressIndicator(color: theme.primary)
@@ -156,7 +155,7 @@ class _AutoBackupPageState extends State<AutoBackupPage>
             : RefreshIndicator(
                 onRefresh: _load,
                 child: ListView(
-                  padding: const EdgeInsets.all(16),
+                  padding: EdgeInsets.fromLTRB(16, topInset + 16, 16, 16),
                   children: [
                     FrostCard(
                       child: Padding(

@@ -37,6 +37,7 @@ class WebLinkCard extends StatelessWidget {
         context,
         'card.link',
         ChatLookCard(
+          managesContentPadding: true,
           constraints: BoxConstraints(maxWidth: maxWidth),
           margin: const EdgeInsets.only(bottom: 8),
           decoration: BoxDecoration(
@@ -245,6 +246,7 @@ class VideoShareCard extends StatelessWidget {
           context,
           'card.link',
           ChatLookCard(
+            managesContentPadding: true,
             width: width,
             margin: const EdgeInsets.only(bottom: 8),
             decoration: BoxDecoration(

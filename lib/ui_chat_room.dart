@@ -1,4 +1,3 @@
-import 'dart:math' as math;
 import 'chat_look.dart';
 import 'chat_look_widgets.dart';
 import 'tide_appearance_surface.dart';
@@ -4561,37 +4560,33 @@ class _ChatRoomPageState extends State<ChatRoomPage>
         ? '原消息'
         : (original['role'] == 'user' ? '你' : _bot['name']?.toString() ?? 'TA');
     final preview = missing ? '[原消息已删除]' : _replyPreview(original);
-    return Padding(
-      padding: EdgeInsets.only(
-        bottom: TideTheme.of(context).chatLook.size(ChatLookMetric.cardGap, 4),
-      ),
-      child: tideAppearanceSurface(
-        context,
-        'card',
-        ChatLookCard(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-          decoration: BoxDecoration(
-            color: isUser
-                ? Colors.white.withValues(alpha: 0.16)
-                : TideTheme.of(context).surfaceVariant,
-            borderRadius: BorderRadius.circular(10),
-            border: Border(
-              left: BorderSide(
-                color: isUser ? Colors.white70 : TideTheme.of(context).primary,
-                width: 3,
-              ),
+    return tideAppearanceSurface(
+      context,
+      'card',
+      ChatLookCard(
+        width: double.infinity,
+        margin: const EdgeInsets.only(bottom: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+        decoration: BoxDecoration(
+          color: isUser
+              ? Colors.white.withValues(alpha: 0.16)
+              : TideTheme.of(context).surfaceVariant,
+          borderRadius: BorderRadius.circular(10),
+          border: Border(
+            left: BorderSide(
+              color: isUser ? Colors.white70 : TideTheme.of(context).primary,
+              width: 3,
             ),
           ),
-          child: Text(
-            '$author：$preview',
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 12,
-              color: isUser ? Colors.white : TideTheme.of(context).textWeak,
-              fontFamily: 'TideFont',
-            ),
+        ),
+        child: Text(
+          '$author：$preview',
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 12,
+            color: isUser ? Colors.white : TideTheme.of(context).textWeak,
+            fontFamily: 'TideFont',
           ),
         ),
       ),
@@ -5626,6 +5621,12 @@ class _ChatRoomPageState extends State<ChatRoomPage>
     final documentExt = documentName.contains('.')
         ? documentName.split('.').last.toUpperCase()
         : '文件';
+    final showDocumentBadge =
+        theme.usesMessagingLayout ||
+        chatLookMessageWidth(look, width, reserved: isUser ? 28 : 0) *
+                look.size(ChatLookMetric.cardWidth) /
+                100 >=
+            2 * look.size(ChatLookMetric.cardPadding, 12) + 72;
     final isSticker = m['type'] == 'sticker';
     final isEmoji = m['type'] == 'emoji';
     // 表情包和固定 emoji 的 content 都是模型语义，绝不能作为正文显示。
@@ -5824,13 +5825,12 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                                             (theme.isQq ? .76 : .75),
                                       )
                                       .toDouble()
-                                : math.min(
-                                    width *
-                                        look.size(ChatLookMetric.bubbleWidth) /
-                                        100,
-                                    width -
-                                        2 * sideInset -
-                                        (isUser && hasRetryFailure ? 28 : 0),
+                                : chatLookMessageWidth(
+                                    look,
+                                    width,
+                                    reserved: isUser && hasRetryFailure
+                                        ? 28
+                                        : 0,
                                   ),
                           ),
                           child: _telegramContent(
@@ -5900,42 +5900,30 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                                       child: Row(
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
-                                          Container(
-                                            width: 38,
-                                            height: 42,
-                                            alignment: Alignment.center,
-                                            decoration: BoxDecoration(
-                                              color: isUser && !theme.isTelegram
-                                                  ? Colors.white.withValues(
-                                                      alpha: .18,
-                                                    )
-                                                  : TideTheme.of(context)
-                                                        .primary
-                                                        .withValues(alpha: .12),
-                                              borderRadius:
-                                                  BorderRadius.circular(9),
-                                            ),
-                                            child: Column(
-                                              mainAxisAlignment:
-                                                  MainAxisAlignment.center,
-                                              children: [
-                                                Icon(
-                                                  Icons
-                                                      .insert_drive_file_rounded,
-                                                  size: 20,
-                                                  color:
-                                                      isUser &&
-                                                          !theme.isTelegram
-                                                      ? Colors.white
-                                                      : TideTheme.of(
-                                                          context,
-                                                        ).primary,
-                                                ),
-                                                Text(
-                                                  documentExt,
-                                                  style: TextStyle(
-                                                    fontSize: 8,
-                                                    fontWeight: FontWeight.w700,
+                                          if (showDocumentBadge) ...[
+                                            Container(
+                                              width: 38,
+                                              height: 42,
+                                              alignment: Alignment.center,
+                                              decoration: BoxDecoration(
+                                                color: isUser && !theme.isTelegram
+                                                    ? Colors.white.withValues(
+                                                        alpha: .18,
+                                                      )
+                                                    : TideTheme.of(context)
+                                                          .primary
+                                                          .withValues(alpha: .12),
+                                                borderRadius:
+                                                    BorderRadius.circular(9),
+                                              ),
+                                              child: Column(
+                                                mainAxisAlignment:
+                                                    MainAxisAlignment.center,
+                                                children: [
+                                                  Icon(
+                                                    Icons
+                                                        .insert_drive_file_rounded,
+                                                    size: 20,
                                                     color:
                                                         isUser &&
                                                             !theme.isTelegram
@@ -5943,13 +5931,27 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                                                         : TideTheme.of(
                                                             context,
                                                           ).primary,
-                                                    fontFamily: 'TideFont',
                                                   ),
-                                                ),
-                                              ],
+                                                  Text(
+                                                    documentExt,
+                                                    style: TextStyle(
+                                                      fontSize: 8,
+                                                      fontWeight: FontWeight.w700,
+                                                      color:
+                                                          isUser &&
+                                                              !theme.isTelegram
+                                                          ? Colors.white
+                                                          : TideTheme.of(
+                                                              context,
+                                                            ).primary,
+                                                      fontFamily: 'TideFont',
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
                                             ),
-                                          ),
-                                          const SizedBox(width: 10),
+                                            const SizedBox(width: 10),
+                                          ],
                                           Flexible(
                                             child: Column(
                                               crossAxisAlignment:
@@ -6446,10 +6448,11 @@ class _ChatRoomPageState extends State<ChatRoomPage>
     return SkyTideChatBubble(
       outgoing: isUser,
       child: RichText(
-        textHeightBehavior: const TextHeightBehavior(
-          applyHeightToFirstAscent: false,
-          applyHeightToLastDescent: false,
-        ),
+        textScaler: MediaQuery.textScalerOf(context),
+        textHeightBehavior:
+            theme.chatLook.metric(ChatLookMetric.textHeight) == null
+            ? chatLookLegacyTextHeight
+            : const TextHeightBehavior(),
         text: TextSpan(children: spans),
       ),
     );

@@ -27,6 +27,7 @@ class _ChatLookPageState extends State<ChatLookPage> {
   ChatLook? _draft;
   ChatLookPart _part = ChatLookPart.bubble;
   bool _saving = false;
+  int _previewRevision = 0;
 
   @override
   void dispose() {
@@ -82,13 +83,13 @@ class _ChatLookPageState extends State<ChatLookPage> {
     return PopScope(
       canPop: !_saving,
       child: TideBackground(
-        child: Scaffold(
+        child: TideIslandScaffold(
           resizeToAvoidBottomInset: false,
-          backgroundColor: Colors.transparent,
-          appBar: tidePageHeader(context, title: '自定义聊天室'),
-          body: SafeArea(
+          header: tidePageHeader(context, title: '自定义聊天室'),
+          body: (topInset) => SafeArea(
             top: false,
             bottom: false,
+            minimum: EdgeInsets.only(top: topInset),
             child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 560),
@@ -98,24 +99,21 @@ class _ChatLookPageState extends State<ChatLookPage> {
                     children: [
                       Padding(
                         padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
-                        child: Row(
-                          children: [
-                            const Icon(Icons.visibility_outlined, size: 17),
-                            const SizedBox(width: 6),
-                            const Expanded(child: Text('实时预览 · SkyTide')),
-                            TextButton(
-                              onPressed: _saving || look.isDefault
-                                  ? null
-                                  : () => _edit(ChatLook.defaults),
-                              child: const Text('恢复默认'),
-                            ),
-                          ],
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton(
+                            onPressed: _saving || look.isDefault
+                                ? null
+                                : () => _edit(ChatLook.defaults),
+                            child: const Text('恢复默认'),
+                          ),
                         ),
                       ),
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 16),
                         child: SkyTideThemeProvider(
                           theme: _previewTheme,
+                          revision: ++_previewRevision,
                           child: SizedBox(
                             height: (constraints.maxHeight * .43).clamp(
                               76.0,
@@ -135,14 +133,14 @@ class _ChatLookPageState extends State<ChatLookPage> {
                           separatorBuilder: (_, _) => const SizedBox(width: 8),
                           itemBuilder: (context, index) {
                             final part = ChatLookPart.values[index];
-                            return ChoiceChip(
+                            return _LookOption(
                               key: ValueKey(part),
-                              avatar: Icon(part.icon, size: 16),
-                              label: Text(part.label),
+                              icon: part.icon,
+                              label: part.label,
                               selected: _part == part,
-                              onSelected: _saving
+                              onTap: _saving
                                   ? null
-                                  : (_) => setState(() => _part = part),
+                                  : () => setState(() => _part = part),
                             );
                           },
                         ),
@@ -210,29 +208,19 @@ class _ChatLookPageState extends State<ChatLookPage> {
                                               _edit(look.withBold(value)),
                                         )
                                       else ...[
-                                        _Choices(
-                                          title: '材质',
-                                          values: ChatLookMaterial.values,
-                                          label: (v) => v.label,
-                                          selected: look.material(_part),
-                                          onChanged: (v) => _edit(
-                                            look.withMaterial(_part, v),
+                                        if (_part.supportsMaterial)
+                                          _Choices(
+                                            title: '材质',
+                                            values: ChatLookMaterial.values,
+                                            label: (v) => v.label,
+                                            selected: look.material(_part),
+                                            onChanged: (v) => _edit(
+                                              look.withMaterial(_part, v),
+                                            ),
                                           ),
-                                        ),
                                         _Choices(
                                           title: '样式',
-                                          values: [
-                                            ChatLookStyle.inherit,
-                                            ChatLookStyle.flat,
-                                            ChatLookStyle.outline,
-                                            ChatLookStyle.raised,
-                                            if (_part == ChatLookPart.image ||
-                                                _part ==
-                                                    ChatLookPart.video) ...[
-                                              ChatLookStyle.crop,
-                                              ChatLookStyle.fit,
-                                            ],
-                                          ],
+                                          values: _part.styles,
                                           label: (v) => v.label,
                                           selected: look.style(_part),
                                           onChanged: (v) =>
@@ -374,6 +362,88 @@ class _ColorRow extends StatelessWidget {
   );
 }
 
+class _LookOption extends StatelessWidget {
+  const _LookOption({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    this.icon,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback? onTap;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = TideTheme.of(context);
+    final radius = BorderRadius.circular(24);
+    final foreground = selected
+        ? theme.onBackgroundStrong
+        : theme.onBackgroundWeak;
+    return Center(
+      widthFactor: 1,
+      heightFactor: 1,
+      child: Semantics(
+        button: true,
+        selected: selected,
+        enabled: onTap != null,
+        child: Material(
+          shape: RoundedRectangleBorder(
+            borderRadius: radius,
+            side: BorderSide(
+              color: selected
+                  ? theme.primary
+                  : theme.border.withValues(alpha: .7),
+            ),
+          ),
+          color: selected
+              ? Color.alphaBlend(
+                  theme.primary.withValues(alpha: .20),
+                  theme.surface,
+                )
+              : theme.surface.withValues(alpha: .70),
+          child: InkWell(
+            borderRadius: radius,
+            onTap: onTap == null
+                ? null
+                : () {
+                    TideHaptics.selection();
+                    onTap!();
+                  },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (icon != null || selected) ...[
+                    Icon(
+                      icon ?? Icons.check_rounded,
+                      size: 16,
+                      color: selected ? theme.primary : foreground,
+                    ),
+                    const SizedBox(width: 5),
+                  ],
+                  Text(
+                    label,
+                    style: TextStyle(
+                      color: foreground,
+                      fontSize: 13,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _Choices<T> extends StatelessWidget {
   const _Choices({
     required this.title,
@@ -395,14 +465,16 @@ class _Choices<T> extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(title),
+        const SizedBox(height: 6),
         Wrap(
-          spacing: 6,
+          spacing: 8,
+          runSpacing: 6,
           children: [
             for (final v in values)
-              ChoiceChip(
-                label: Text(label(v)),
+              _LookOption(
+                label: label(v),
                 selected: selected == v,
-                onSelected: (_) => onChanged(v),
+                onTap: () => onChanged(v),
               ),
           ],
         ),
@@ -430,6 +502,22 @@ class _ChatLookColorDialogState extends State<_ChatLookColorDialog> {
     Color(0xFFF2D6AC),
     Color(0xFFF7F8FC),
     Color(0xFF232936),
+    Color(0xFFB5E0CF),
+    Color(0xFF68C5C0),
+    Color(0xFFADE0F2),
+    Color(0xFF538CE1),
+    Color(0xFFC2B8F0),
+    Color(0xFF60449E),
+    Color(0xFFF3B2CC),
+    Color(0xFFB34772),
+    Color(0xFFF49B87),
+    Color(0xFFAE4B3C),
+    Color(0xFFFFCF6C),
+    Color(0xFF8C622B),
+    Color(0xFFE4E8EF),
+    Color(0xFF64748B),
+    Color(0xFFFFFFFF),
+    Color(0xFF141822),
   ];
   late final _hex = TextEditingController(
     text: widget.initial == null ? '' : _rgb(widget.initial!),
@@ -451,22 +539,39 @@ class _ChatLookColorDialogState extends State<_ChatLookColorDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
+  Widget build(BuildContext context) => TideAlertDialog(
     title: Text(widget.title),
     scrollable: true,
     content: Column(
       mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Wrap(
-          spacing: 4,
+          spacing: 2,
           children: [
             for (final color in _palette)
               IconButton(
                 tooltip: '#${_rgb(color)}',
                 onPressed: () => setState(() => _hex.text = _rgb(color)),
-                icon: Icon(
-                  _value == color ? Icons.check_circle : Icons.circle,
-                  color: color,
+                icon: Container(
+                  width: 26,
+                  height: 26,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: color,
+                    border: Border.all(
+                      color: TideTheme.of(
+                        context,
+                      ).textStrong.withValues(alpha: .24),
+                    ),
+                  ),
+                  child: _value == color
+                      ? Icon(
+                          Icons.check_rounded,
+                          size: 16,
+                          color: chatLookForeground(color),
+                        )
+                      : null,
                 ),
               ),
           ],
@@ -508,7 +613,8 @@ class _Preview extends StatelessWidget {
   const _Preview({required this.part});
 
   final ChatLookPart part;
-  static const _sample = AssetImage('assets/images/launch_jellyfish.png');
+  static const _photo = AssetImage('assets/images/logo.png');
+  static const _video = AssetImage('assets/images/launch_jellyfish.png');
 
   @override
   Widget build(BuildContext context) {
@@ -526,7 +632,8 @@ class _Preview extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            if (!theme.hasGlobalBackground) const DefaultChatBackground(),
+            if (!theme.hasGlobalBackground || !theme.isGlobalBackgroundReady)
+              const DefaultChatBackground(illustrateGlass: true),
             Column(
               children: [
                 SkyTideChatHeaderSurface(
@@ -544,7 +651,7 @@ class _Preview extends StatelessWidget {
                       ),
                       Expanded(
                         child: Text(
-                          '小潮',
+                          '小天',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -569,30 +676,35 @@ class _Preview extends StatelessWidget {
                 Expanded(
                   child: LayoutBuilder(
                     builder: (context, constraints) {
-                      final width = math.max(
-                        0.0,
-                        math.min(
-                          constraints.maxWidth - inset * 2,
-                          constraints.maxWidth *
-                              look.size(ChatLookMetric.bubbleWidth) /
-                              100,
+                      final width = chatLookMessageWidth(
+                        look,
+                        constraints.maxWidth,
+                      );
+                      Widget row(
+                        Widget child, {
+                        bool outgoing = false,
+                        bool showWidth = false,
+                        bool isMedia = false,
+                      }) => Align(
+                        alignment: outgoing
+                            ? Alignment.centerRight
+                            : Alignment.centerLeft,
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: isMedia
+                                ? math.min(width, constraints.maxHeight)
+                                : width,
+                          ),
+                          child: Padding(
+                            padding: EdgeInsets.only(
+                              bottom: look.size(ChatLookMetric.bubbleGap),
+                            ),
+                            child: showWidth
+                                ? _BubbleWidthGuide(width: width, child: child)
+                                : child,
+                          ),
                         ),
                       );
-                      Widget row(Widget child, {bool outgoing = false}) =>
-                          Align(
-                            alignment: outgoing
-                                ? Alignment.centerRight
-                                : Alignment.centerLeft,
-                            child: ConstrainedBox(
-                              constraints: BoxConstraints(maxWidth: width),
-                              child: Padding(
-                                padding: EdgeInsets.only(
-                                  bottom: look.size(ChatLookMetric.bubbleGap),
-                                ),
-                                child: child,
-                              ),
-                            ),
-                          );
                       Widget bubble(String text, {bool outgoing = false}) =>
                           row(
                             SkyTideChatBubble(
@@ -600,9 +712,18 @@ class _Preview extends StatelessWidget {
                               child: Text(
                                 text,
                                 style: chatLookMessageStyle(theme, outgoing),
+                                textHeightBehavior:
+                                    look.metric(ChatLookMetric.textHeight) ==
+                                        null
+                                    ? chatLookLegacyTextHeight
+                                    : const TextHeightBehavior(),
                               ),
                             ),
                             outgoing: outgoing,
+                            showWidth:
+                                !outgoing &&
+                                part == ChatLookPart.bubble &&
+                                look.metric(ChatLookMetric.bubbleWidth) != null,
                           );
                       return SingleChildScrollView(
                         key: ValueKey(part),
@@ -630,17 +751,20 @@ class _Preview extends StatelessWidget {
                                       ),
                                     ),
                                     child: const ChatImageFrame(
-                                      image: _sample,
+                                      image: _photo,
                                       ratio: 1.48,
                                     ),
                                   ),
+                                  isMedia: true,
                                 ),
                                 ChatLookPart.video => row(
-                                  const ChatVideoThumbnail(poster: _sample),
+                                  const ChatVideoThumbnail(poster: _video),
+                                  isMedia: true,
                                 ),
-                                _ => bubble('一起去看海吗？今天的风正好。'),
+                                _ => const SizedBox.shrink(),
                               },
-                              bubble('好啊，等潮水退一点就出发。', outgoing: true),
+                              bubble('今天天气很好。天空很美！'),
+                              bubble('是啊，和你一样。', outgoing: true),
                             ],
                           ),
                         ),
@@ -652,6 +776,36 @@ class _Preview extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Short sample messages need not wrap at every maximum-width setting.
+class _BubbleWidthGuide extends StatelessWidget {
+  const _BubbleWidthGuide({required this.width, required this.child});
+
+  final double width;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = TideTheme.of(context).onBackgroundWeak;
+    return SizedBox(
+      width: width,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          child,
+          const SizedBox(height: 3),
+          Semantics(
+            label: '气泡最大宽度',
+            child: ColoredBox(
+              color: color.withValues(alpha: .45),
+              child: const SizedBox(width: double.infinity, height: 1),
+            ),
+          ),
+        ],
       ),
     );
   }

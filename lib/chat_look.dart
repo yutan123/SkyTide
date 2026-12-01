@@ -13,6 +13,16 @@ enum ChatLookPart {
   const ChatLookPart(this.label, this.icon);
   final String label;
   final IconData icon;
+
+  bool get isMedia => this == image || this == video;
+  bool get supportsMaterial => this != text && !isMedia;
+
+  List<ChatLookStyle> get styles => [
+    if (this != text) ChatLookStyle.inherit,
+    if (this != text && this != image) ChatLookStyle.flat,
+    if (this != text) ...[ChatLookStyle.outline, ChatLookStyle.raised],
+    if (isMedia) ...[ChatLookStyle.crop, ChatLookStyle.fit],
+  ];
 }
 
 enum ChatLookMetric {
@@ -99,9 +109,6 @@ class ChatLook {
   bool get isDefault => _values.isEmpty;
   bool affects(ChatLookPart part) =>
       _values.keys.any((key) => key.startsWith('${part.name}.'));
-  bool affectsSurface(ChatLookPart part) =>
-      material(part) != ChatLookMaterial.inherit ||
-      style(part) != ChatLookStyle.inherit;
   static String _key(ChatLookPart part, String key) => '${part.name}.$key';
   double? metric(ChatLookMetric field) =>
       _values[_key(field.part, field.name)] as double?;
@@ -139,11 +146,15 @@ class ChatLook {
       _with(_key(field.part, field.name), value?.toARGB32());
   ChatLook withMaterial(ChatLookPart part, ChatLookMaterial value) => _with(
     _key(part, 'material'),
-    value == ChatLookMaterial.inherit ? null : value.name,
+    !part.supportsMaterial || value == ChatLookMaterial.inherit
+        ? null
+        : value.name,
   );
   ChatLook withStyle(ChatLookPart part, ChatLookStyle value) => _with(
     _key(part, 'style'),
-    value == ChatLookStyle.inherit ? null : value.name,
+    !part.styles.contains(value) || value == ChatLookStyle.inherit
+        ? null
+        : value.name,
   );
   ChatLook withBold(bool value) => _with('text.bold', value ? true : null);
   ChatLook resetPart(ChatLookPart part) => ChatLook._(

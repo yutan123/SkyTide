@@ -718,9 +718,8 @@ class _GameArenaPageState extends State<GameArenaPage> {
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
     return TideBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: tidePageHeader(
+      child: TideIslandScaffold(
+        header: tidePageHeader(
           context,
           title: '${widget.game} · $_botName',
           actions: [
@@ -728,11 +727,11 @@ class _GameArenaPageState extends State<GameArenaPage> {
                 icon: const Icon(Icons.refresh_rounded), onPressed: _reset)
           ],
         ),
-        body: SafeArea(
+        body: (topInset) => SafeArea(
           child: Column(
             children: [
               Padding(
-                  padding: const EdgeInsets.all(18), child: _gameBody(theme)),
+                  padding: EdgeInsets.fromLTRB(18, topInset + 18, 18, 18), child: _gameBody(theme)),
               const Divider(),
               Expanded(
                 child: ListView.builder(

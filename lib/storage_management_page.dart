@@ -227,16 +227,15 @@ class _StorageManagementPageState extends State<StorageManagementPage> {
         ? '—'
         : '${(used / _total * 100).toStringAsFixed(3)}%';
     return TideBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: tidePageHeader(
+      child: TideIslandScaffold(
+        header: tidePageHeader(
           context,
           title: '存储空间',
         ),
-        body: _loading
+        body: (topInset) => _loading
             ? Center(child: CircularProgressIndicator(color: theme.primary))
             : ListView(
-                padding: const EdgeInsets.all(16),
+                padding: EdgeInsets.fromLTRB(16, topInset + 16, 16, 16),
                 children: [
                   FrostCard(
                     child: Column(

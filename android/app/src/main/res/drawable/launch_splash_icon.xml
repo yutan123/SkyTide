@@ -1,23 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 12 crops splash assets to a system mask. The inset keeps the
-     full square bitmap inside that mask; its width and height stay identical. -->
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:drawable="@android:color/white" />
-    <item
-        android:left="36dp"
-        android:top="36dp"
-        android:right="36dp"
-        android:bottom="36dp">
-        <shape android:shape="rectangle">
-            <corners android:radius="28dp" />
-            <solid android:color="@android:color/white" />
-        </shape>
-    </item>
-    <item
-        android:left="42dp"
-        android:top="42dp"
-        android:right="42dp"
-        android:bottom="42dp">
-        <bitmap android:src="@drawable/launch_logo_round" android:gravity="fill" />
-    </item>
-</layer-list>
+<!-- A single centered point bridges the Android system splash and the star field. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="288dp"
+    android:height="288dp"
+    android:viewportWidth="288"
+    android:viewportHeight="288">
+    <path
+        android:fillColor="#46ABDBFF"
+        android:pathData="M144,140 A4,4 0,1 1,144,148 A4,4 0,1 1,144,140 Z" />
+    <path
+        android:fillColor="#F1F8FF"
+        android:pathData="M144,142 A2,2 0,1 1,144,146 A2,2 0,1 1,144,142 Z" />
+</vector>

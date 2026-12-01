@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_android/shared_preferences_android.dart';
 
@@ -23,6 +24,8 @@ Future<TidePluginPackage?> _resolveLaunch() async {
 const _agreementKey = 'legal_agreement_accepted';
 const _ageKey = 'legal_age_confirmed';
 const _animationDateKey = 'launch_animation_moon_v1_date';
+// Temporary visual-tuning switch. Turn off to restore one play per day.
+const _previewLaunchEveryOpen = true;
 
 typedef _StartupSettings = ({
   bool accepted,
@@ -121,12 +124,19 @@ class _FirstLaunchFlowState extends State<FirstLaunchFlow> {
   Widget build(BuildContext context) {
     final settings = _settings;
     if (settings == null) {
-      return Scaffold(
-        backgroundColor: DailyLaunchAnimation.backgroundOf(context),
-        body: Center(
-          child: _error == null
-              ? const CircularProgressIndicator()
-              : TextButton(onPressed: _load, child: const Text('重新读取启动设置')),
+      return AnnotatedRegion<SystemUiOverlayStyle>(
+        value: DailyLaunchAnimation.systemUiStyle,
+        child: Scaffold(
+          backgroundColor: DailyLaunchAnimation.background,
+          body: _error == null
+              ? null
+              : Center(
+                  child: TextButton(
+                    onPressed: _load,
+                    style: TextButton.styleFrom(foregroundColor: Colors.white),
+                    child: const Text('重新读取启动设置'),
+                  ),
+                ),
         ),
       );
     }
@@ -144,6 +154,7 @@ class _FirstLaunchFlowState extends State<FirstLaunchFlow> {
       lastPlayedDate: settings.animationDate,
       savePlayedDate: settings.saveAnimationDate,
       force: !_accepted,
+      playEveryOpen: _previewLaunchEveryOpen,
       child: destination,
     );
   }

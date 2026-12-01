@@ -184,19 +184,18 @@ class _BotReferenceImagesPageState extends State<BotReferenceImagesPage> {
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
     return TideBackground(
-      child: Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: tidePageHeader(
+      child: TideIslandScaffold(
+      header: tidePageHeader(
         context,
         title: '生图参考图',
       ),
-      body: _bots == null
+      body: (topInset) => _bots == null
           ? Center(child: CircularProgressIndicator(color: theme.primary))
           : _bots!.isEmpty
               ? Center(
                   child: Text('暂无机器人', style: TextStyle(color: theme.textWeak)))
               : ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                  padding: EdgeInsets.fromLTRB(16, topInset + 12, 16, 24),
                   itemCount: _bots!.length,
                   separatorBuilder: (_, __) => const SizedBox(height: 10),
                   itemBuilder: (context, index) {

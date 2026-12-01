@@ -193,9 +193,8 @@ class _PermissionManagementPageState extends State<PermissionManagementPage>
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
     return TideBackground(
-        child: Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: tidePageHeader(
+        child: TideIslandScaffold(
+      header: tidePageHeader(
         context,
         title: '权限管理',
         actions: [
@@ -205,8 +204,8 @@ class _PermissionManagementPageState extends State<PermissionManagementPage>
                 icon: const Icon(Icons.refresh_rounded))
           ],
       ),
-      body: ListView(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 32),
+      body: (topInset) => ListView(
+          padding: EdgeInsets.fromLTRB(12, topInset + 8, 12, 32),
           children: [
             Padding(
                 padding: const EdgeInsets.fromLTRB(8, 0, 8, 18),

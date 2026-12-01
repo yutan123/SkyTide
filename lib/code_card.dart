@@ -42,6 +42,7 @@ class _CodeCardState extends State<CodeCard> {
       context,
       'card.code',
       ChatLookCard(
+        managesContentPadding: true,
         margin: const EdgeInsets.only(bottom: 8),
         decoration: BoxDecoration(
           color: widget.isUser

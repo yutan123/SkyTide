@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' as ui;
 import 'package:archive/archive.dart';
 import 'package:flutter/foundation.dart';
 import 'db.dart';
@@ -85,25 +86,61 @@ class PluginMarket extends ChangeNotifier {
   PluginMarket._();
   static final instance = PluginMarket._();
   static final indexUrl = Uri.parse(
-    'https://raw.githubusercontent.com/yutan123/TideBot-plugins/main/market/index.json',
+    'https://raw.githubusercontent.com/yutan123/SkyTide-plugins/main/market/index.json',
   );
 
-  // Ordered from the direct source to public GitHub mirrors. A route is only
-  // accepted only after its response body passes validation.
-  static List<Uri> _routes(Uri uri) {
-    final encoded = Uri.encodeFull(uri.toString());
-    return [
-      uri,
-      Uri.parse('https://ghproxy.net/$encoded'),
-      Uri.parse('https://gh-proxy.com/$encoded'),
-      Uri.parse('https://ghfast.top/$encoded'),
-    ];
-  }
+  static List<Uri> get indexRoutes => marketRoutes(
+    indexUrl,
+    githubRawPath: const [
+      'yutan123',
+      'SkyTide-plugins',
+      'raw',
+      'refs',
+      'heads',
+      'main',
+      'market',
+      'index.json',
+    ],
+  );
 
   static List<Uri> iconRoutes(MarketPlugin plugin) {
     final url = plugin.iconUrl;
-    return url == null ? const [] : _routes(url);
+    if (url == null) return const [];
+    final segments = url.pathSegments;
+    return marketRoutes(
+      url,
+      githubRawPath: [...segments.take(2), 'raw', ...segments.skip(2)],
+    );
   }
+
+  static Future<Uint8List> loadIcon(List<Uri> routes) => raceMarketRoutes(
+    routes: routes,
+    timeout: marketProbeTimeout,
+    read: (response) async {
+      final bytes = await readMarketBytes(response, 1024 * 1024);
+      final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+      try {
+        final descriptor = await ui.ImageDescriptor.encoded(buffer);
+        try {
+          if (descriptor.width > 2048 || descriptor.height > 2048) {
+            throw const FormatException('市场图标尺寸过大');
+          }
+          final codec = await descriptor.instantiateCodec(targetWidth: 128);
+          try {
+            final frame = await codec.getNextFrame();
+            frame.image.dispose();
+          } finally {
+            codec.dispose();
+          }
+        } finally {
+          descriptor.dispose();
+        }
+      } finally {
+        buffer.dispose();
+      }
+      return bytes;
+    },
+  );
 
   List<MarketPlugin> plugins = [];
   bool hasIndex = false;
@@ -138,51 +175,27 @@ class PluginMarket extends ChangeNotifier {
     try {
       final db = DBManager();
       final cache = await db.getKV('plugin_market_index');
-      var validCache = false;
-      if (cache != null) {
+      if (cache != null && !hasIndex) {
         try {
           final parsed = _parse(cache);
-          validCache = true;
-          if (!hasIndex) {
-            plugins = parsed.plugins;
-            _revocations = parsed.revocations;
-            hasIndex = true;
-            notifyListeners();
-          }
+          plugins = parsed.plugins;
+          _revocations = parsed.revocations;
+          hasIndex = true;
+          notifyListeners();
         } catch (_) {}
       }
-      final etag = await db.getKV('plugin_market_etag');
-      final validateCache = validCache && etag != null && etag.isNotEmpty;
-      final result = await readMarketRoute(
-        routes: _routes(indexUrl),
-        timeout: const Duration(seconds: 20),
-        connectionTimeout: const Duration(seconds: 15),
-        acceptedStatusCodes: {200, if (validateCache) 304},
-        configure: (request) {
-          if (validateCache) request.headers.set('If-None-Match', etag);
-        },
+      // An ETag from a different mirror must not win the race with a 304.
+      final result = await raceMarketRoutes(
+        routes: indexRoutes,
         read: (response) async {
-          if (response.statusCode == 304) return null;
-          final bytes = <int>[];
-          await for (final chunk in response.timeout(
-            const Duration(seconds: 20),
-          )) {
-            bytes.addAll(chunk);
-            if (bytes.length > 2 * 1024 * 1024) {
-              throw const FormatException('市场索引过大');
-            }
-          }
+          final bytes = await readMarketBytes(response, 2 * 1024 * 1024);
           final text = utf8.decode(bytes);
-          return (
-            text: text,
-            parsed: _parse(text),
-            etag: response.headers.value('etag') ?? '',
-          );
+          return (text: text, parsed: _parse(text));
         },
       );
-      if (result == null) return;
-      await db.setKV('plugin_market_index', result.text);
-      await db.setKV('plugin_market_etag', result.etag);
+      if (cache != result.text) {
+        await db.setKV('plugin_market_index', result.text);
+      }
       plugins = result.parsed.plugins;
       _revocations = result.parsed.revocations;
       hasIndex = true;
@@ -222,8 +235,13 @@ class PluginMarket extends ChangeNotifier {
       throw const FormatException('该版本已撤销');
     }
     const timeout = Duration(seconds: 30);
+    final ranked = await rankMarketZipRoutes(
+      marketRoutes(plugin.archiveUrl),
+      checkCancelled: operation.check,
+      listenForCancellation: operation.listen,
+    );
     final package = await readMarketRoute(
-      routes: _routes(plugin.archiveUrl),
+      routes: ranked,
       timeout: timeout,
       connectionTimeout: const Duration(seconds: 20),
       checkCancelled: operation.check,

@@ -13,6 +13,7 @@ Future<T?> showTidePopover<T>({
   bool preferAbove = false,
   Color? backgroundColor,
   double radius = 24,
+  Duration duration = const Duration(milliseconds: 360),
 }) {
   final navigator = Navigator.of(context, rootNavigator: true);
   final overlay = navigator.overlay!.context.findRenderObject()! as RenderBox;
@@ -25,7 +26,7 @@ Future<T?> showTidePopover<T>({
     requestFocus: false,
     barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
     barrierColor: Colors.transparent,
-    transitionDuration: const Duration(milliseconds: 360),
+    transitionDuration: duration,
     transitionBuilder: (context, animation, secondaryAnimation, child) => child,
     pageBuilder: (context, animation, secondaryAnimation) {
       final media = MediaQuery.of(context);

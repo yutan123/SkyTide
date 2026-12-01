@@ -1714,17 +1714,16 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
     return TideBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: tidePageHeader(
+      child: TideIslandScaffold(
+        header: tidePageHeader(
           context,
           title: '普通设置',
           legacyBackground: theme.isWechat ? theme.wechatBar : Colors.transparent,
         ),
-        body: ListView(
+        body: (topInset) => ListView(
           padding: theme.isWechat
               ? const EdgeInsets.only(bottom: 32)
-              : const EdgeInsets.fromLTRB(12, 8, 12, 32),
+              : EdgeInsets.fromLTRB(12, topInset + 8, 12, 32),
           children: [
             _sectionHeader(theme, '内置生成与记录', Icons.auto_awesome_outlined),
             FrostCard(
@@ -2426,17 +2425,16 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
     return TideBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: tidePageHeader(
+      child: TideIslandScaffold(
+        header: tidePageHeader(
           context,
           title: '通知管理',
           legacyBackground: theme.isWechat ? theme.wechatBar : Colors.transparent,
         ),
-        body: ListView(
+        body: (topInset) => ListView(
           padding: theme.isWechat
               ? const EdgeInsets.only(bottom: 32)
-              : const EdgeInsets.fromLTRB(12, 8, 12, 32),
+              : EdgeInsets.fromLTRB(12, topInset + 8, 12, 32),
           children: [
             FrostCard(
               padding: const EdgeInsets.symmetric(vertical: 4),
@@ -4247,9 +4245,8 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
 
   @override
   Widget build(BuildContext context) => TideBackground(
-    child: Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: tidePageHeader(
+    child: TideIslandScaffold(
+      header: tidePageHeader(
         context,
         title: 'API 设置',
         actions: [
@@ -4263,14 +4260,14 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
           ),
         ],
       ),
-      body: _loading
+      body: (topInset) => _loading
           ? Center(
               child: CircularProgressIndicator(
                 color: TideTheme.of(context).primary,
               ),
             )
           : SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
+              padding: EdgeInsets.fromLTRB(16, topInset + 8, 16, 100),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [

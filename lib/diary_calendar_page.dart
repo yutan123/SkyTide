@@ -32,10 +32,12 @@ class DiaryCalendarPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return TideBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: tidePageHeader(context, title: '$botName的日记'),
-        body: DiaryCalendarWidget(botId: botId, botName: botName),
+      child: TideIslandScaffold(
+        header: tidePageHeader(context, title: '$botName的日记'),
+        body: (topInset) => Padding(
+          padding: EdgeInsets.only(top: topInset),
+          child: DiaryCalendarWidget(botId: botId, botName: botName),
+        ),
       ),
     );
   }
@@ -226,9 +228,8 @@ class DiaryDetailPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
     return TideBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: tidePageHeader(
+      child: TideIslandScaffold(
+        header: tidePageHeader(
           context,
           title: '$botName的日记',
           actions: [
@@ -288,9 +289,9 @@ class DiaryDetailPage extends StatelessWidget {
             ),
           ],
         ),
-        body: SafeArea(
+        body: (topInset) => SafeArea(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+            padding: EdgeInsets.fromLTRB(20, topInset + 12, 20, 32),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [

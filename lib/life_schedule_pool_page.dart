@@ -138,14 +138,13 @@ class _LifeSchedulePoolPageState extends State<LifeSchedulePoolPage> {
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
     return TideBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: tidePageHeader(
+      child: TideIslandScaffold(
+        header: tidePageHeader(
           context,
           title: '生活日程池',
         ),
-        body: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+        body: (topInset) => ListView(
+          padding: EdgeInsets.fromLTRB(16, topInset + 8, 16, 28),
           children: _labels.entries.map((entry) {
             final values = _pools[entry.key] ?? const <String>[];
             return Padding(

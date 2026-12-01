@@ -898,18 +898,31 @@ class TideTheme extends ChangeNotifier {
 enum _BackgroundRegion { header, content, footer }
 
 class _TideThemeWidget extends InheritedNotifier<TideTheme> {
-  const _TideThemeWidget({required this.theme, required super.child})
-    : super(notifier: theme);
+  const _TideThemeWidget({
+    required this.theme,
+    required this.revision,
+    required super.child,
+  }) : super(notifier: theme);
   final TideTheme theme;
+  final Object? revision;
+
+  @override
+  bool updateShouldNotify(_TideThemeWidget oldWidget) =>
+      super.updateShouldNotify(oldWidget) || revision != oldWidget.revision;
 }
 
 class SkyTideThemeProvider extends StatelessWidget {
   final TideTheme theme;
   final Widget child;
+
+  /// Lets a preview publish a synchronous snapshot without notifying during build.
+  final Object? revision;
+
   const SkyTideThemeProvider({
     super.key,
     required this.theme,
     required this.child,
+    this.revision,
   });
   static TideTheme of(BuildContext context) {
     final w = context.dependOnInheritedWidgetOfExactType<_TideThemeWidget>();
@@ -918,5 +931,5 @@ class SkyTideThemeProvider extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) =>
-      _TideThemeWidget(theme: theme, child: child);
+      _TideThemeWidget(theme: theme, revision: revision, child: child);
 }

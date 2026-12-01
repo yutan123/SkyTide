@@ -78,9 +78,8 @@ class _InterfaceThemePageState extends State<InterfaceThemePage> {
             onBack: () => Navigator.maybePop(context),
           );
     return TideBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar:
+      child: TideIslandScaffold(
+        header:
             floatingAppBar ??
             AppBar(
               title: const Text('界面风格'),
@@ -88,13 +87,13 @@ class _InterfaceThemePageState extends State<InterfaceThemePage> {
               foregroundColor: theme.textStrong,
               scrolledUnderElevation: 0,
             ),
-        body: SafeArea(
+        body: (topInset) => SafeArea(
           top: false,
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 440),
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+                padding: EdgeInsets.fromLTRB(20, topInset + 12, 20, 24),
                 children: [
                   FrostCard(
                     padding: const EdgeInsets.all(8),
@@ -168,30 +167,9 @@ class _InterfaceThemePageState extends State<InterfaceThemePage> {
                       ],
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  OutlinedButton.icon(
-                    onPressed: _saving
-                        ? null
-                        : () async {
-                            final applied = await Navigator.of(context)
-                                .push<bool>(
-                                  MaterialPageRoute(
-                                    builder: (_) => const ChatLookPage(),
-                                  ),
-                                );
-                            if (mounted && applied == true) {
-                              setState(() => _previewId = 'default');
-                            }
-                          },
-                    icon: const Icon(Icons.tune_rounded),
-                    label: const Text('自定义'),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: theme.onBackgroundStrong,
-                      minimumSize: const Size.fromHeight(46),
-                    ),
-                  ),
                   const SizedBox(height: 16),
                   FrostCard(
+                    key: ValueKey('interface-style-preview-${preview.id}'),
                     radius: 26,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -241,6 +219,31 @@ class _InterfaceThemePageState extends State<InterfaceThemePage> {
                                 : '应用此风格',
                           ),
                         ),
+                        if (preview.id == 'default') ...[
+                          const SizedBox(height: 8),
+                          OutlinedButton.icon(
+                            onPressed: _saving
+                                ? null
+                                : () async {
+                                    final applied = await Navigator.of(context)
+                                        .push<bool>(
+                                          MaterialPageRoute(
+                                            builder: (_) =>
+                                                const ChatLookPage(),
+                                          ),
+                                        );
+                                    if (mounted && applied == true) {
+                                      setState(() => _previewId = 'default');
+                                    }
+                                  },
+                            icon: const Icon(Icons.tune_rounded),
+                            label: const Text('自定义'),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: theme.onBackgroundStrong,
+                              minimumSize: const Size.fromHeight(46),
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),

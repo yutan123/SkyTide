@@ -118,19 +118,18 @@ class _SupportUsPageState extends State<SupportUsPage> {
     final theme = TideTheme.of(context);
     final enabled = _readToEnd && _agreed && !_showingCodes;
     return TideBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: tidePageHeader(
+      child: TideIslandScaffold(
+        header: tidePageHeader(
           context,
           title: '支持我们',
         ),
-        body: SafeArea(
+        body: (topInset) => SafeArea(
           top: false,
           child: Scrollbar(
             controller: _scroll,
             child: SingleChildScrollView(
               controller: _scroll,
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+              padding: EdgeInsets.fromLTRB(20, topInset + 12, 20, 28),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [

@@ -1,6 +1,7 @@
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 
 import 'glass_motion_repaint.dart';
 import 'theme.dart';
@@ -183,6 +184,7 @@ class TideGlassIslandHeader extends StatelessWidget
     this.subtitle,
     this.trailing,
     this.scrollController,
+    this.scrollOffset,
     this.pinTrailing = false,
     this.bottom,
     this.toolbarHeight = height,
@@ -195,6 +197,7 @@ class TideGlassIslandHeader extends StatelessWidget
   final VoidCallback? onBack;
   final Widget? trailing;
   final ScrollController? scrollController;
+  final ValueNotifier<double>? scrollOffset;
   final bool pinTrailing;
   final PreferredSizeWidget? bottom;
   final double toolbarHeight;
@@ -206,7 +209,7 @@ class TideGlassIslandHeader extends StatelessWidget
   @override
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
-    final scroll = scrollController;
+    final Listenable? motion = scrollOffset ?? scrollController;
     final top = MediaQuery.paddingOf(context).top;
     final String? caption = subtitle;
     final titleIsland = TideGlassIsland(
@@ -258,7 +261,7 @@ class TideGlassIslandHeader extends StatelessWidget
         Expanded(
           child: Align(
             alignment: AlignmentDirectional.centerStart,
-            child: titleIsland,
+            child: IgnorePointer(child: titleIsland),
           ),
         ),
         if (trailing != null && !pinTrailing) ...[
@@ -273,8 +276,8 @@ class TideGlassIslandHeader extends StatelessWidget
       ],
     );
 
-    final actions = scroll != null && theme.useLiquidGlass
-        ? GlassMotionRepaint(motion: scroll, child: rowActions)
+    final actions = motion != null && theme.useLiquidGlass
+        ? GlassMotionRepaint(motion: motion, child: rowActions)
         : rowActions;
 
     Widget header(double offset, Widget? actions) {
@@ -289,7 +292,7 @@ class TideGlassIslandHeader extends StatelessWidget
         child: ClipRect(
           child: Stack(
             children: [
-              if (scroll != null)
+              if (motion != null)
                 Positioned.fill(
                   child: IgnorePointer(
                     child: DecoratedBox(
@@ -297,15 +300,18 @@ class TideGlassIslandHeader extends StatelessWidget
                         gradient: LinearGradient(
                           begin: Alignment.topCenter,
                           end: Alignment.bottomCenter,
-                          stops: [
-                            0,
-                            (top + toolbarHeight * .62) / (top + toolbarHeight),
-                            1,
-                          ],
+                          stops: const [0, .35, .68, 1],
                           colors: [
-                            Colors.black.withValues(alpha: .40),
-                            Colors.black.withValues(alpha: .24),
-                            Colors.transparent,
+                            Colors.black.withValues(
+                              alpha: theme.isDark ? .20 : .14,
+                            ),
+                            Colors.black.withValues(
+                              alpha: theme.isDark ? .13 : .09,
+                            ),
+                            Colors.black.withValues(
+                              alpha: theme.isDark ? .055 : .035,
+                            ),
+                            Colors.black.withValues(alpha: 0),
                           ],
                         ),
                       ),
@@ -337,7 +343,12 @@ class TideGlassIslandHeader extends StatelessWidget
                       ),
                       if (pinTrailing && trailing != null) ...[
                         const SizedBox(width: 8),
-                        trailing!,
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: MediaQuery.sizeOf(context).width * .40,
+                          ),
+                          child: trailing!,
+                        ),
                       ],
                     ],
                   ),
@@ -349,13 +360,19 @@ class TideGlassIslandHeader extends StatelessWidget
       );
     }
 
-    final row = scroll == null
+    final row = motion == null
         ? header(0, actions)
         : AnimatedBuilder(
-            animation: scroll,
+            animation: motion,
             child: actions,
-            builder: (_, child) =>
-                header(scroll.hasClients ? scroll.offset : 0, child),
+            builder: (_, child) {
+              final scroll = scrollController;
+              return header(
+                scrollOffset?.value ??
+                    (scroll != null && scroll.hasClients ? scroll.offset : 0),
+                child,
+              );
+            },
           );
     final lower = bottom;
     if (lower == null) return row;
@@ -401,9 +418,132 @@ PreferredSizeWidget tidePageHeader(
             ? null
             : IconTheme(
                 data: IconThemeData(color: theme.onBackgroundIcon),
-                child: Row(mainAxisSize: MainAxisSize.min, children: actions),
+                child: TideGlassIsland(
+                  circular: actions.length == 1,
+                  child: actions.length == 1
+                      ? actions.single
+                      : Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            for (final action in actions)
+                              Flexible(child: action),
+                          ],
+                        ),
+                ),
               )),
   );
+}
+
+/// SkyTide scrolls content under its floating islands instead of giving the
+/// header a Scaffold app-bar slot. Other layouts keep their existing app bar.
+class TideIslandScaffold extends StatefulWidget {
+  const TideIslandScaffold({
+    super.key,
+    required this.header,
+    required this.body,
+    this.bottomNavigationBar,
+    this.floatingActionButton,
+    this.resizeToAvoidBottomInset,
+    this.scrollIdentity,
+  });
+
+  final PreferredSizeWidget header;
+  final Widget Function(double topInset) body;
+  final Widget? bottomNavigationBar;
+  final Widget? floatingActionButton;
+  final bool? resizeToAvoidBottomInset;
+  final Object? scrollIdentity;
+
+  @override
+  State<TideIslandScaffold> createState() => _TideIslandScaffoldState();
+}
+
+class _TideIslandScaffoldState extends State<TideIslandScaffold> {
+  final _offset = ValueNotifier(0.0);
+  double _nextOffset = 0;
+  bool _queued = false;
+
+  @override
+  void didUpdateWidget(covariant TideIslandScaffold oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.scrollIdentity != oldWidget.scrollIdentity ||
+        widget.header.runtimeType != oldWidget.header.runtimeType) {
+      _setOffset(0);
+    }
+  }
+
+  void _setOffset(double value) {
+    _nextOffset = value < 0 ? 0 : value;
+    if (SchedulerBinding.instance.schedulerPhase !=
+        SchedulerPhase.persistentCallbacks) {
+      _offset.value = _nextOffset;
+    } else if (!_queued) {
+      _queued = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _queued = false;
+        if (mounted) _offset.value = _nextOffset;
+      });
+    }
+  }
+
+  void _track(ScrollMetrics metrics, int depth) {
+    if (depth == 0 && metrics.axisDirection == AxisDirection.down) {
+      _setOffset(metrics.pixels - metrics.minScrollExtent);
+    }
+  }
+
+  @override
+  void dispose() {
+    _offset.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final header = widget.header;
+    final floating = header is TideGlassIslandHeader;
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      appBar: floating ? null : header,
+      bottomNavigationBar: widget.bottomNavigationBar,
+      floatingActionButton: widget.floatingActionButton,
+      resizeToAvoidBottomInset: widget.resizeToAvoidBottomInset,
+      body: floating
+          ? TideGlassIslandViewport(
+              header: TideGlassIslandHeader(
+                title: header.title,
+                subtitle: header.subtitle,
+                onBack: header.onBack,
+                trailing: header.trailing,
+                pinTrailing: header.pinTrailing,
+                bottom: header.bottom,
+                toolbarHeight: header.toolbarHeight,
+                scrollOffset: _offset,
+              ),
+              builder: (inset) => Builder(
+                builder: (bodyContext) =>
+                    NotificationListener<ScrollMetricsNotification>(
+                      onNotification: (notice) {
+                        _track(notice.metrics, notice.depth);
+                        return false;
+                      },
+                      child: NotificationListener<ScrollNotification>(
+                        onNotification: (notice) {
+                          _track(notice.metrics, notice.depth);
+                          return false;
+                        },
+                        child: MediaQuery.removePadding(
+                          context: bodyContext,
+                          removeTop: true,
+                          child: widget.body(inset),
+                        ),
+                      ),
+                    ),
+              ),
+            )
+          : widget.body(0),
+    );
+  }
 }
 
 /// Places the islands above the scrollable rather than reserving an opaque

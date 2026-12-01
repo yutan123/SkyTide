@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -6,15 +7,67 @@ import 'chat_look.dart';
 import 'theme.dart';
 import 'tide_liquid_glass.dart';
 
+double chatLookMessageWidth(
+  ChatLook look,
+  double width, {
+  double reserved = 0,
+}) => math.max(
+  0.0,
+  math.min(
+    width * look.size(ChatLookMetric.bubbleWidth) / 100,
+    width - 2 * look.size(ChatLookMetric.sideInset) - reserved,
+  ),
+);
+
+const chatLookLegacyTextHeight = TextHeightBehavior(
+  applyHeightToFirstAscent: false,
+  applyHeightToLastDescent: false,
+);
+
+BoxFit chatLookMediaFit(ChatLook look, ChatLookPart part, BoxFit fallback) =>
+    switch (look.style(part)) {
+      ChatLookStyle.crop => BoxFit.cover,
+      ChatLookStyle.fit => BoxFit.contain,
+      _ => fallback,
+    };
+
+/// Leave room for the upper end of the size slider on narrow screens.
+double chatLookMediaWidth(
+  ChatLook look,
+  ChatLookMetric field,
+  double base,
+  double maxWidth,
+) {
+  final custom = look.metric(field);
+  if (custom == null) return math.min(base, maxWidth);
+  return math.min(base, maxWidth * 100 / field.max) * custom / 100;
+}
+
+double _glassTintAlpha(ChatLookMaterial material) => switch (material) {
+  ChatLookMaterial.liquid => TideLiquidGlass.chatTintAlpha,
+  ChatLookMaterial.frost => .46,
+  _ => 1,
+};
+
+Color _visibleFill(TideTheme theme, ChatLookPart part, Color fill) =>
+    Color.alphaBlend(
+      fill.withValues(alpha: _glassTintAlpha(theme.chatLook.material(part))),
+      theme.pageBackground,
+    );
+
 Color chatLookForeground(Color background) =>
     ThemeData.estimateBrightnessForColor(background) == Brightness.dark
     ? Colors.white
     : const Color(0xFF24212A);
 
 bool chatLookLightHeader(TideTheme theme, Color background) =>
-    theme.chatLook.color(ChatLookColor.header) == null
+    theme.chatLook.color(ChatLookColor.header) == null &&
+        _glassTintAlpha(theme.chatLook.material(ChatLookPart.header)) == 1
     ? background.computeLuminance() > .45
-    : chatLookForeground(background) != Colors.white;
+    : chatLookForeground(
+            _visibleFill(theme, ChatLookPart.header, background),
+          ) !=
+          Colors.white;
 
 Color chatLookHeaderForeground(TideTheme theme, Color background) =>
     (theme.chatLook.color(ChatLookColor.header) == null
@@ -27,7 +80,9 @@ Color chatLookHeaderForeground(TideTheme theme, Color background) =>
 Color chatLookCardText(TideTheme theme, Color fallback, {bool muted = false}) {
   final color = theme.chatLook.color(ChatLookColor.card);
   if (color == null) return fallback;
-  final foreground = chatLookForeground(color);
+  final foreground = chatLookForeground(
+    _visibleFill(theme, ChatLookPart.card, color),
+  );
   return muted ? foreground.withValues(alpha: .72) : foreground;
 }
 
@@ -49,8 +104,15 @@ TextStyle chatLookMessageStyle(TideTheme theme, bool outgoing) {
         look.color(
           outgoing ? ChatLookColor.outgoingText : ChatLookColor.incomingText,
         ) ??
-        (customBubble != null
-            ? chatLookForeground(customBubble)
+        (customBubble != null ||
+                _glassTintAlpha(look.material(ChatLookPart.bubble)) < 1
+            ? chatLookForeground(
+                _visibleFill(
+                  theme,
+                  ChatLookPart.bubble,
+                  chatLookBubbleColor(theme, outgoing),
+                ),
+              )
             : outgoing
             ? Colors.white
             : theme.textStrong),
@@ -79,8 +141,8 @@ Widget chatLookSurface(
   final material = look.material(part);
   final radius = decoration.borderRadius ?? BorderRadius.zero;
   final fill = decoration.color ?? theme.surface;
-  final glass =
-      material == ChatLookMaterial.frost || material == ChatLookMaterial.liquid;
+  final liquid = material == ChatLookMaterial.liquid;
+  final frost = material == ChatLookMaterial.frost;
   var effective = decoration;
   if (style == ChatLookStyle.flat) {
     effective = effective.copyWith(
@@ -89,7 +151,15 @@ Widget chatLookSurface(
     );
   } else if (style == ChatLookStyle.outline) {
     effective = effective.copyWith(
-      border: Border.all(color: theme.border, width: 1.5),
+      border: part == ChatLookPart.image && decoration.border != null
+          ? decoration.border
+          : Border.all(
+              color: Color.alphaBlend(
+                theme.primary.withValues(alpha: .55),
+                theme.border,
+              ),
+              width: 1.5,
+            ),
       boxShadow: [],
     );
   } else if (style == ChatLookStyle.raised) {
@@ -105,9 +175,16 @@ Widget chatLookSurface(
   }
   if (material == ChatLookMaterial.solid) {
     effective = effective.copyWith(color: fill.withValues(alpha: 1));
-  } else if (glass) {
-    effective = effective.copyWith(color: fill.withValues(alpha: .56));
+  } else if (frost) {
+    effective = effective.copyWith(
+      color: fill.withValues(alpha: _glassTintAlpha(material)),
+    );
+  } else if (liquid) {
+    // The glass shader owns the tint: a second fill here obscures refraction.
+    effective = effective.copyWith(color: Colors.transparent);
   }
+  final shadow = (liquid || frost) ? effective.boxShadow : null;
+  if (shadow != null) effective = effective.copyWith(boxShadow: const []);
   Widget result = Container(
     width: width,
     height: height,
@@ -118,20 +195,26 @@ Widget chatLookSurface(
     child: child,
   );
   // Keep effects behind the same clipped surface in both preview and chat.
-  if (material == ChatLookMaterial.liquid) {
+  if (liquid) {
     final resolved = radius.resolve(Directionality.of(context));
-    result = TideLiquidGlass.base(
-      enabled: true,
+    result = TideLiquidGlass.chat(
+      tint: fill,
       radius: resolved.topLeft.x,
       child: result,
     );
-  } else if (glass) {
+  } else if (frost) {
     result = ClipRRect(
       borderRadius: radius,
       child: BackdropFilter(
         filter: ui.ImageFilter.blur(sigmaX: 10, sigmaY: 10),
         child: result,
       ),
+    );
+  }
+  if (shadow != null && shadow.isNotEmpty) {
+    result = DecoratedBox(
+      decoration: BoxDecoration(borderRadius: radius, boxShadow: shadow),
+      child: result,
     );
   }
   return margin == null ? result : Padding(padding: margin, child: result);
@@ -237,6 +320,7 @@ class ChatLookCard extends StatelessWidget {
     this.constraints,
     this.margin,
     this.padding,
+    this.managesContentPadding = false,
     this.clipBehavior = Clip.none,
     required this.decoration,
     required this.child,
@@ -245,6 +329,7 @@ class ChatLookCard extends StatelessWidget {
   final double? width;
   final BoxConstraints? constraints;
   final EdgeInsetsGeometry? margin, padding;
+  final bool managesContentPadding;
   final Clip clipBehavior;
   final BoxDecoration decoration;
   final Widget child;
@@ -268,40 +353,67 @@ class ChatLookCard extends StatelessWidget {
     final gap = look.metric(ChatLookMetric.cardGap);
     final scale = look.size(ChatLookMetric.cardWidth) / 100;
     final color = look.color(ChatLookColor.card);
-    final body = chatLookSurface(
-      context,
-      ChatLookPart.card,
-      width: width != null && width!.isFinite ? width! * scale : width,
-      constraints: constraints?.copyWith(
-        maxWidth: constraints!.maxWidth * scale,
-      ),
-      margin: gap == null ? margin : EdgeInsets.only(bottom: gap),
-      padding: inset == null ? padding : EdgeInsets.all(inset),
-      decoration: decoration.copyWith(
-        color: color,
-        borderRadius: radius == null ? null : BorderRadius.circular(radius),
-      ),
-      clipBehavior: clipBehavior,
-      child: color == null
-          ? child
-          : ColorFilteredCardText(color: color, child: child),
-    );
-    if (width == double.infinity && scale < 1) {
-      return FractionallySizedBox(widthFactor: scale, child: body);
-    }
-    if (width == null && constraints == null && scale < 1) {
-      return LayoutBuilder(
-        builder: (context, available) => available.hasBoundedWidth
-            ? ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: available.maxWidth * scale,
+    Widget surface({double? surfaceWidth, BoxConstraints? limits}) =>
+        chatLookSurface(
+          context,
+          ChatLookPart.card,
+          width: surfaceWidth,
+          constraints: limits,
+          margin: gap == null
+              ? margin
+              : (margin ?? EdgeInsets.zero)
+                    .resolve(Directionality.of(context))
+                    .copyWith(bottom: gap),
+          padding: inset == null || managesContentPadding
+              ? padding
+              : EdgeInsets.all(inset),
+          decoration: decoration.copyWith(
+            color: color,
+            borderRadius: radius == null ? null : BorderRadius.circular(radius),
+          ),
+          clipBehavior: clipBehavior,
+          child: color == null
+              ? child
+              : ColorFilteredCardText(
+                  color: _visibleFill(
+                    TideTheme.of(context),
+                    ChatLookPart.card,
+                    color,
+                  ),
+                  child: child,
                 ),
-                child: body,
-              )
-            : body,
-      );
-    }
-    return body;
+        );
+    if (scale == 1) return surface(surfaceWidth: width, limits: constraints);
+    return LayoutBuilder(
+      builder: (context, available) {
+        // First find the width the parent actually allows. Scaling an
+        // independent screen-width cap does nothing when the chat is narrower.
+        final maxWidth = math.min(
+          available.maxWidth,
+          math.min(
+            width ?? double.infinity,
+            constraints?.maxWidth ?? double.infinity,
+          ),
+        );
+        if (!maxWidth.isFinite)
+          return surface(surfaceWidth: width, limits: constraints);
+        final target = maxWidth * scale;
+        return Align(
+          alignment: AlignmentDirectional.topStart,
+          widthFactor: 1,
+          heightFactor: 1,
+          child: surface(
+            surfaceWidth: width == null ? null : target,
+            limits: BoxConstraints(
+              minWidth: math.min(constraints?.minWidth ?? 0, target),
+              maxWidth: target,
+              minHeight: constraints?.minHeight ?? 0,
+              maxHeight: constraints?.maxHeight ?? double.infinity,
+            ),
+          ),
+        );
+      },
+    );
   }
 }
 

@@ -151,13 +151,9 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
 
   Widget _buildContent(BuildContext context) {
     final theme = TideTheme.of(context);
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: tidePageHeader(
-        context,
-        title: '聊天背景图',
-      ),
-      body: _loading
+    return TideIslandScaffold(
+      header: tidePageHeader(context, title: '聊天背景图'),
+      body: (topInset) => _loading
           ? Center(child: CircularProgressIndicator(color: theme.primary))
           : _loadError != null
           ? Center(
@@ -179,102 +175,94 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
           ? Center(
               child: Text('暂无机器人', style: TextStyle(color: theme.textWeak)),
             )
-          : Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                  child: Row(
-                    children: [
-                      Text(
-                        '选择机器人',
-                        style: TextStyle(
-                          color: theme.textWeak,
-                          fontFamily: 'TideFont',
-                        ),
-                      ),
-                      const Spacer(),
-                      Text(
-                        '${_selected.length} 个已选',
-                        style: TextStyle(
-                          color: theme.textFaint,
-                          fontFamily: 'TideFont',
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Expanded(
-                  child: ListView.builder(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 120),
-                    itemCount: _bots.length,
-                    itemBuilder: (context, index) {
-                      final bot = _bots[index];
-                      final id = bot['id']?.toString() ?? '';
-                      final selected = _selected.contains(id);
-                      final path = _backgrounds[id];
-                      return TideMaterialCard(
-                        target: 'card.bot',
-                        color: theme.surface,
-                        child: CheckboxListTile(
-                          activeColor: theme.primary,
-                          checkColor: Colors.white,
-                          value: selected,
-                          onChanged: _saving
-                              ? null
-                              : (_) => setState(
-                                  () => selected
-                                      ? _selected.remove(id)
-                                      : _selected.add(id),
-                                ),
-                          secondary: path == null
-                              ? CircleAvatar(
-                                  child: Text(
-                                    (bot['name']?.toString() ?? '机')
-                                        .characters
-                                        .first,
-                                  ),
-                                )
-                              : ClipRRect(
-                                  borderRadius: BorderRadius.circular(8),
-                                  child: Image.file(
-                                    File(path),
-                                    width: 48,
-                                    height: 48,
-                                    fit: BoxFit.cover,
-                                    errorBuilder: (_, __, ___) => Icon(
-                                      Icons.broken_image_outlined,
-                                      color: theme.textWeak,
-                                    ),
-                                  ),
-                                ),
-                          title: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  bot['name']?.toString() ?? '未命名机器人',
-                                  style: const TextStyle(
-                                    fontFamily: 'TideFont',
-                                  ),
-                                ),
-                              ),
-                              if (path != null)
-                                Icon(
-                                  Icons.check_circle_rounded,
-                                  color: theme.primary,
-                                  size: 19,
-                                ),
-                            ],
+          : ListView.builder(
+              padding: EdgeInsets.fromLTRB(16, topInset + 12, 16, 120),
+              itemCount: _bots.length + 1,
+              itemBuilder: (context, index) {
+                if (index == 0) {
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Row(
+                      children: [
+                        Text(
+                          '选择机器人',
+                          style: TextStyle(
+                            color: theme.textWeak,
+                            fontFamily: 'TideFont',
                           ),
-                          subtitle: Text(
-                            path == null ? '未设置聊天背景' : '已设置聊天背景',
+                        ),
+                        const Spacer(),
+                        Text(
+                          '${_selected.length} 个已选',
+                          style: TextStyle(
+                            color: theme.textFaint,
+                            fontFamily: 'TideFont',
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }
+                final bot = _bots[index - 1];
+                final id = bot['id']?.toString() ?? '';
+                final selected = _selected.contains(id);
+                final path = _backgrounds[id];
+                return TideMaterialCard(
+                  target: 'card.bot',
+                  color: theme.surface,
+                  child: CheckboxListTile(
+                    activeColor: theme.primary,
+                    checkColor: Colors.white,
+                    value: selected,
+                    onChanged: _saving
+                        ? null
+                        : (_) => setState(
+                            () => selected
+                                ? _selected.remove(id)
+                                : _selected.add(id),
+                          ),
+                    secondary: path == null
+                        ? CircleAvatar(
+                            child: Text(
+                              (bot['name']?.toString() ?? '机').characters.first,
+                            ),
+                          )
+                        : ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: Image.file(
+                              File(path),
+                              width: 48,
+                              height: 48,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) => Icon(
+                                Icons.broken_image_outlined,
+                                color: theme.textWeak,
+                              ),
+                            ),
+                          ),
+                    title: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            bot['name']?.toString() ?? '未命名机器人',
                             style: const TextStyle(fontFamily: 'TideFont'),
                           ),
                         ),
-                      );
-                    },
+                        if (path != null)
+                          Icon(
+                            Icons.check_circle_rounded,
+                            color: theme.primary,
+                            size: 19,
+                          ),
+                      ],
+                    ),
+                    subtitle: Text(
+                      path == null ? '未设置聊天背景' : '已设置聊天背景',
+                      style: const TextStyle(fontFamily: 'TideFont'),
+                    ),
                   ),
-                ),
-              ],
+                );
+              },
             ),
       bottomNavigationBar: SafeArea(
         minimum: const EdgeInsets.fromLTRB(16, 8, 16, 12),

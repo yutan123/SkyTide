@@ -1493,15 +1493,13 @@ class _TideMainScaffoldState extends State<TideMainScaffold>
   void _onDockTap(int i) {
     if (_idx != i) {
       setState(() {
-        if (i == 1) _pages[i] ??= const SpacePage();
+        if (i == 1 || _idx == 1) _pages[1] = SpacePage(isActive: i == 1);
         if (i == 3) _pages[i] ??= const ProfilePage();
         _idx = i;
       });
       if (i == 0) {
         _chatListKey.currentState?.load();
         Future<void>.delayed(const Duration(milliseconds: 350), _refreshUnread);
-      } else if (i == 1) {
-        // 切换到空间页时，确保停止轮播（离开时会自动停止，但重新进入需要重启）
       }
       if (_pageCtrl.hasClients)
         _pageCtrl.animateToPage(

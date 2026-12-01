@@ -831,6 +831,8 @@ class FrostCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
+    // List tiles and other ink controls need a surface above the card's tint.
+    final content = Material(type: MaterialType.transparency, child: child);
     final card = Padding(
       padding: margin,
       child: GestureDetector(
@@ -864,7 +866,7 @@ class FrostCard extends StatelessWidget {
                       ),
                     ],
             ),
-            child: child,
+            child: content,
           ),
           material: theme.isWechat ? 'normal' : 'frosted',
         ),
@@ -882,7 +884,7 @@ class FrostCard extends StatelessWidget {
           child: tideAppearanceSurface(
             context,
             appearanceTarget,
-            Padding(padding: padding, child: child),
+            Padding(padding: padding, child: content),
             material: 'liquid',
             radius: BorderRadius.circular(radius),
           ),

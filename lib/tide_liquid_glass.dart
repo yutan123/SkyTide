@@ -19,7 +19,21 @@ class TideLiquidGlass extends StatefulWidget {
     this.interactive = false,
     this.clipExpansion = EdgeInsets.zero,
     this.enabled,
-  }) : premium = false,
+  }) : tint = null,
+       premium = false,
+       preset = TideGlassPreset.base;
+
+  /// A lightly tinted lens tuned for scrolling chat surfaces.
+  const TideLiquidGlass.chat({
+    super.key,
+    required this.child,
+    required this.tint,
+    required this.radius,
+  }) : enabled = true,
+       padding = null,
+       interactive = false,
+       clipExpansion = EdgeInsets.zero,
+       premium = false,
        preset = TideGlassPreset.base;
 
   const TideLiquidGlass.dock({
@@ -29,7 +43,8 @@ class TideLiquidGlass extends StatefulWidget {
     this.padding,
     this.interactive = false,
     this.clipExpansion = EdgeInsets.zero,
-  }) : enabled = null,
+  }) : tint = null,
+       enabled = null,
        premium = false,
        preset = TideGlassPreset.dock;
 
@@ -40,7 +55,8 @@ class TideLiquidGlass extends StatefulWidget {
     this.padding,
     this.interactive = false,
     this.clipExpansion = EdgeInsets.zero,
-  }) : enabled = null,
+  }) : tint = null,
+       enabled = null,
        premium = false,
        preset = TideGlassPreset.accentCapsule;
 
@@ -54,7 +70,9 @@ class TideLiquidGlass extends StatefulWidget {
     this.preset = TideGlassPreset.base,
     this.clipExpansion = EdgeInsets.zero,
     this.enabled,
-  });
+  }) : tint = null;
+
+  static const chatTintAlpha = .28;
 
   final Widget child;
   final double radius;
@@ -64,6 +82,7 @@ class TideLiquidGlass extends StatefulWidget {
   final TideGlassPreset preset;
   final EdgeInsets clipExpansion;
   final bool? enabled;
+  final Color? tint;
 
   @override
   State<TideLiquidGlass> createState() => _TideLiquidGlassState();
@@ -228,6 +247,18 @@ class _TideLiquidGlassState extends State<TideLiquidGlass>
   }
 
   LiquidGlassSettings _settingsFor(TideTheme theme) {
+    if (widget.tint case final tint?) {
+      return LiquidGlassSettings(
+        glassColor: tint.withValues(alpha: TideLiquidGlass.chatTintAlpha),
+        thickness: 9,
+        blur: 1.4,
+        refractiveIndex: 1.18,
+        chromaticAberration: .06,
+        fresnelStrength: .65,
+        lightIntensity: .55,
+        lightAngle: 5.35,
+      );
+    }
     final isPremium = widget.premium || widget.preset != TideGlassPreset.base;
     final (
       thickness,

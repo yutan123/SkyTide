@@ -743,9 +743,8 @@ class _ToolManagerPageState extends State<ToolManagerPage> {
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
     return TideBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: tidePageHeader(
+      child: TideIslandScaffold(
+        header: tidePageHeader(
           context,
           title: _isSkill ? 'Skill 管理' : 'MCP 管理',
           actions: [
@@ -756,12 +755,12 @@ class _ToolManagerPageState extends State<ToolManagerPage> {
             ),
           ],
         ),
-        body: _loading
+        body: (topInset) => _loading
             ? const Center(child: CircularProgressIndicator())
             : _items.isEmpty
                 ? Center(child: Text(_isSkill ? '暂无 Skill' : '暂无 MCP 服务'))
                 : ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                    padding: EdgeInsets.fromLTRB(16, topInset + 12, 16, 24),
                     itemCount: _items.length,
                     separatorBuilder: (_, __) => const SizedBox(height: 8),
                     itemBuilder: (context, index) {

@@ -1,4 +1,5 @@
 import 'tide_glass_island.dart';
+import 'tide_popover.dart';
 import 'user_profile_changes.dart';
 import 'android_selection_menu.dart';
 import 'life_schedule_service.dart';
@@ -31,15 +32,22 @@ import 'bot_data_page.dart';
 // ==================== 空间页 ====================
 class SpacePage extends StatefulWidget {
   final PageController? pageController;
+  final bool isActive;
 
   /// Uses the real space layout with example content, without loading services.
   final bool previewOnly;
-  const SpacePage({super.key, this.pageController, this.previewOnly = false});
+  const SpacePage({
+    super.key,
+    this.pageController,
+    this.previewOnly = false,
+    this.isActive = true,
+  });
   @override
   State<SpacePage> createState() => _SpacePageState();
 }
 
 class _SpacePageState extends State<SpacePage> {
+  List<Map<String, dynamic>> _bots = const [];
   String _botId = '';
   String _botName = '';
   String _dailyQuote = '';
@@ -68,6 +76,14 @@ class _SpacePageState extends State<SpacePage> {
       _loading = false;
     } else {
       _loadData();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant SpacePage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.previewOnly && widget.isActive && !oldWidget.isActive) {
+      unawaited(_loadData());
     }
   }
 
@@ -140,6 +156,7 @@ class _SpacePageState extends State<SpacePage> {
       if (!isCurrent()) return;
       if (bots.isEmpty) {
         setState(() {
+          _bots = bots;
           _daysSince = 0;
           _dailyQuote = '';
           _memories = [];
@@ -168,6 +185,7 @@ class _SpacePageState extends State<SpacePage> {
       final today = DateTime(now.year, now.month, now.day);
       final metDate = DateTime(metAt.year, metAt.month, metAt.day);
       setState(() {
+        _bots = bots;
         if (_botId != botId) {
           _memories = [];
           _vitalSigns = null;
@@ -417,99 +435,154 @@ class _SpacePageState extends State<SpacePage> {
           ),
         ],
       ),
-      if (_botId.isNotEmpty)
-        BouncyTap(
-          onTap: () async {
-            final db = DBManager();
-            final bots = await db.queryBots();
-            if (!mounted) return;
-            showTideSheet(
-              context: context,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const SizedBox(height: 12),
-                  const Text(
-                    '切换机器人',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w600,
-                      fontFamily: 'TideFont',
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  ...bots.map(
-                    (b) => Column(
-                      children: [
-                        ListTile(
-                          title: Text(
-                            b['name'] ?? '',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontFamily: 'TideFont'),
-                          ),
-                          trailing: _botId == b['id']
-                              ? Icon(
-                                  Icons.check_rounded,
-                                  color: TideTheme.of(context).primary,
-                                )
-                              : null,
-                          onTap: () async {
-                            final selectedId = b['id'] as String? ?? '';
-                            await db.setKV('space_selected_bot_id', selectedId);
-                            if (!mounted) return;
-                            setState(() {
-                              _botId = selectedId;
-                              _botName = b['name'] as String? ?? '';
-                              _dailyQuote = b['daily_quote'] as String? ?? '';
-                              _memories = [];
-                              _vitalSigns = null;
-                            });
-                            Navigator.pop(context);
-                            _loadData();
-                          },
-                        ),
-                        const Divider(height: 1),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            );
-          },
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(20),
-              color: theme.surface.withValues(
-                alpha: theme.isDark ? 0.82 : 0.80,
-              ),
-              border: Border.all(color: theme.border),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
+      if (_botId.isNotEmpty) ...[
+        const SizedBox(width: 12),
+        Flexible(
+          child: _bots.length < 2
+              ? Text(
                   _botName,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w500,
-                    fontFamily: 'TideFont',
-                    color: theme.primary,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: _botNameStyle(theme),
+                )
+              : Builder(
+                  builder: (triggerContext) => BouncyTap(
+                    onTap: () => _pickSpaceBot(triggerContext),
+                    child: Tooltip(
+                      message: '切换机器人',
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(20),
+                          color: theme.surface.withValues(
+                            alpha: theme.isDark ? .82 : .80,
+                          ),
+                          border: Border.all(color: theme.border),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                _botName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: _botNameStyle(theme),
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            Icon(
+                              Icons.keyboard_arrow_down_rounded,
+                              size: 18,
+                              color: theme.primary,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
                 ),
-                const SizedBox(width: 4),
-                Icon(
-                  Icons.keyboard_arrow_down_rounded,
-                  size: 18,
-                  color: theme.primary,
+        ),
+      ],
+    ],
+  );
+
+  TextStyle _botNameStyle(TideTheme theme) => TextStyle(
+    fontSize: 14,
+    fontWeight: FontWeight.w500,
+    fontFamily: 'TideFont',
+    color: theme.primary,
+  );
+
+  Future<void> _pickSpaceBot(BuildContext triggerContext) async {
+    final bots = _bots;
+    if (bots.length < 2) return;
+    final bottomPadding = MediaQuery.paddingOf(triggerContext).bottom;
+
+    Widget botTile(BuildContext menuContext, Map<String, dynamic> bot) {
+      final theme = TideTheme.of(menuContext);
+      final id = bot['id'] as String;
+      final selected = id == _botId;
+      return ListTile(
+        dense: true,
+        selected: selected,
+        selectedColor: theme.primary,
+        textColor: theme.textStrong,
+        title: Text(
+          bot['name'] as String? ?? '',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontFamily: 'TideFont'),
+        ),
+        trailing: selected
+            ? Icon(Icons.check_rounded, color: theme.primary, size: 20)
+            : null,
+        onTap: () => Navigator.of(menuContext).pop(id),
+      );
+    }
+
+    final selectedId = bots.length <= 4
+        ? await showTidePopover<String>(
+            context: triggerContext,
+            width: 196,
+            duration: const Duration(milliseconds: 220),
+            builder: (menuContext) => Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [for (final bot in bots) botTile(menuContext, bot)],
+            ),
+          )
+        : await showTideSheet<String>(
+            context: triggerContext,
+            child: Column(
+              children: [
+                const SizedBox(height: 12),
+                const Text(
+                  '切换机器人',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w600,
+                    fontFamily: 'TideFont',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Expanded(
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: ListView.separated(
+                      padding: EdgeInsets.only(bottom: bottomPadding),
+                      itemCount: bots.length,
+                      itemBuilder: (context, index) =>
+                          botTile(context, bots[index]),
+                      separatorBuilder: (context, _) => Divider(
+                        height: 1,
+                        color: TideTheme.of(context).isDark
+                            ? Colors.grey.shade700
+                            : Colors.grey.shade300,
+                      ),
+                    ),
+                  ),
                 ),
               ],
             ),
-          ),
-        ),
-    ],
-  );
+          );
+
+    if (!mounted || selectedId == null || selectedId == _botId) return;
+    final bot = _bots.where((b) => b['id'] == selectedId).firstOrNull;
+    if (bot == null) return;
+    await DBManager().setKV('space_selected_bot_id', selectedId);
+    if (!mounted || !_bots.any((b) => b['id'] == selectedId)) return;
+    setState(() {
+      _botId = selectedId;
+      _botName = bot['name'] as String? ?? '';
+      _dailyQuote = bot['daily_quote'] as String? ?? '';
+      _memories = [];
+      _vitalSigns = null;
+    });
+    unawaited(_loadData());
+  }
 
   Widget _buildQuoteCard(TideTheme theme) => FrostCard(
     liquid: true,
@@ -2109,9 +2182,8 @@ class _PublishFeedPageState extends State<_PublishFeedPage> {
     final theme = TideTheme.of(context);
     // Keep the backdrop inside the page so it moves with the entire route.
     return TideBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: tidePageHeader(
+      child: TideIslandScaffold(
+        header: tidePageHeader(
           context,
           title: '发布动态',
           islandAction: TideGlassIsland(
@@ -2130,11 +2202,11 @@ class _PublishFeedPageState extends State<_PublishFeedPage> {
             TextButton(onPressed: _publish, child: const Text('发布')),
           ],
         ),
-        body: Column(
+        body: (topInset) => Column(
           children: [
             Expanded(
               child: Padding(
-                padding: const EdgeInsets.all(20),
+                padding: EdgeInsets.fromLTRB(20, topInset + 20, 20, 20),
                 child: TextField(
                   contextMenuBuilder: androidTextContextMenu,
                   controller: ctrl,
@@ -2696,265 +2768,254 @@ class _FeedDetailPageState extends State<_FeedDetailPage> {
     final feed = widget.feed;
     // Keep the backdrop inside the page so it moves with the entire route.
     return TideBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: tidePageHeader(
-          context,
-          title: '动态详情',
-        ),
-        body: Column(
-          children: [
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.all(20),
-                children: [
-                  Row(
-                    children: [
-                      feed['is_bot'] == true
-                          ? SkyTideAvatar(
-                              name: feed['user']?.toString() ?? 'TA',
-                              path: feed['bot_avatar']?.toString(),
-                              size: 44,
-                            )
-                          : CircleAvatar(
-                              radius: 22,
-                              backgroundColor: theme.primary.withValues(
-                                alpha: 0.15,
-                              ),
-                              child: Icon(
-                                Icons.person_rounded,
-                                size: 24,
-                                color: theme.primary,
-                              ),
-                            ),
-                      const SizedBox(width: 12),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            feed['user'] ?? '',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w600,
-                              fontFamily: 'TideFont',
-                              color: theme.textStrong,
-                            ),
-                          ),
-                          Text(
-                            feed['time'] ?? '',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: theme.textFaint,
-                              fontFamily: 'TideFont',
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
+      child: TideIslandScaffold(
+        header: tidePageHeader(context, title: '动态详情'),
+        body: (topInset) => Builder(
+          builder: (bodyContext) {
+            final safe = MediaQuery.paddingOf(bodyContext);
+            const bottomGap = 12.0;
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                ListView(
+                  padding: EdgeInsets.fromLTRB(
+                    20,
+                    topInset + 20,
+                    20,
+                    safe.bottom + bottomGap + TideGlassIsland.size + 16,
                   ),
-                  const SizedBox(height: 20),
-                  if ((feed['image'] ?? '').toString().isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 16),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(12),
-                        child: Image.file(
-                          File(feed['image'] as String),
-                          width: double.infinity,
-                          fit: BoxFit.cover,
-                        ),
-                      ),
-                    ),
-                  Text(
-                    feed['content'] ?? '',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontFamily: 'TideFont',
-                      color: theme.textStrong,
-                      height: 1.8,
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  Row(
-                    children: [
-                      BouncyTap(
-                        onTap: _toggleLike,
-                        child: Row(
+                  children: [
+                    Row(
+                      children: [
+                        feed['is_bot'] == true
+                            ? SkyTideAvatar(
+                                name: feed['user']?.toString() ?? 'TA',
+                                path: feed['bot_avatar']?.toString(),
+                                size: 44,
+                              )
+                            : CircleAvatar(
+                                radius: 22,
+                                backgroundColor: theme.primary.withValues(
+                                  alpha: 0.15,
+                                ),
+                                child: Icon(
+                                  Icons.person_rounded,
+                                  size: 24,
+                                  color: theme.primary,
+                                ),
+                              ),
+                        const SizedBox(width: 12),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Icon(
-                              feed['favorited'] == true
-                                  ? Icons.favorite_rounded
-                                  : Icons.favorite_border_rounded,
-                              size: 22,
-                              color: feed['favorited'] == true
-                                  ? const Color(0xFFE74C3C)
-                                  : theme.iconMuted,
-                            ),
-                            const SizedBox(width: 6),
                             Text(
-                              '${feed['likes']} 点赞',
+                              feed['user'] ?? '',
                               style: TextStyle(
-                                fontSize: 14,
-                                color: theme.textWeak,
+                                fontSize: 16,
+                                fontWeight: FontWeight.w600,
+                                fontFamily: 'TideFont',
+                                color: theme.textStrong,
+                              ),
+                            ),
+                            Text(
+                              feed['time'] ?? '',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: theme.textFaint,
                                 fontFamily: 'TideFont',
                               ),
                             ),
                           ],
                         ),
-                      ),
-                      const SizedBox(width: 24),
-                      Icon(
-                        Icons.chat_bubble_outline_rounded,
-                        size: 22,
-                        color: theme.primary,
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        '${feed['comments']} 评论',
-                        style: TextStyle(
-                          fontSize: 14,
-                          color: theme.primary,
-                          fontFamily: 'TideFont',
-                        ),
-                      ),
-                      const Spacer(),
-                      BouncyTap(
-                        onTap: _toggleCollect,
-                        child: Icon(
-                          feed['collected'] == true
-                              ? Icons.bookmark_rounded
-                              : Icons.bookmark_border_rounded,
-                          size: 22,
-                          color: feed['collected'] == true
-                              ? theme.primary
-                              : theme.iconMuted,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 28),
-                  Text(
-                    '全部评论',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      fontFamily: 'TideFont',
-                      color: theme.textStrong,
+                      ],
                     ),
-                  ),
-                  const SizedBox(height: 12),
-                  if (_loading)
-                    Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: CircularProgressIndicator(color: theme.primary),
+                    const SizedBox(height: 20),
+                    if ((feed['image'] ?? '').toString().isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 16),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: Image.file(
+                            File(feed['image'] as String),
+                            width: double.infinity,
+                            fit: BoxFit.cover,
+                          ),
+                        ),
                       ),
-                    )
-                  else if (_comments.isEmpty)
-                    Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Text(
-                          '还没有评论，来说点什么吧',
+                    Text(
+                      feed['content'] ?? '',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontFamily: 'TideFont',
+                        color: theme.textStrong,
+                        height: 1.8,
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    Row(
+                      children: [
+                        BouncyTap(
+                          onTap: _toggleLike,
+                          child: Row(
+                            children: [
+                              Icon(
+                                feed['favorited'] == true
+                                    ? Icons.favorite_rounded
+                                    : Icons.favorite_border_rounded,
+                                size: 22,
+                                color: feed['favorited'] == true
+                                    ? const Color(0xFFE74C3C)
+                                    : theme.iconMuted,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                '${feed['likes']} 点赞',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  color: theme.textWeak,
+                                  fontFamily: 'TideFont',
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 24),
+                        Icon(
+                          Icons.chat_bubble_outline_rounded,
+                          size: 22,
+                          color: theme.primary,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          '${feed['comments']} 评论',
                           style: TextStyle(
-                            fontSize: 13,
-                            color: theme.textFaint,
+                            fontSize: 14,
+                            color: theme.primary,
                             fontFamily: 'TideFont',
                           ),
                         ),
-                      ),
-                    )
-                  else
-                    ..._commentTree(),
-                ],
-              ),
-            ),
-            SafeArea(
-              top: false,
-              child: Container(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-                decoration: BoxDecoration(
-                  color: theme.surface,
-                  border: Border(top: BorderSide(color: theme.border)),
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (_replyTarget != null)
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              '回复 ${_commentAuthorName(_replyTarget!)}',
-                              textAlign: TextAlign.start,
-                              style: TextStyle(
-                                color: theme.textWeak,
-                                fontFamily: 'TideFont',
-                              ),
-                            ),
+                        const Spacer(),
+                        BouncyTap(
+                          onTap: _toggleCollect,
+                          child: Icon(
+                            feed['collected'] == true
+                                ? Icons.bookmark_rounded
+                                : Icons.bookmark_border_rounded,
+                            size: 22,
+                            color: feed['collected'] == true
+                                ? theme.primary
+                                : theme.iconMuted,
                           ),
-                          IconButton(
-                            icon: const Icon(Icons.close_rounded, size: 18),
-                            onPressed: () =>
-                                setState(() => _replyTarget = null),
-                          ),
-                        ],
-                      ),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            contextMenuBuilder: androidTextContextMenu,
-                            controller: _commentCtrl,
-                            textInputAction: TextInputAction.send,
-                            onSubmitted: _sendingComment
-                                ? null
-                                : (_) => _sendComment(),
-                            style: TextStyle(
-                              color: theme.textStrong,
-                              fontFamily: 'TideFont',
-                            ),
-                            decoration: InputDecoration(
-                              hintText: '写评论...',
-                              hintStyle: TextStyle(
-                                color: theme.textFaint,
-                                fontFamily: 'TideFont',
-                              ),
-                              filled: true,
-                              fillColor: theme.surfaceVariant,
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(18),
-                                borderSide: BorderSide.none,
-                              ),
-                              contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 9,
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        IconButton(
-                          onPressed: _sendingComment ? null : _sendComment,
-                          icon: _sendingComment
-                              ? const SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : Icon(Icons.send_rounded, color: theme.primary),
                         ),
                       ],
                     ),
+                    const SizedBox(height: 28),
+                    Text(
+                      '全部评论',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        fontFamily: 'TideFont',
+                        color: theme.textStrong,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    if (_loading)
+                      Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: CircularProgressIndicator(
+                            color: theme.primary,
+                          ),
+                        ),
+                      )
+                    else if (_comments.isEmpty)
+                      Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Text(
+                            '还没有评论，来说点什么吧',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: theme.textFaint,
+                              fontFamily: 'TideFont',
+                            ),
+                          ),
+                        ),
+                      )
+                    else
+                      ..._commentTree(),
                   ],
                 ),
-              ),
-            ),
-          ],
+                Positioned(
+                  left: safe.left + 16,
+                  right: safe.right + 16,
+                  bottom: safe.bottom + bottomGap,
+                  child: _commentComposer(theme),
+                ),
+              ],
+            );
+          },
         ),
       ),
+    );
+  }
+
+  Widget _commentComposer(TideTheme theme) {
+    final replyTarget = _replyTarget;
+    return Row(
+      children: [
+        Expanded(
+          child: TideGlassIsland(
+            child: TextField(
+              contextMenuBuilder: androidTextContextMenu,
+              controller: _commentCtrl,
+              textInputAction: TextInputAction.send,
+              onSubmitted: _sendingComment ? null : (_) => _sendComment(),
+              style: TextStyle(color: theme.textStrong, fontFamily: 'TideFont'),
+              decoration: InputDecoration(
+                hintText: replyTarget == null
+                    ? '写评论...'
+                    : '回复 ${_commentAuthorName(replyTarget)}',
+                hintMaxLines: 1,
+                hintStyle: TextStyle(
+                  color: theme.textWeak,
+                  fontFamily: 'TideFont',
+                ),
+                border: InputBorder.none,
+                filled: false,
+                isDense: true,
+                contentPadding: EdgeInsets.zero,
+                suffixIconConstraints: const BoxConstraints(
+                  minWidth: 40,
+                  minHeight: 40,
+                ),
+                suffixIcon: replyTarget == null
+                    ? null
+                    : IconButton(
+                        tooltip: '取消回复',
+                        icon: const Icon(Icons.close_rounded, size: 18),
+                        onPressed: () => setState(() => _replyTarget = null),
+                      ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        TideGlassIsland(
+          circular: true,
+          accent: theme.primary,
+          tooltip: '发送评论',
+          onPressed: _sendingComment ? null : _sendComment,
+          child: _sendingComment
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : Icon(Icons.send_rounded, size: 20, color: theme.primary),
+        ),
+      ],
     );
   }
 }

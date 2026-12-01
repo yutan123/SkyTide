@@ -111,9 +111,8 @@ class _DataDashboardPageState extends State<DataDashboardPage> {
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
     return TideBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: tidePageHeader(
+      child: TideIslandScaffold(
+        header: tidePageHeader(
           context,
           title: '数据大盘',
           actions: [
@@ -124,10 +123,10 @@ class _DataDashboardPageState extends State<DataDashboardPage> {
             ),
           ],
         ),
-        body: _loading
+        body: (topInset) => _loading
             ? Center(child: CircularProgressIndicator(color: theme.primary))
             : ListView(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                padding: EdgeInsets.fromLTRB(16, topInset + 0, 16, 24),
                 children: [
                   _buildRangeChips(theme),
                   const SizedBox(height: 12),

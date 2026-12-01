@@ -79,28 +79,37 @@ class ChatVideoThumbnail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final look = TideTheme.of(context).chatLook;
-    final scale = look.size(ChatLookMetric.videoScale) / 100;
+    final framingRatio = look.style(ChatLookPart.video) == ChatLookStyle.crop
+        ? 16 / 9
+        : ratio;
     final width = math.min(
       math.min(260.0, MediaQuery.sizeOf(context).width * .68),
-      300 * ratio,
-    ) * scale;
+      300 * framingRatio,
+    );
     return LayoutBuilder(
       builder: (context, constraints) {
-        final effectiveWidth = look.metric(ChatLookMetric.videoScale) == null
-            ? width
-            : math.min(width, constraints.maxWidth);
+        final effectiveWidth = chatLookMediaWidth(
+          look,
+          ChatLookMetric.videoScale,
+          width,
+          constraints.maxWidth,
+        );
+        final effectiveHeight = effectiveWidth / framingRatio;
+        final tint = look.color(ChatLookColor.video);
         return chatLookSurface(
           context,
           ChatLookPart.video,
           margin: EdgeInsets.only(bottom: look.size(ChatLookMetric.videoGap)),
           width: effectiveWidth,
-          height: effectiveWidth / ratio,
-          padding: look.affectsSurface(ChatLookPart.video)
+          height: effectiveHeight,
+          padding: tint != null
+              ? const EdgeInsets.all(5)
+              : look.style(ChatLookPart.video) == ChatLookStyle.outline
               ? const EdgeInsets.all(2)
               : null,
           clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
-            color: look.color(ChatLookColor.video) ?? const Color(0xFF191C20),
+            color: tint ?? const Color(0xFF191C20),
             borderRadius: BorderRadius.circular(
               look.size(ChatLookMetric.videoRadius),
             ),
@@ -112,9 +121,11 @@ class ChatVideoThumbnail extends StatelessWidget {
               if (poster != null)
                 Image(
                   image: poster!,
-                  fit: look.style(ChatLookPart.video) == ChatLookStyle.crop
-                      ? BoxFit.cover
-                      : BoxFit.contain,
+                  fit: chatLookMediaFit(
+                    look,
+                    ChatLookPart.video,
+                    BoxFit.contain,
+                  ),
                   errorBuilder: (_, __, ___) => const SizedBox.shrink(),
                 ),
               const DecoratedBox(
@@ -144,24 +155,29 @@ class ChatVideoThumbnail extends StatelessWidget {
                   ),
                 ),
               ),
-              const Positioned(
-                left: 12,
-                bottom: 10,
-                child: Row(
-                  children: [
-                    Icon(Icons.videocam_rounded, color: Colors.white, size: 16),
-                    SizedBox(width: 5),
-                    Text(
-                      '视频',
-                      style: TextStyle(
+              if (effectiveWidth >= 92 && effectiveHeight >= 76)
+                const Positioned(
+                  left: 12,
+                  bottom: 10,
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.videocam_rounded,
                         color: Colors.white,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
+                        size: 16,
                       ),
-                    ),
-                  ],
+                      SizedBox(width: 5),
+                      Text(
+                        '视频',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
             ],
           ),
         );

@@ -1063,6 +1063,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                             _loading ? null : '${_entries.length} 条记忆与设定',
                         onBack: () => Navigator.pop(context),
                         scrollController: _scrollController,
+                        pinTrailing: true,
                         trailing: _loading ? null : _futureTaskIsland(theme),
                       ),
                     ),
@@ -1089,7 +1090,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.schedule_rounded, color: theme.primary, size: 17),
+          Icon(Icons.schedule_rounded, color: theme.textStrong, size: 17),
           const SizedBox(width: 5),
           Flexible(
             child: Text(
@@ -1100,7 +1101,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                 fontFamily: 'TideFont',
                 fontSize: 13,
                 fontWeight: FontWeight.w700,
-                color: theme.primary,
+                color: theme.textStrong,
               ),
             ),
           ),
@@ -1163,7 +1164,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
             icon: const Icon(Icons.schedule_rounded, size: 17),
             label: const Text('未来任务'),
             style: TextButton.styleFrom(
-              foregroundColor: theme.primary,
+              foregroundColor: theme.textStrong,
               backgroundColor: theme.primary.withValues(alpha: .10),
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               shape: RoundedRectangleBorder(

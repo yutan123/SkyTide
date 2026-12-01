@@ -2,18 +2,22 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:skytide/advanced_settings_page.dart';
 import 'package:skytide/bot_data_page.dart';
 import 'package:skytide/bot_reference_images_page.dart';
 import 'package:skytide/db.dart';
 import 'package:skytide/future_tasks_page.dart';
 import 'package:skytide/interface_theme_page.dart';
 import 'package:skytide/legal_pages.dart';
+import 'package:skytide/permission_management_page.dart';
 import 'package:skytide/theme.dart';
 import 'package:skytide/tide_glass_island.dart';
 import 'package:skytide/tide_liquid_glass.dart';
 import 'package:skytide/ui_create_bot.dart';
+import 'package:skytide/ui_profile.dart';
 import 'package:skytide/ui_space_square.dart';
 import 'package:skytide/world_book_detail_page.dart';
 
@@ -87,6 +91,106 @@ Future<void> _untilVisible(WidgetTester tester, Finder finder) async {
 void main() {
   final back = find.byTooltip('Back');
   final islands = find.byType(TideGlassIsland);
+
+  for (final (title, page) in <(String, Widget)>[
+    ('普通设置', const GeneralSettingsPage()),
+    ('高级设置', const AdvancedSettingsPage()),
+    (
+      '通知管理',
+      const NotificationSettingsPage(
+        initialUnread: true,
+        initialKeepRunning: false,
+      ),
+    ),
+    ('权限管理', const PermissionManagementPage()),
+  ]) {
+    testWidgets('$title uses a scroll-linked floating header', (tester) async {
+      await tester.binding.setSurfaceSize(
+        Size(360, switch (page) {
+          NotificationSettingsPage() => 240,
+          GeneralSettingsPage() => 520,
+          _ => 320,
+        }),
+      );
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final sqlite = SqliteBridge();
+      SharedPreferences.setMockInitialValues({});
+      await tester.pumpWidget(_app(TideTheme(), page, top: 24));
+      await tester.runAsync(() async {
+        await sqlite.open();
+        addTearDown(sqlite.close);
+        if (page is GeneralSettingsPage) {
+          await DBManager().insertKV('show_message_time', 'false');
+        } else if (page is AdvancedSettingsPage) {
+          await DBManager().insertKV('image_compression_enabled', 'false');
+        }
+        await tester.tap(find.text('open'));
+        await tester.pump();
+      });
+      await tester.pumpAndSettle();
+      final loadedSwitch = switch (page) {
+        GeneralSettingsPage() => '显示消息发送时间',
+        AdvancedSettingsPage() => '自动压缩画质',
+        _ => null,
+      };
+      if (loadedSwitch != null) {
+        final tile = find.ancestor(
+          of: find.text(loadedSwitch),
+          matching: find.byWidgetPredicate(
+            (widget) => widget is SwitchListTile && !widget.value,
+          ),
+        );
+        await _untilVisible(tester, tile);
+      }
+
+      final heading = find.text(title);
+      final list = find.byType(ListView).first;
+      final scroll = find
+          .descendant(of: list, matching: find.byType(Scrollable))
+          .first;
+      final position = tester.state<ScrollableState>(scroll).position;
+      final refresh = find.byTooltip('刷新权限状态');
+      if (page is PermissionManagementPage) expect(refresh, findsOneWidget);
+      final initialBack = tester.getRect(back);
+      final initialRefresh = refresh.evaluate().isEmpty
+          ? null
+          : tester.getRect(refresh);
+      final initialHeading = tester.getTopLeft(heading);
+      expect(find.byType(AppBar), findsNothing);
+      expect(
+        tester
+            .widget<Scaffold>(
+              find.ancestor(of: heading, matching: find.byType(Scaffold)).first,
+            )
+            .appBar,
+        isNull,
+      );
+      expect(tester.getTopLeft(list).dy, 0);
+      expect(initialBack.top, 34);
+
+      position.jumpTo(24);
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(heading), initialHeading.translate(0, -24));
+      expect(tester.getRect(back), initialBack);
+      if (initialRefresh != null) {
+        expect(tester.getRect(refresh), initialRefresh);
+        expect(refresh.hitTestable(), findsOneWidget);
+      }
+      if (page is AdvancedSettingsPage) {
+        position.jumpTo(120);
+        await tester.pumpAndSettle();
+        expect(tester.getBottomLeft(heading).dy, lessThan(0));
+        expect(tester.getRect(back), initialBack);
+      }
+      position.jumpTo(0);
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(heading), initialHeading);
+      expect(tester.takeException(), isNull);
+      await tester.tap(back);
+      await tester.pumpAndSettle();
+      expect(find.text('open'), findsOneWidget);
+    });
+  }
 
   testWidgets(
     'standard page header preserves trailing actions on narrow screens',
@@ -569,86 +673,103 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
-  testWidgets('world book scrolls beneath shade and keeps only back active', (
-    tester,
-  ) async {
-    final sqlite = SqliteBridge();
-    await tester.binding.setSurfaceSize(const Size(360, 440));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.runAsync(() async {
-      await sqlite.open();
-      addTearDown(sqlite.close);
-      await DBManager().insertBot({'id': 'test', 'name': '测试机器人'});
-      for (var i = 0; i < 10; i++) {
-        await DBManager().insertMemory({
-          'id': 'memory-$i',
-          'bot_id': 'test',
-          'type': 'long_term',
-          'content': '世界书测试条目 $i',
-          'timestamp': i,
-        });
-      }
-      await tester.pumpWidget(
-        _app(
-          TideTheme(),
-          const WorldBookDetailPage(botId: 'test', botName: '测试机器人'),
-          top: 24,
+  testWidgets(
+    'world book title slides under a soft shade; both actions stay pinned',
+    (tester) async {
+      final sqlite = SqliteBridge();
+      await tester.binding.setSurfaceSize(const Size(360, 440));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.runAsync(() async {
+        await sqlite.open();
+        addTearDown(sqlite.close);
+        await DBManager().insertBot({'id': 'test', 'name': '测试机器人'});
+        for (var i = 0; i < 10; i++) {
+          await DBManager().insertMemory({
+            'id': 'memory-$i',
+            'bot_id': 'test',
+            'type': 'long_term',
+            'content': '世界书测试条目 $i',
+            'timestamp': i,
+          });
+        }
+        await tester.pumpWidget(
+          _app(
+            TideTheme(),
+            const WorldBookDetailPage(botId: 'test', botName: '测试机器人'),
+            top: 24,
+          ),
+        );
+        await tester.tap(find.text('open'));
+        await tester.pump();
+      });
+
+      final tasks = find.text('未来任务');
+      await _untilVisible(tester, tasks);
+      await tester.pumpAndSettle();
+      final taskTheme = TideTheme.of(tester.element(tasks));
+      expect(tester.widget<Text>(tasks).style!.color, taskTheme.textStrong);
+      expect(
+        tester.widget<Icon>(find.byIcon(Icons.schedule_rounded)).color,
+        taskTheme.textStrong,
+      );
+      expect(islands, findsNWidgets(3));
+      final original = tester.getRect(back);
+      expect(original.top, 34);
+      final scroll = tester
+          .widget<CustomScrollView>(find.byType(CustomScrollView))
+          .controller!;
+      final tasksStart = tester.getTopLeft(tasks);
+      final title = find.text('世界书');
+      final titleStart = tester.getTopLeft(title);
+      final shade = find.descendant(
+        of: find.byType(TideGlassIslandHeader),
+        matching: find.byWidgetPredicate(
+          (w) =>
+              w is DecoratedBox &&
+              (w.decoration as BoxDecoration).gradient != null,
         ),
       );
-      await tester.tap(find.text('open'));
+      expect(shade, findsOneWidget);
+      final gradient =
+          (tester.widget<DecoratedBox>(shade).decoration as BoxDecoration)
+                  .gradient!
+              as LinearGradient;
+      final alphas = gradient.colors.map((color) => color.a).toList();
+      expect(alphas.first, lessThanOrEqualTo(.20));
+      expect(alphas.last, 0);
+      expect(
+        alphas,
+        orderedEquals([...alphas]..sort((a, b) => b.compareTo(a))),
+      );
+      expect(alphas.length, greaterThan(3));
+
+      scroll.jumpTo(24);
       await tester.pump();
-    });
+      expect(tester.getTopLeft(tasks), tasksStart);
+      expect(tester.getTopLeft(title), titleStart.translate(0, -24));
+      expect(shade, findsOneWidget);
+      expect(tester.getRect(back), original);
 
-    final tasks = find.text('未来任务');
-    await _untilVisible(tester, tasks);
-    await tester.pumpAndSettle();
-    expect(islands, findsNWidgets(3));
-    final original = tester.getRect(back);
-    expect(original.top, 34);
-    final scroll = tester
-        .widget<CustomScrollView>(find.byType(CustomScrollView))
-        .controller!;
-    final tasksStart = tester.getTopLeft(tasks);
-    final title = find.text('世界书');
-    final titleStart = tester.getTopLeft(title);
-    final shade = find.descendant(
-      of: find.byType(TideGlassIslandHeader),
-      matching: find.byWidgetPredicate(
-        (w) =>
-            w is DecoratedBox &&
-            (w.decoration as BoxDecoration).gradient != null,
-      ),
-    );
-    expect(shade, findsOneWidget);
+      scroll.jumpTo(100);
+      await tester.pumpAndSettle();
+      expect(tester.getBottomLeft(title).dy, lessThan(0));
+      expect(tester.getTopLeft(tasks), tasksStart);
+      expect(tasks.hitTestable(), findsOneWidget);
+      expect(tester.getRect(back), original);
+      expect(shade, findsOneWidget);
 
-    scroll.jumpTo(24);
-    await tester.pump();
-    expect(tester.getTopLeft(tasks), tasksStart.translate(0, -24));
-    expect(tester.getTopLeft(title), titleStart.translate(0, -24));
-    expect(shade, findsOneWidget);
-    expect(tester.getRect(back), original);
-
-    scroll.jumpTo(100);
-    await tester.pumpAndSettle();
-    expect(tester.getBottomLeft(tasks).dy, lessThan(0));
-    expect(tester.getBottomLeft(title).dy, lessThan(0));
-    expect(tasks.hitTestable(), findsNothing);
-    expect(tester.getRect(back), original);
-    expect(shade, findsOneWidget);
-
-    scroll.jumpTo(0);
-    await tester.pumpAndSettle();
-    await tester.runAsync(() async {
-      await tester.tap(tasks);
-      await tester.pump();
-    });
-    await _untilVisible(tester, find.byType(FutureTasksPage));
-    await tester.pump(const Duration(milliseconds: 400));
-    Navigator.of(tester.element(find.byType(FutureTasksPage))).pop();
-    await tester.pumpAndSettle();
-    await tester.tap(back);
-    await tester.pumpAndSettle();
-    expect(find.text('open'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
+      await tester.runAsync(() async {
+        await tester.tap(tasks);
+        await tester.pump();
+      });
+      await _untilVisible(tester, find.byType(FutureTasksPage));
+      await tester.pump(const Duration(milliseconds: 400));
+      Navigator.of(tester.element(find.byType(FutureTasksPage))).pop();
+      await tester.pumpAndSettle();
+      await tester.tap(back);
+      await tester.pumpAndSettle();
+      expect(find.text('open'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

@@ -10,6 +10,7 @@ import 'package:skytide/interface_theme_page.dart';
 import 'package:skytide/link_preview_cards.dart';
 import 'package:skytide/theme.dart';
 import 'package:skytide/tide_liquid_glass.dart';
+import 'package:skytide/ui_components.dart';
 
 import 'support/sqlite_bridge.dart';
 
@@ -50,15 +51,236 @@ void main() {
     },
   );
 
+  test('retired media materials and invalid styles fall back independently', () {
+    final loaded = ChatLook.decode(
+      '{"image.material":"liquid","image.style":"fit",'
+      '"video.material":"frost","video.videoGap":12,'
+      '"header.style":"crop","text.material":"solid","card.material":"liquid"}',
+    );
+    expect(loaded.material(ChatLookPart.image), ChatLookMaterial.inherit);
+    expect(loaded.material(ChatLookPart.video), ChatLookMaterial.inherit);
+    expect(loaded.style(ChatLookPart.image), ChatLookStyle.fit);
+    expect(loaded.size(ChatLookMetric.videoGap), 12);
+    expect(loaded.style(ChatLookPart.header), ChatLookStyle.inherit);
+    expect(loaded.material(ChatLookPart.text), ChatLookMaterial.inherit);
+    expect(loaded.material(ChatLookPart.card), ChatLookMaterial.liquid);
+  });
+
+  testWidgets('customize belongs to the SkyTide preview card only', (
+    tester,
+  ) async {
+    final theme = TideTheme();
+    await tester.pumpWidget(_app(theme, const InterfaceThemePage()));
+    final customize = find.text('自定义');
+    final skyTideCard = find.byKey(
+      const ValueKey('interface-style-preview-default'),
+    );
+
+    void expectSkyTideAction() {
+      expect(customize, findsOneWidget);
+      expect(
+        find.descendant(of: skyTideCard, matching: customize),
+        findsOneWidget,
+      );
+      expect(
+        tester.getTopLeft(customize).dy,
+        greaterThan(
+          tester.getBottomLeft(find.byKey(const ValueKey('default'))).dy,
+        ),
+      );
+    }
+
+    expectSkyTideAction();
+    for (final (name, id) in [
+      ('微信', 'wechat'),
+      ('Telegram', 'telegram'),
+      ('QQ', 'qq'),
+    ]) {
+      await tester.tap(find.text(name));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(ValueKey('interface-style-preview-$id')),
+        findsOneWidget,
+      );
+      expect(skyTideCard, findsNothing);
+      expect(customize, findsNothing);
+    }
+
+    await tester.tap(find.text('SkyTide'));
+    await tester.pumpAndSettle();
+    expectSkyTideAction();
+  });
+
+  testWidgets(
+    'const card and media preview samples rebuild after slider edits',
+    (tester) async {
+      final theme = TideTheme();
+      await tester.pumpWidget(_app(theme, const ChatLookPage()));
+
+      Future<void> open(ChatLookPart part) async {
+        final option = find.byKey(ValueKey(part));
+        final list = find.byKey(const ValueKey('chat-look-categories'));
+        if (option.evaluate().isEmpty) {
+          await tester.scrollUntilVisible(
+            option,
+            100,
+            scrollable: find.descendant(
+              of: list,
+              matching: find.byType(Scrollable),
+            ),
+          );
+        }
+        await tester.ensureVisible(option);
+        await tester.tap(option);
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> checkWidth({
+        required ChatLookPart part,
+        required ChatLookMetric metric,
+        required Finder sample,
+      }) async {
+        await open(part);
+        final original = tester.getSize(sample).width;
+        final slider = find.byKey(ValueKey(metric));
+        tester.widget<Slider>(slider).onChanged!(metric.min);
+        await tester.pumpAndSettle();
+        final smaller = tester.getSize(sample).width;
+        expect(smaller, lessThan(original), reason: metric.name);
+        tester.widget<Slider>(slider).onChanged!(metric.max);
+        await tester.pumpAndSettle();
+        expect(
+          tester.getSize(sample).width,
+          greaterThan(smaller),
+          reason: metric.name,
+        );
+      }
+
+      await checkWidth(
+        part: ChatLookPart.card,
+        metric: ChatLookMetric.cardWidth,
+        sample: find.byType(ChatLookCard),
+      );
+      await checkWidth(
+        part: ChatLookPart.image,
+        metric: ChatLookMetric.imageScale,
+        sample: find.byType(ChatImageFrame),
+      );
+      await checkWidth(
+        part: ChatLookPart.video,
+        metric: ChatLookMetric.videoScale,
+        sample: find.byType(ChatVideoThumbnail),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('single line preview reacts to line height and weight', (
+    tester,
+  ) async {
+    final theme = TideTheme();
+    await tester.pumpWidget(_app(theme, const ChatLookPage()));
+    await tester.tap(find.byKey(const ValueKey(ChatLookPart.text)));
+    await tester.pumpAndSettle();
+    final line = find.text('是啊，和你一样。');
+    final initialHeight = tester.getSize(line).height;
+    final height = find.byKey(const ValueKey(ChatLookMetric.textHeight));
+    tester.widget<Slider>(height).onChanged!(2.2);
+    await tester.pumpAndSettle();
+    expect(tester.getSize(line).height, greaterThan(initialHeight));
+    tester
+        .widget<SwitchListTile>(find.widgetWithText(SwitchListTile, '加粗'))
+        .onChanged!(true);
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(line).style!.fontWeight, FontWeight.w700);
+  });
+
+  testWidgets('all glass-capable parts use a visible material layer', (
+    tester,
+  ) async {
+    final theme = TideTheme();
+    const tint = Color(0xFF2468AC);
+    final surfaceKey = GlobalKey();
+    for (final part in ChatLookPart.values.where((p) => p.supportsMaterial)) {
+      for (final material in ChatLookMaterial.values) {
+        theme.configureChatLookPreview(
+          theme,
+          ChatLook.defaults
+              .withMaterial(part, material)
+              .withStyle(part, ChatLookStyle.outline),
+        );
+        await tester.pumpWidget(
+          _app(
+            theme,
+            Scaffold(
+              body: Builder(
+                builder: (context) => KeyedSubtree(
+                  key: surfaceKey,
+                  child: chatLookSurface(
+                    context,
+                    part,
+                    decoration: BoxDecoration(
+                      color: tint.withValues(alpha: .74),
+                      borderRadius: BorderRadius.circular(13),
+                    ),
+                    child: const SizedBox(width: 120, height: 44),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        final surface = find.byKey(surfaceKey);
+        final fill =
+            tester
+                    .widget<Container>(
+                      find
+                          .descendant(
+                            of: surface,
+                            matching: find.byType(Container),
+                          )
+                          .last,
+                    )
+                    .decoration!
+                as BoxDecoration;
+        final lens = find.descendant(
+          of: surface,
+          matching: find.byType(TideLiquidGlass),
+        );
+        expect(
+          fill.color!.a,
+          closeTo(switch (material) {
+            ChatLookMaterial.inherit => .74,
+            ChatLookMaterial.solid => 1,
+            ChatLookMaterial.frost => .46,
+            ChatLookMaterial.liquid => 0,
+          }, .001),
+        );
+        expect(fill.border, isNotNull);
+        if (material == ChatLookMaterial.liquid) {
+          expect(tester.widget<TideLiquidGlass>(lens).radius, 13);
+        } else {
+          expect(lens, findsNothing);
+        }
+      }
+    }
+  });
+
   testWidgets(
     'editor is reachable, draft is local, and preview has all six categories',
     (tester) async {
       final theme = TideTheme();
       await tester.pumpWidget(_app(theme, const InterfaceThemePage()));
+      await tester.ensureVisible(find.text('自定义'));
       await tester.tap(find.text('自定义'));
       await tester.pumpAndSettle();
       expect(find.byType(ChatLookPage), findsOneWidget);
       expect(find.byType(SkyTideChatBubble), findsNWidgets(2));
+      expect(find.text('小天'), findsOneWidget);
+      expect(find.text('今天天气很好。天空很美！'), findsOneWidget);
+      expect(find.text('是啊，和你一样。'), findsOneWidget);
+      expect(find.textContaining('实时预览'), findsNothing);
+      expect(find.byType(ChoiceChip), findsNothing);
       final radius = find.byKey(const ValueKey(ChatLookMetric.bubbleRadius));
       final slider = tester.widget<Slider>(radius);
       slider.onChanged!(30);
@@ -94,8 +316,18 @@ void main() {
         expect(tester.takeException(), isNull);
         if (part == ChatLookPart.card)
           expect(find.byType(WebLinkCard), findsOneWidget);
-        if (part == ChatLookPart.image)
+        if (part == ChatLookPart.image) {
           expect(find.byType(ChatImageFrame), findsOneWidget);
+          expect(
+            tester.widget<ChatImageFrame>(find.byType(ChatImageFrame)).image,
+            const AssetImage('assets/images/logo.png'),
+          );
+        }
+        if (part.isMedia || part == ChatLookPart.text) {
+          expect(find.text('材质'), findsNothing);
+        } else {
+          expect(find.text('材质'), findsOneWidget);
+        }
         if (part == ChatLookPart.video)
           expect(find.byType(ChatVideoThumbnail), findsOneWidget);
       }
@@ -129,7 +361,13 @@ void main() {
         matching: find.byType(TideLiquidGlass),
       );
       expect(glass, findsNWidgets(2));
-      expect(tester.widget<TideLiquidGlass>(glass.first).enabled, isTrue);
+      final lens = tester.widget<TideLiquidGlass>(glass.first);
+      expect(lens.enabled, isTrue);
+      expect(lens.tint, isNotNull);
+      expect(
+        ((lens.child as Container).decoration! as BoxDecoration).color,
+        Colors.transparent,
+      );
       final category = find.byKey(const ValueKey(ChatLookPart.card));
       await tester.ensureVisible(category);
       await tester.pumpAndSettle();
@@ -170,7 +408,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(
         find.descendant(
-          of: find.byType(AlertDialog),
+          of: find.byType(TideAlertDialog),
           matching: find.text('跟随主题'),
         ),
       );

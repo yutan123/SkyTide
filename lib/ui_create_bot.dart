@@ -166,9 +166,8 @@ class _CreateBotPageState extends State<CreateBotPage> {
             onBack: () => Navigator.pop(context),
           );
     return TideBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: floatingAppBar ?? AppBar(
+      child: TideIslandScaffold(
+        header: floatingAppBar ?? AppBar(
             title: Text(_isEdit ? '编辑机器人' : '创建机器人',
                 style: TextStyle(
                     fontWeight: FontWeight.w700,
@@ -180,8 +179,8 @@ class _CreateBotPageState extends State<CreateBotPage> {
                 onTap: () => Navigator.pop(context),
                 child: Icon(Icons.arrow_back_ios_rounded,
                     size: 20, color: theme.textStrong))),
-        body: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
+        body: (topInset) => SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(24, topInset + 24, 24, 24),
             child:
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               _label('名字'),

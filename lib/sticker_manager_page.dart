@@ -152,9 +152,8 @@ class _StickerManagerPageState extends State<StickerManagerPage> {
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
     return TideBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: tidePageHeader(
+      child: TideIslandScaffold(
+        header: tidePageHeader(
           context,
           title: '表情包管理',
           actions: [
@@ -163,7 +162,7 @@ class _StickerManagerPageState extends State<StickerManagerPage> {
                   icon: const Icon(Icons.add_photo_alternate_rounded))
             ],
         ),
-        body: _loading
+        body: (topInset) => _loading
             ? Center(child: CircularProgressIndicator(color: theme.primary))
             : _items.isEmpty
                 ? Center(
@@ -174,7 +173,7 @@ class _StickerManagerPageState extends State<StickerManagerPage> {
                             height: 1.6,
                             fontFamily: 'TideFont')))
                 : GridView.builder(
-                    padding: const EdgeInsets.all(16),
+                    padding: EdgeInsets.fromLTRB(16, topInset + 16, 16, 16),
                     gridDelegate:
                         const SliverGridDelegateWithFixedCrossAxisCount(
                             crossAxisCount: 3,

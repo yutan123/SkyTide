@@ -1,0 +1,147 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:skytide/db.dart';
+import 'package:skytide/theme.dart';
+import 'package:skytide/tide_popover.dart';
+import 'package:skytide/ui_space_square.dart';
+
+import 'support/sqlite_bridge.dart';
+
+void main() {
+  testWidgets('space uses the fast popover for 2–4 bots and a sheet for 5', (
+    tester,
+  ) async {
+    final sqlite = SqliteBridge();
+    final active = ValueNotifier(true);
+    addTearDown(active.dispose);
+
+    Future<void> addBots(int first, int last) async {
+      for (var i = first; i <= last; i++) {
+        await DBManager().insertBot({'id': 'bot-$i', 'name': '伙伴 $i'});
+      }
+    }
+
+    Future<void> until(bool Function() condition) async {
+      await tester.runAsync(() async {
+        for (var i = 0; i < 100 && !condition(); i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 15));
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+      });
+      expect(condition(), isTrue);
+    }
+
+    await tester.runAsync(() async {
+      await sqlite.open();
+      addTearDown(sqlite.close);
+      await addBots(1, 1);
+      await tester.pumpWidget(
+        SkyTideThemeProvider(
+          theme: TideTheme(),
+          child: MaterialApp(
+            home: Scaffold(
+              body: ValueListenableBuilder(
+                valueListenable: active,
+                builder: (context, visible, _) => SpacePage(isActive: visible),
+              ),
+            ),
+          ),
+        ),
+      );
+    });
+    final trigger = find.byTooltip('切换机器人');
+    final popover = find.byWidgetPredicate(
+      (widget) =>
+          widget is CustomSingleChildLayout &&
+          widget.delegate is TidePopoverLayout,
+    );
+    Future<void> reenter() async {
+      active.value = false;
+      await tester.pump();
+      active.value = true;
+      await tester.runAsync(tester.pump);
+    }
+
+    await until(() => find.text('伙伴 1').evaluate().isNotEmpty);
+    expect(trigger, findsNothing);
+    await tester.runAsync(() => addBots(2, 2));
+    await reenter();
+    await until(() => trigger.evaluate().isNotEmpty);
+
+    Future<void> open() async {
+      await tester.tap(trigger);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+    }
+
+    await open();
+    expect(popover, findsOneWidget);
+    expect(find.byType(ListTile), findsNWidgets(2));
+    expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+    expect(
+      ModalRoute.of(tester.element(popover))!.animation!.status,
+      AnimationStatus.completed,
+    );
+    expect(
+      tester.getTopLeft(find.byType(ListTile).first).dy,
+      greaterThan(tester.getBottomLeft(trigger).dy),
+    );
+    final second = find.widgetWithText(ListTile, '伙伴 2');
+    await tester.runAsync(() async {
+      await tester.tap(second);
+      await tester.pump();
+    });
+    await until(
+      () => find
+          .descendant(of: trigger, matching: find.text('伙伴 2'))
+          .evaluate()
+          .isNotEmpty,
+    );
+    expect(
+      await tester.runAsync(() => DBManager().getKV('space_selected_bot_id')),
+      'bot-2',
+    );
+    await tester.pumpAndSettle();
+
+    await tester.runAsync(() async {
+      await addBots(3, 4);
+      await DBManager().updateBot('bot-2', {'name': '伙伴二'});
+    });
+    await reenter();
+    await until(() => find.text('伙伴二').evaluate().isNotEmpty);
+    await open();
+    expect(popover, findsOneWidget);
+    expect(find.byType(ListTile), findsNWidgets(4));
+    Navigator.of(tester.element(popover)).pop();
+    await tester.pumpAndSettle();
+
+    await tester.runAsync(() async {
+      await addBots(5, 5);
+      await DBManager().updateBot('bot-2', {'name': '伙伴二号'});
+    });
+    await reenter();
+    await until(() => find.text('伙伴二号').evaluate().isNotEmpty);
+    await open();
+    await tester.pumpAndSettle();
+    expect(popover, findsNothing);
+    final sheet = find.byType(BottomSheet);
+    expect(sheet, findsOneWidget);
+    expect(
+      find.descendant(of: sheet, matching: find.byType(ListTile)),
+      findsNWidgets(5),
+    );
+    final dividers = tester
+        .widgetList<Divider>(
+          find.descendant(of: sheet, matching: find.byType(Divider)),
+        )
+        .toList();
+    expect(dividers, hasLength(4));
+    expect(
+      dividers.map((line) => line.color),
+      everyElement(Colors.grey.shade300),
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+    // The Android vital snapshot races a 30s renewal delay against completion.
+    await tester.pump(const Duration(seconds: 31));
+  });
+}

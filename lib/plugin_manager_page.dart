@@ -1063,25 +1063,11 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
     );
   }
 
-  Widget _marketIcon(MarketPlugin plugin, Color color) {
-    final fallback = Icon(Icons.extension_rounded, color: color, size: 21);
-    final routes = PluginMarket.iconRoutes(plugin);
-    if (routes.isEmpty) return fallback;
-
-    Widget load(int index) {
-      if (index == routes.length) return fallback;
-      return Image.network(
-        routes[index].toString(),
-        fit: BoxFit.cover,
-        cacheWidth: 128,
-        frameBuilder: (_, child, frame, synchronous) =>
-            synchronous || frame != null ? child : fallback,
-        errorBuilder: (_, _, _) => load(index + 1),
-      );
-    }
-
-    return ClipRRect(borderRadius: BorderRadius.circular(11), child: load(0));
-  }
+  Widget _marketIcon(MarketPlugin plugin, Color color) => _MarketIcon(
+    key: ValueKey(plugin.iconUrl),
+    routes: PluginMarket.iconRoutes(plugin),
+    color: color,
+  );
 
   Future<void> _marketDetails(
     MarketPlugin plugin, {
@@ -1490,7 +1476,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
     icon: const Icon(Icons.system_update_alt_rounded, size: 19),
   );
 
-  Widget _marketBody() {
+  Widget _marketBody(double topInset) {
     final market = PluginMarket.instance;
     final theme = TideTheme.of(context);
     final allEntries = _filteredMarketEntries;
@@ -1500,7 +1486,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+          padding: EdgeInsets.fromLTRB(16, topInset + 8, 16, 8),
           child: TextField(
             controller: _marketSearchController,
             onChanged: (v) => setState(() {
@@ -1843,9 +1829,9 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
       ),
     );
     final floating = !theme.usesMessagingLayout;
-    final page = Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: floating
+    final page = TideIslandScaffold(
+      scrollIdentity: _tab,
+      header: floating
           ? TideGlassIslandHeader(
               title: '插件',
               toolbarHeight: kToolbarHeight,
@@ -1858,9 +1844,9 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
               scrolledUnderElevation: 0,
               bottom: tabs,
             ),
-      body: SizedBox.expand(
+      body: (topInset) => SizedBox.expand(
         child: _tab == 1
-            ? _marketBody()
+            ? _marketBody(topInset)
             : _loading
             ? const Center(child: CircularProgressIndicator())
             : _error != null
@@ -1879,9 +1865,9 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                             onRefresh: _refreshAll,
                             child: ListView.separated(
                               physics: const AlwaysScrollableScrollPhysics(),
-                              padding: const EdgeInsets.fromLTRB(
+                              padding: EdgeInsets.fromLTRB(
                                 16,
-                                12,
+                                topInset + 12,
                                 16,
                                 96,
                               ),
@@ -1907,5 +1893,41 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
           : null,
     );
     return TideBackground(child: page);
+  }
+}
+
+class _MarketIcon extends StatefulWidget {
+  const _MarketIcon({super.key, required this.routes, required this.color});
+
+  final List<Uri> routes;
+  final Color color;
+
+  @override
+  State<_MarketIcon> createState() => _MarketIconState();
+}
+
+class _MarketIconState extends State<_MarketIcon> {
+  late final _download = PluginMarket.loadIcon(widget.routes);
+
+  @override
+  Widget build(BuildContext context) {
+    final fallback = Icon(Icons.extension_rounded, color: widget.color, size: 21);
+    if (widget.routes.isEmpty) return fallback;
+    return FutureBuilder(
+      future: _download,
+      builder: (context, snapshot) {
+        final bytes = snapshot.data;
+        if (bytes == null) return fallback;
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(11),
+          child: Image.memory(
+            bytes,
+            fit: BoxFit.cover,
+            cacheWidth: 128,
+            errorBuilder: (_, _, _) => fallback,
+          ),
+        );
+      },
+    );
   }
 }

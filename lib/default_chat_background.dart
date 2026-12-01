@@ -4,7 +4,9 @@ import 'theme.dart';
 
 /// Muted tide colors keep the conversation canvas distinct from its controls.
 class DefaultChatBackground extends StatelessWidget {
-  const DefaultChatBackground({super.key});
+  const DefaultChatBackground({super.key, this.illustrateGlass = false});
+
+  final bool illustrateGlass;
 
   @override
   Widget build(BuildContext context) {
@@ -14,6 +16,7 @@ class DefaultChatBackground extends StatelessWidget {
         child: CustomPaint(
           painter: _TideCanvas(
             isDark: theme.isDark,
+            illustrateGlass: illustrateGlass,
             primary: theme.chatBackgroundPrimary,
             accent: theme.chatBackgroundAccent,
           ),
@@ -27,11 +30,13 @@ class DefaultChatBackground extends StatelessWidget {
 class _TideCanvas extends CustomPainter {
   const _TideCanvas({
     required this.isDark,
+    required this.illustrateGlass,
     required this.primary,
     required this.accent,
   });
 
   final bool isDark;
+  final bool illustrateGlass;
   final Color primary;
   final Color accent;
 
@@ -63,7 +68,8 @@ class _TideCanvas extends CustomPainter {
     );
     // Broad translucent contours suggest water without competing with text.
     for (var i = 0; i < 4; i++) {
-      final y = size.height * (.53 + i * .115);
+      final y =
+          size.height * (illustrateGlass ? .04 + i * .21 : .53 + i * .115);
       final path = Path()
         ..moveTo(-size.width * .1, y)
         ..cubicTo(
@@ -80,8 +86,14 @@ class _TideCanvas extends CustomPainter {
       canvas.drawPath(
         path,
         Paint()
-          ..color = (isDark ? _tone(primary, .65) : _tone(accent, .96))
-              .withValues(alpha: isDark ? .025 : .085),
+          ..color = illustrateGlass
+              ? _tone(
+                  i.isEven ? primary : accent,
+                  isDark ? .64 : .42,
+                ).withValues(alpha: isDark ? .11 : .12)
+              : (isDark ? _tone(primary, .65) : _tone(accent, .96)).withValues(
+                  alpha: isDark ? .025 : .085,
+                ),
       );
     }
     canvas.restore();
@@ -90,6 +102,7 @@ class _TideCanvas extends CustomPainter {
   @override
   bool shouldRepaint(covariant _TideCanvas oldDelegate) =>
       oldDelegate.isDark != isDark ||
+      oldDelegate.illustrateGlass != illustrateGlass ||
       oldDelegate.primary != primary ||
       oldDelegate.accent != accent;
 }

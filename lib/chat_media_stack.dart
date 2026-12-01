@@ -105,14 +105,15 @@ class _ChatMediaStackState extends State<ChatMediaStack>
     return LayoutBuilder(
       builder: (context, constraints) {
         final look = theme.chatLook;
-        final isVideo = widget.items.first.isVideo;
-        final scale =
-            look.size(
-              isVideo ? ChatLookMetric.videoScale : ChatLookMetric.imageScale,
-            ) /
-            100;
-        final width = math.min(
-          math.min(300.0, constraints.maxWidth) * scale,
+        final activeItem = widget.items[_index];
+        final field = activeItem.isVideo
+            ? ChatLookMetric.videoScale
+            : ChatLookMetric.imageScale;
+        final scale = look.size(field) / 100;
+        final width = chatLookMediaWidth(
+          look,
+          field,
+          300,
           constraints.maxWidth,
         );
         final actionWidth = math.min(60.0, width * .46);
@@ -123,7 +124,9 @@ class _ChatMediaStackState extends State<ChatMediaStack>
           310.0 * scale,
         );
         final gap = look.metric(
-          isVideo ? ChatLookMetric.videoGap : ChatLookMetric.imageGap,
+          activeItem.isVideo
+              ? ChatLookMetric.videoGap
+              : ChatLookMetric.imageGap,
         );
         final deck = SizedBox(
           width: width,
@@ -405,8 +408,8 @@ class _MediaDeckSurface extends StatelessWidget {
       width: width,
       height: height,
       clipBehavior: clipBehavior,
-      padding: tint != null || look.affectsSurface(part)
-          ? const EdgeInsets.all(2)
+      padding: tint != null || look.style(part) == ChatLookStyle.outline
+          ? EdgeInsets.all(item.isVideo && tint != null ? 5 : 2)
           : null,
       decoration: decoration.copyWith(
         borderRadius: radius == null ? null : BorderRadius.circular(radius),
@@ -460,13 +463,11 @@ class _StackPreviewState extends State<_StackPreview> {
   @override
   Widget build(BuildContext context) {
     final look = TideTheme.of(context).chatLook;
-    final fit =
-        look.style(
-              widget.item.isVideo ? ChatLookPart.video : ChatLookPart.image,
-            ) ==
-            ChatLookStyle.fit
-        ? BoxFit.contain
-        : BoxFit.cover;
+    final fit = chatLookMediaFit(
+      look,
+      widget.item.isVideo ? ChatLookPart.video : ChatLookPart.image,
+      BoxFit.cover,
+    );
     if (!widget.item.isVideo) {
       return Image(
         image: ResizeImage.resizeIfNeeded(

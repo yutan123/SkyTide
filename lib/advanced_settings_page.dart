@@ -711,14 +711,13 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
     return TideBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: tidePageHeader(
+      child: TideIslandScaffold(
+        header: tidePageHeader(
           context,
           title: '高级设置',
         ),
-        body: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+        body: (topInset) => ListView(
+          padding: EdgeInsets.fromLTRB(16, topInset + 8, 16, 28),
           children: [
             FrostCard(
               padding: const EdgeInsets.all(16),
@@ -1024,13 +1023,12 @@ class LogHistoryPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
     return TideBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: tidePageHeader(
+      child: TideIslandScaffold(
+        header: tidePageHeader(
           context,
           title: '历史日志',
         ),
-        body: FutureBuilder<List<AppLogSession>>(
+        body: (topInset) => FutureBuilder<List<AppLogSession>>(
           future: AppLogService.instance.history(),
           builder: (_, snapshot) {
             final logs = snapshot.data ?? const <AppLogSession>[];
@@ -1049,7 +1047,7 @@ class LogHistoryPage extends StatelessWidget {
                 ),
               );
             return ListView.separated(
-              padding: const EdgeInsets.all(16),
+              padding: EdgeInsets.fromLTRB(16, topInset + 16, 16, 16),
               itemCount: logs.length,
               separatorBuilder: (_, __) => const SizedBox(height: 8),
               itemBuilder: (_, i) {

@@ -78,7 +78,7 @@ def main():
             if uri.startswith('file:') else (root/'.dart_tool'/uri).resolve())
     sdk = packages['flutter'].parent.parent
     own = entry('SkyTide', 'AGPL-3.0-only', '项目',
-                'https://github.com/yutan123/TideBot-Dev', 'AGPL-3.0-only',
+                'https://github.com/yutan123/SkyTide-Dev', 'AGPL-3.0-only',
                 'Copyright (C) 2025-2026 yutan123. 第三方版权和许可证不随项目版权人变更。')
     for name in ['LICENSE', 'COPYRIGHT']:
         own['files'].append({'name': name, 'path': name, 'sha256': sha((root/name).read_bytes())})

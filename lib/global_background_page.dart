@@ -112,9 +112,8 @@ class _GlobalBackgroundPageState extends State<GlobalBackgroundPage> {
     final hasImage = _path.isNotEmpty && File(_path).existsSync();
     return TideBackground(
       excludeGlobalBackground: true,
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: tidePageHeader(
+      child: TideIslandScaffold(
+        header: tidePageHeader(
           context,
           title: '全局背景图',
           actions: [
@@ -125,13 +124,13 @@ class _GlobalBackgroundPageState extends State<GlobalBackgroundPage> {
             ),
           ],
         ),
-        body: SafeArea(
+        body: (topInset) => SafeArea(
           top: false,
           child: Column(
             children: [
                   Expanded(
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
+                      padding: EdgeInsets.fromLTRB(20, topInset + 10, 20, 12),
                       child: _BackgroundAppPreview(
                         theme: theme,
                         hasImage: hasImage,

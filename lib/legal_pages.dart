@@ -121,20 +121,19 @@ class _LegalAgreementPageState extends State<LegalAgreementPage> {
     return TideBackground(
       child: PopScope(
         canPop: !widget.requiredAcceptance,
-        child: Scaffold(
-          backgroundColor: Colors.transparent,
-          appBar: tidePageHeader(
+        child: TideIslandScaffold(
+          header: tidePageHeader(
             context,
             title: '用户协议与免责声明',
             showBack: !widget.requiredAcceptance,
           ),
-          body: SafeArea(
+          body: (topInset) => SafeArea(
             child: Column(
               children: [
                 Expanded(
                   child: SingleChildScrollView(
                     controller: _scroll,
-                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+                    padding: EdgeInsets.fromLTRB(20, topInset + 12, 20, 8),
                     // Keep long legal content in Flutter's scroll layout.
                     // One tall Android platform view can exceed texture limits.
                     child: SelectionArea(
@@ -231,18 +230,17 @@ class SkyTideAboutPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
     return TideBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: tidePageHeader(
+      child: TideIslandScaffold(
+        header: tidePageHeader(
           context,
           title: '关于 SkyTide',
         ),
-        body: SafeArea(
+        body: (topInset) => SafeArea(
           child: Column(
             children: [
               Expanded(
                 child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(24, 24, 24, 18),
+                  padding: EdgeInsets.fromLTRB(24, topInset + 24, 24, 18),
                   child: Column(
                     children: [
                       ClipRRect(

@@ -621,9 +621,8 @@ class _FutureTaskEditorState extends State<_FutureTaskEditor> {
     final theme = TideTheme.of(context);
     final title = widget.task == null ? '添加未来任务' : '编辑未来任务';
     return TideBackground(
-        child: Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: !theme.usesMessagingLayout
+        child: TideIslandScaffold(
+      header: !theme.usesMessagingLayout
           ? TideGlassIslandHeader(
               title: title,
               onBack: () => Navigator.maybePop(context),
@@ -637,9 +636,10 @@ class _FutureTaskEditorState extends State<_FutureTaskEditor> {
                   onPressed: () => Navigator.maybePop(context),
                   child: const Icon(Icons.arrow_back_rounded, size: 22)),
             ),
-      body: Form(
+      body: (topInset) => Form(
           key: _form,
-          child: ListView(padding: const EdgeInsets.all(20), children: [
+          child: ListView(
+              padding: EdgeInsets.fromLTRB(20, topInset + 20, 20, 20), children: [
             Text('在对的时间，记得做这件事',
                 style: TextStyle(
                     color: theme.textStrong,
