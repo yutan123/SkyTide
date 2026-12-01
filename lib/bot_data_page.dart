@@ -1,4 +1,3 @@
-import 'tide_appearance_surface.dart';
 import 'android_selection_menu.dart';
 import 'dart:async';
 import 'dart:math';
@@ -173,64 +172,42 @@ List<Map<String, dynamic>> metricPoints(Map<String, dynamic> s, int index,
       .toList();
 }
 
-/// Matches the dashboard surface only when wallpaper glass is enabled.
-/// Paint the complete surface in the card's coordinate space so it follows
-/// page transitions and the card's press animation together with its content.
+/// Uses the regular card by default; only the Space shortcut opts in.
 class _VitalDataCard extends StatelessWidget {
   const _VitalDataCard({
     required this.child,
     this.appearanceTarget = 'card.metrics',
     this.padding = const EdgeInsets.all(16),
+    this.liquid = false,
   });
 
   final Widget child;
   final String appearanceTarget;
   final EdgeInsetsGeometry padding;
+  final bool liquid;
 
   @override
-  Widget build(BuildContext context) {
-    final theme = TideTheme.of(context);
-    if (!theme.useLiquidGlass) {
-      return FrostCard(
-        appearanceTarget: appearanceTarget,
-        padding: padding,
-        child: child,
-      );
-    }
-    return tideAppearanceSurface(
-      context,
-      appearanceTarget,
-      Container(
-        padding: padding,
-        decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.15),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: Colors.white.withValues(alpha: 0.2),
-            width: 1.5,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.1),
-              blurRadius: 10,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        child: child,
-      ),
-      material: 'liquid',
-    );
-  }
+  Widget build(BuildContext context) => FrostCard(
+    appearanceTarget: appearanceTarget,
+    padding: padding,
+    liquid: liquid,
+    child: child,
+  );
 }
 
 /// One square, generous typography and a quiet chart; no nested fixed heights.
 class VitalMetricCard extends StatelessWidget {
-  const VitalMetricCard(
-      {super.key, required this.data, required this.index, this.onTap});
+  const VitalMetricCard({
+    super.key,
+    required this.data,
+    required this.index,
+    this.onTap,
+    this.liquid = false,
+  });
   final Map<String, dynamic> data;
   final int index;
   final VoidCallback? onTap;
+  final bool liquid;
   @override
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
@@ -246,6 +223,7 @@ class VitalMetricCard extends StatelessWidget {
     return BouncyTap(
         onTap: onTap ?? () {},
         child: _VitalDataCard(
+            liquid: liquid,
             padding: const EdgeInsets.all(14),
             child:
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

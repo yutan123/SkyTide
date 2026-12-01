@@ -1,3 +1,4 @@
+import 'tide_glass_island.dart';
 import 'tide_appearance_surface.dart';
 import 'dart:io';
 import 'dart:async';
@@ -113,18 +114,21 @@ class _GlobalBackgroundPageState extends State<GlobalBackgroundPage> {
       excludeGlobalBackground: true,
       child: Scaffold(
         backgroundColor: Colors.transparent,
-        body: Stack(
-          fit: StackFit.expand,
-          children: [
-            SafeArea(
-              child: Column(
-                children: [
-                  _TopBar(
-                    title: '全局背景图',
-                    primary: theme.primary,
-                    onBack: () => Navigator.pop(context),
-                    onSave: () => _save(theme),
-                  ),
+        appBar: tidePageHeader(
+          context,
+          title: '全局背景图',
+          actions: [
+            IconButton(
+              tooltip: '保存',
+              onPressed: () => _save(theme),
+              icon: Icon(Icons.check_rounded, color: theme.primary),
+            ),
+          ],
+        ),
+        body: SafeArea(
+          top: false,
+          child: Column(
+            children: [
                   Expanded(
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
@@ -152,10 +156,8 @@ class _GlobalBackgroundPageState extends State<GlobalBackgroundPage> {
                           setState(() => _enableLiquidGlass = value),
                     ),
                   ),
-                ],
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -259,48 +261,6 @@ class _BackgroundAppPreviewState extends State<_BackgroundAppPreview> {
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _TopBar extends StatelessWidget {
-  const _TopBar({
-    required this.title,
-    required this.primary,
-    required this.onBack,
-    required this.onSave,
-  });
-
-  final String title;
-  final Color primary;
-  final VoidCallback onBack;
-  final VoidCallback onSave;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-      child: Row(
-        children: [
-          IconButton(
-            tooltip: '返回',
-            onPressed: onBack,
-            icon: Icon(Icons.arrow_back_ios_new_rounded, color: primary),
-          ),
-          Expanded(
-            child: Text(
-              title,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-            ),
-          ),
-          IconButton(
-            tooltip: '保存',
-            onPressed: onSave,
-            icon: Icon(Icons.check_rounded, color: primary),
-          ),
-        ],
       ),
     );
   }

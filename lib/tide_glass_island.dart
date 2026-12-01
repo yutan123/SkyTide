@@ -18,6 +18,7 @@ class TideGlassIsland extends StatelessWidget {
   });
 
   static const double size = 48;
+  static const double capsuleMinWidth = 92;
 
   final Widget child;
   final VoidCallback? onPressed;
@@ -32,8 +33,9 @@ class TideGlassIsland extends StatelessWidget {
     final tint = accent;
     final content = Container(
       height: size,
+      constraints: BoxConstraints(minWidth: circular ? size : capsuleMinWidth),
       width: circular ? size : null,
-      padding: circular ? null : const EdgeInsets.symmetric(horizontal: 13),
+      padding: circular ? null : const EdgeInsets.symmetric(horizontal: 15),
       decoration: BoxDecoration(
         color: tint == null
             ? (theme.useLiquidGlass
@@ -170,14 +172,14 @@ class _IslandButtonState extends State<_IslandButton>
   }
 }
 
-/// Floating header row. A scroll controller fades the title and, by default,
-/// the trailing island. The back island and any pinned action stay in place.
+/// Scroll-linked title and optional trailing action slide above the viewport.
+/// The edge shade, back island and any pinned action stay in place.
 class TideGlassIslandHeader extends StatelessWidget
     implements PreferredSizeWidget {
   const TideGlassIslandHeader({
     super.key,
     required this.title,
-    required this.onBack,
+    this.onBack,
     this.subtitle,
     this.trailing,
     this.scrollController,
@@ -190,7 +192,7 @@ class TideGlassIslandHeader extends StatelessWidget
 
   final String title;
   final String? subtitle;
-  final VoidCallback onBack;
+  final VoidCallback? onBack;
   final Widget? trailing;
   final ScrollController? scrollController;
   final bool pinTrailing;
@@ -251,7 +253,7 @@ class TideGlassIslandHeader extends StatelessWidget
         size: 18,
       ),
     );
-    final actions = Row(
+    final rowActions = Row(
       children: [
         Expanded(
           child: Align(
@@ -271,59 +273,78 @@ class TideGlassIslandHeader extends StatelessWidget
       ],
     );
 
+    final actions = scroll != null && theme.useLiquidGlass
+        ? GlassMotionRepaint(motion: scroll, child: rowActions)
+        : rowActions;
+
     Widget header(double offset, Widget? actions) {
-      final fade = 1 - (offset / 62).clamp(0.0, 1.0);
-      final shade = (offset / 32).clamp(0.0, 1.0);
+      // Move at the same rate as the content until the whole capsule and
+      // its shadow are above the screen (including the status-bar inset).
+      final exitDistance =
+          top + (toolbarHeight + TideGlassIsland.size) / 2 + 14;
+      final lift = offset.clamp(0.0, exitDistance);
+      final hidden = lift == exitDistance;
       return SizedBox(
         height: top + toolbarHeight,
-        child: Stack(
-          children: [
-            if (shade > 0)
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        stops: [0, (top + 30) / (top + toolbarHeight), 1],
-                        colors: [
-                          Colors.black.withValues(alpha: .48 * shade),
-                          Colors.black.withValues(alpha: .30 * shade),
-                          Colors.transparent,
-                        ],
+        child: ClipRect(
+          child: Stack(
+            children: [
+              if (scroll != null)
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          stops: [
+                            0,
+                            (top + toolbarHeight * .62) / (top + toolbarHeight),
+                            1,
+                          ],
+                          colors: [
+                            Colors.black.withValues(alpha: .40),
+                            Colors.black.withValues(alpha: .24),
+                            Colors.transparent,
+                          ],
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-            Positioned.fill(
-              key: const ValueKey('island-row'),
-              top: top,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Row(
-                  children: [
-                    back,
-                    const SizedBox(width: 9),
-                    Expanded(
-                      child: ExcludeFocus(
-                        excluding: fade == 0,
-                        child: IgnorePointer(
-                          ignoring: fade == 0,
-                          child: Opacity(opacity: fade, child: actions),
+              Positioned.fill(
+                key: const ValueKey('island-row'),
+                top: top,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Row(
+                    children: [
+                      if (onBack != null) ...[back, const SizedBox(width: 9)],
+                      Expanded(
+                        child: ExcludeFocus(
+                          excluding: hidden,
+                          child: ExcludeSemantics(
+                            excluding: hidden,
+                            child: IgnorePointer(
+                              ignoring: hidden,
+                              child: Transform.translate(
+                                offset: Offset(0, -lift),
+                                child: actions,
+                              ),
+                            ),
+                          ),
                         ),
                       ),
-                    ),
-                    if (pinTrailing && trailing != null) ...[
-                      const SizedBox(width: 8),
-                      trailing!,
+                      if (pinTrailing && trailing != null) ...[
+                        const SizedBox(width: 8),
+                        trailing!,
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       );
     }
@@ -340,6 +361,49 @@ class TideGlassIslandHeader extends StatelessWidget
     if (lower == null) return row;
     return Column(mainAxisSize: MainAxisSize.min, children: [row, lower]);
   }
+}
+
+/// Keeps existing platform-specific toolbars while sharing the SkyTide islands
+/// across pushed settings and detail pages.
+PreferredSizeWidget tidePageHeader(
+  BuildContext context, {
+  required String title,
+  List<Widget> actions = const [],
+  Widget? islandAction,
+  bool showBack = true,
+  Color legacyBackground = Colors.transparent,
+}) {
+  final theme = TideTheme.of(context);
+  if (theme.usesMessagingLayout) {
+    return AppBar(
+      title: Text(
+        title,
+        style: const TextStyle(
+          fontFamily: 'TideFont',
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      foregroundColor: theme.onBackgroundStrong,
+      backgroundColor: legacyBackground,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      automaticallyImplyLeading: showBack,
+      actions: actions,
+    );
+  }
+  return TideGlassIslandHeader(
+    title: title,
+    onBack: showBack ? () => Navigator.maybePop(context) : null,
+    pinTrailing: true,
+    trailing:
+        islandAction ??
+        (actions.isEmpty
+            ? null
+            : IconTheme(
+                data: IconThemeData(color: theme.onBackgroundIcon),
+                child: Row(mainAxisSize: MainAxisSize.min, children: actions),
+              )),
+  );
 }
 
 /// Places the islands above the scrollable rather than reserving an opaque

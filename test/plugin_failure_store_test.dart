@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:skytide/db.dart';
+import 'package:skytide/plugin_error.dart';
 import 'package:skytide/plugin_failure_store.dart';
 import 'package:skytide/plugin_service.dart';
 import 'package:skytide/plugin_system.dart';
@@ -10,6 +11,31 @@ import 'support/sqlite_bridge.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('environment interruptions do not create history or badges', () async {
+    final sqlite = SqliteBridge();
+    await sqlite.open();
+    addTearDown(sqlite.close);
+    final store = PluginFailureStore.instance;
+    const id = 'test.disconnect';
+    final changes = <String>[];
+    final subscription = store.changes.listen(changes.add);
+    addTearDown(subscription.cancel);
+    final disconnect = PluginEnvironmentError('插件执行进程服务已断开');
+
+    await store.record(id, '运行环境中断：$disconnect', cause: disconnect);
+    await store.record(id, '自动恢复失败：$disconnect', cause: disconnect);
+    expect(await store.pluginIds(), isEmpty);
+    expect(await store.list(id), isEmpty);
+    expect(changes, isEmpty);
+
+    // Match the source, not the text: plugin code can throw the same words.
+    final pluginError = StateError(disconnect.message);
+    await store.record(id, '插件脚本异常：$pluginError', cause: pluginError);
+    expect(await store.pluginIds(), {id});
+    expect(await store.list(id), hasLength(1));
+    expect(changes, [id]);
+  });
 
   test('a real startup failure is recorded by the plugin service', () async {
     final sqlite = SqliteBridge();

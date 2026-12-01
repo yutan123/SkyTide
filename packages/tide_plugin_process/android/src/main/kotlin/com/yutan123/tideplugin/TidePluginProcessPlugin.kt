@@ -1,5 +1,7 @@
 package com.yutan123.tideplugin
 
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.*
 import android.os.*
 import io.flutter.embedding.engine.plugins.FlutterPlugin
@@ -67,8 +69,10 @@ class TidePluginProcessPlugin : FlutterPlugin {
     private inner class Session(val token: String, val slot: Int, val start: String) : ServiceConnection {
         val pluginId: String = JSONObject(start).optString("pluginId")
         var remote: Messenger? = null
+        private var workerPid = 0
+        private var connectedAt = 0L
         private val onDeath = IBinder.DeathRecipient {
-            handler.post { finish("插件执行进程退出（Binder 已断开）") }
+            handler.post { disconnected() }
         }
         private var bound = false
         private var done = false
@@ -80,6 +84,7 @@ class TidePluginProcessPlugin : FlutterPlugin {
                     if (done) return@read
                     val event = JSONObject(text)
                     if (event.optString("type") == "ready") {
+                        workerPid = event.optInt("workerPid")
                         handler.removeCallbacks(deadline)
                     }
                     event.put("token", token)
@@ -97,6 +102,7 @@ class TidePluginProcessPlugin : FlutterPlugin {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
             if (done) return
             try {
+                connectedAt = System.currentTimeMillis()
                 remote = Messenger(binder)
                 binder.linkToDeath(onDeath, 0)
                 Wire.send(remote!!, start, inbox)
@@ -105,7 +111,34 @@ class TidePluginProcessPlugin : FlutterPlugin {
             }
         }
         override fun onServiceDisconnected(name: ComponentName) {
-            finish("插件执行进程服务已断开")
+            disconnected()
+        }
+
+        private fun disconnected() {
+            if (done) return
+            val processName = "${context.packageName}:tide_plugin_$slot"
+            val exit = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && workerPid > 0) {
+                runCatching {
+                    context.getSystemService(ActivityManager::class.java)
+                        ?.getHistoricalProcessExitReasons(context.packageName, workerPid, 1)
+                        ?.firstOrNull {
+                            it.processName == processName && it.timestamp >= connectedAt
+                        }
+                        ?.let {
+                            val reason = when (it.reason) {
+                                ApplicationExitInfo.REASON_LOW_MEMORY -> "系统因内存压力回收"
+                                ApplicationExitInfo.REASON_CRASH -> "运行进程崩溃"
+                                ApplicationExitInfo.REASON_CRASH_NATIVE -> "运行进程原生崩溃"
+                                ApplicationExitInfo.REASON_ANR -> "运行进程无响应"
+                                ApplicationExitInfo.REASON_SIGNALED -> "收到系统信号"
+                                else -> "其他"
+                            }
+                            "$reason（原因码 ${it.reason}，状态码 ${it.status}）"
+                        }
+                }.getOrNull()
+            } else null
+            val detail = exit ?: "Android 未提供可核实的退出原因"
+            finish("插件执行进程服务已断开\n执行槽位：$slot；PID：${workerPid.takeIf { it > 0 } ?: "未知"}；$detail")
         }
         override fun onBindingDied(name: ComponentName) {
             finish("插件执行进程服务绑定已失效")
@@ -130,7 +163,7 @@ class TidePluginProcessPlugin : FlutterPlugin {
             pool.release(slot)
             sessions.remove(token)
             if (reason != null) channel.invokeMethod("event", JSONObject()
-                .put("token", token).put("type", "fatal")
+                .put("token", token).put("type", "fatal").put("environment", true)
                 .put("error", reason).toString())
         }
     }

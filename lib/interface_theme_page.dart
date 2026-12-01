@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'chat_look_page.dart';
 import 'global_notice.dart';
 import 'theme.dart';
 import 'tide_glass_island.dart';
@@ -96,7 +97,6 @@ class _InterfaceThemePageState extends State<InterfaceThemePage> {
                 padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
                 children: [
                   FrostCard(
-                    liquid: true,
                     padding: const EdgeInsets.all(8),
                     child: Row(
                       children: [
@@ -168,9 +168,30 @@ class _InterfaceThemePageState extends State<InterfaceThemePage> {
                       ],
                     ),
                   ),
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    onPressed: _saving
+                        ? null
+                        : () async {
+                            final applied = await Navigator.of(context)
+                                .push<bool>(
+                                  MaterialPageRoute(
+                                    builder: (_) => const ChatLookPage(),
+                                  ),
+                                );
+                            if (mounted && applied == true) {
+                              setState(() => _previewId = 'default');
+                            }
+                          },
+                    icon: const Icon(Icons.tune_rounded),
+                    label: const Text('自定义'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: theme.onBackgroundStrong,
+                      minimumSize: const Size.fromHeight(46),
+                    ),
+                  ),
                   const SizedBox(height: 16),
                   FrostCard(
-                    liquid: true,
                     radius: 26,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,

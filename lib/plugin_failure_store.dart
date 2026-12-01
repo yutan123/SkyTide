@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'app_log_service.dart';
 import 'db.dart';
+import 'plugin_error.dart';
 
 typedef PluginFailureSummary = ({int id, DateTime time});
 typedef PluginFailure = ({DateTime time, String reason, String logs});
@@ -43,8 +44,11 @@ class PluginFailureStore {
     String pluginId,
     String reason, {
     StackTrace? stackTrace,
+    Object? cause,
   }) async {
+    if (cause is PluginEnvironmentError) return;
     final time = DateTime.now();
+    final safeReason = _redact(reason);
     final logs = [
       ...?_recent[pluginId],
       if (stackTrace != null) '\n宿主调用栈：\n${_redact(stackTrace.toString())}',
@@ -54,7 +58,7 @@ class PluginFailureStore {
       await txn.insert(table, {
         'plugin_id': pluginId,
         'happened_at': time.millisecondsSinceEpoch,
-        'reason': _redact(reason),
+        'reason': safeReason,
         'logs': logs,
       });
       await txn.rawDelete(

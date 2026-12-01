@@ -1,3 +1,5 @@
+import 'chat_look.dart';
+import 'chat_look_widgets.dart';
 import 'tide_appearance_surface.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -31,11 +33,15 @@ class _CodeCardState extends State<CodeCard> {
   @override
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
+    final look = theme.chatLook;
+    final customized = !look.isDefault;
+    final inset = look.size(ChatLookMetric.cardPadding, 12);
+    final radius = look.size(ChatLookMetric.cardRadius, 12);
 
     return tideAppearanceSurface(
       context,
       'card.code',
-      Container(
+      ChatLookCard(
         margin: const EdgeInsets.only(bottom: 8),
         decoration: BoxDecoration(
           color: widget.isUser
@@ -54,17 +60,17 @@ class _CodeCardState extends State<CodeCard> {
           children: [
             // 顶部工具栏
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              padding: EdgeInsets.symmetric(horizontal: inset, vertical: 8),
               decoration: BoxDecoration(
                 color: widget.isUser
                     ? theme.primary.withValues(alpha: 0.08)
                     : theme.surface.withValues(alpha: 0.5),
-                borderRadius: const BorderRadius.only(
-                  topLeft: Radius.circular(12),
-                  topRight: Radius.circular(12),
+                borderRadius: BorderRadius.vertical(
+                  top: Radius.circular(radius),
                 ),
               ),
-              child: Row(
+              child: _CodeToolbar(
+                wrap: customized,
                 children: [
                   // 语言标签
                   Container(
@@ -86,7 +92,7 @@ class _CodeCardState extends State<CodeCard> {
                       ),
                     ),
                   ),
-                  const Spacer(),
+                  if (!customized) const Spacer(),
                   // 全屏预览按钮（仅 HTML 显示）
                   if (_supportsPreview) ...[
                     GestureDetector(
@@ -188,11 +194,10 @@ class _CodeCardState extends State<CodeCard> {
                 onTap: () => _showFullscreenPreview(),
                 child: Container(
                   height: 200,
-                  padding: const EdgeInsets.all(12),
+                  padding: EdgeInsets.all(inset),
                   child: ClipRRect(
-                    borderRadius: const BorderRadius.only(
-                      bottomLeft: Radius.circular(12),
-                      bottomRight: Radius.circular(12),
+                    borderRadius: BorderRadius.vertical(
+                      bottom: Radius.circular(radius),
                     ),
                     child: _buildHtmlPreview(),
                   ),
@@ -200,7 +205,7 @@ class _CodeCardState extends State<CodeCard> {
               )
             else
               Container(
-                padding: const EdgeInsets.all(12),
+                padding: EdgeInsets.all(inset),
                 constraints: const BoxConstraints(maxHeight: 400),
                 child: SingleChildScrollView(
                   child: NativeSelectableText(
@@ -209,7 +214,7 @@ class _CodeCardState extends State<CodeCard> {
                     style: TextStyle(
                       fontSize: 12,
                       fontFamily: 'Courier',
-                      color: theme.textStrong,
+                      color: chatLookCardText(theme, theme.textStrong),
                       height: 1.4,
                     ),
                   ),
@@ -243,7 +248,8 @@ class _CodeCardState extends State<CodeCard> {
       ..setBackgroundColor(const Color(0xFFFFFFFF));
 
     // 注入 viewport meta 标签实现自适应
-    final htmlWithViewport = '''
+    final htmlWithViewport =
+        '''
 <!DOCTYPE html>
 <html>
 <head>
@@ -269,8 +275,10 @@ ${widget.code}
       MaterialPageRoute(
         builder: (context) => Scaffold(
           appBar: AppBar(
-            title:
-                const Text('HTML 预览', style: TextStyle(fontFamily: 'TideFont')),
+            title: const Text(
+              'HTML 预览',
+              style: TextStyle(fontFamily: 'TideFont'),
+            ),
             actions: [
               IconButton(
                 icon: const Icon(Icons.content_copy_rounded),
@@ -301,8 +309,10 @@ ${widget.code}
 
       final ext = _getFileExtension(widget.language);
       final timestamp = DateTime.now().millisecondsSinceEpoch;
-      final basename =
-          widget.language.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '_');
+      final basename = widget.language.toLowerCase().replaceAll(
+        RegExp(r'[^a-z0-9]'),
+        '_',
+      );
       final filename = '${basename}_$timestamp.$ext';
       final file = File('${downloadDir.path}/$filename');
 
@@ -368,4 +378,19 @@ ${widget.code}
         return 'txt';
     }
   }
+}
+
+class _CodeToolbar extends StatelessWidget {
+  const _CodeToolbar({required this.wrap, required this.children});
+  final bool wrap;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => wrap
+      ? Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          runSpacing: 6,
+          children: children,
+        )
+      : Row(children: children);
 }

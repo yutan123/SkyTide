@@ -4,6 +4,11 @@ import 'dart:convert';
 import 'dart:io';
 import 'plugin_operation.dart';
 
+/// Host/transport failure, not evidence of a plugin bug.
+class PluginEnvironmentError extends StateError {
+  PluginEnvironmentError(super.message);
+}
+
 /// Versioned error envelope transported through the existing string bridge.
 String pluginHostError(Object error) {
   final code = error is PluginOperationCancelled

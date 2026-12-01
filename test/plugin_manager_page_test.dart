@@ -1,6 +1,9 @@
 import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:skytide/builtin_platform_editor.dart';
@@ -9,6 +12,7 @@ import 'package:skytide/plugin_failure_store.dart';
 import 'package:skytide/plugin_manager_page.dart';
 import 'package:skytide/plugin_market.dart';
 import 'package:skytide/plugin_system.dart';
+import 'package:skytide/theme.dart';
 import 'package:skytide/tide_glass_island.dart';
 
 import 'support/sqlite_bridge.dart';
@@ -32,6 +36,91 @@ Future<void> _installFixture(String id, bool enabled) async {
 }
 
 void main() {
+  testWidgets('wallpaper shows through the plugin tabs and both bodies', (
+    tester,
+  ) async {
+    final sqlite = SqliteBridge();
+    SharedPreferences.setMockInitialValues({});
+    const frame = ValueKey('plugin-wallpaper-frame');
+    final directory = Directory.systemTemp.createTempSync('skytide-wallpaper');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final image = File('${directory.path}/red.png')
+      ..writeAsBytesSync(
+        base64Decode(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC',
+        ),
+      );
+    final theme = TideTheme()
+      ..configureBackgroundPreview(
+        TideTheme(),
+        path: image.path,
+        opacity: .24,
+        enableLiquidGlass: false,
+      );
+    addTearDown(theme.dispose);
+
+    await tester.runAsync(() async {
+      await sqlite.open();
+      addTearDown(sqlite.close);
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: frame,
+          child: SkyTideThemeProvider(
+            theme: theme,
+            child: const MaterialApp(home: PluginManagerPage()),
+          ),
+        ),
+      );
+      await PluginMarket.instance.refresh();
+    });
+    await tester.runAsync(() async {
+      final wallpaper = find.byType(Image).first;
+      final provider = tester.widget<Image>(wallpaper).image;
+      await precacheImage(provider, tester.element(wallpaper));
+    });
+    final installed = find.byKey(const ValueKey(BuiltinPlatformEditor.id));
+    for (var i = 0; i < 100 && installed.evaluate().isEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 15)),
+      );
+    }
+    expect(installed, findsOneWidget);
+    await tester.pump();
+
+    Future<void> expectWallpaper() async {
+      final capture = tester.renderObject<RenderRepaintBoundary>(
+        find.byKey(frame),
+      );
+      final pixels = await tester.runAsync(() async {
+        final image = await capture.toImage();
+        try {
+          final rgba = (await image.toByteData(
+            format: ui.ImageByteFormat.rawRgba,
+          ))!;
+          return [
+            // A gutter alongside the tabs and another alongside the list.
+            for (final y in [80, 260])
+              rgba.getUint32((y * image.width + 4) * 4),
+          ];
+        } finally {
+          image.dispose();
+        }
+      });
+      for (final pixel in pixels!) {
+        expect(pixel >> 24, greaterThan(100));
+        expect(pixel & 0x00FFFFFF, 0x000000FF);
+      }
+    }
+
+    await expectWallpaper();
+    await tester.tap(find.text('插件市场'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    await expectWallpaper();
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets(
     'exception button opens history and full details; deletion hides it',
     (tester) async {
@@ -69,6 +158,24 @@ void main() {
         await store.record(id, 'complete error text');
       });
       await waitFor(logButton);
+      final badge = find.descendant(
+        of: logButton,
+        matching: find.byIcon(Icons.report_gmailerrorred_rounded),
+      );
+      final pluginIcon = find
+          .ancestor(
+            of: find.descendant(
+              of: card,
+              matching: find.byIcon(Icons.power_rounded),
+            ),
+            matching: find.byType(ClipRRect),
+          )
+          .first;
+      expect(tester.getSize(badge).width, 24);
+      expect(
+        tester.getTopLeft(badge).dy - tester.getBottomLeft(pluginIcon).dy,
+        greaterThanOrEqualTo(4),
+      );
       final author = find.text('Fixture · 版本:1.0.0', findRichText: true);
       expect(
         tester.getCenter(logButton).dx,

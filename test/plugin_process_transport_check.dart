@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:skytide/plugin_error.dart';
 import 'package:skytide/plugin_process_transport.dart';
 
 // Exercises the production session/RPC state machine with an injected IPC edge.
@@ -131,9 +132,14 @@ Future<void> main() async {
   }
   final dying = a.call('tool', 'waiting', {});
   final failure = rejected(dying, contains: 'native process exited');
-  bridge.event(ta, {'type': 'fatal', 'error': 'native process exited'});
+  bridge.event(ta, {
+    'type': 'fatal',
+    'error': 'native process exited',
+    'environment': true,
+  });
   await failure;
   check(a.closed && closed == 1 && !b.closed);
+  check(a.closeError is PluginEnvironmentError);
   a.close();
   check(closed == 1);
   final live = b.call('tool', 'alive', {});
@@ -147,6 +153,14 @@ Future<void> main() async {
   b.close();
   await stopped;
   await rejected(b.call('tool', 'closed', {}));
+  final plugin = PluginProcessTransport((_, _) async => null, bridge: bridge);
+  await plugin.start('', '', {});
+  bridge.event(bridge.opens.last['token'] as String, {
+    'type': 'fatal',
+    'error': 'plugin script error',
+  });
+  check(plugin.closed && plugin.closeError is StateError);
+  check(plugin.closeError is! PluginEnvironmentError);
   final failingBridge = Bridge()..failOpen = true;
   final failing = PluginProcessTransport(
     (_, _) async => null,
@@ -177,7 +191,7 @@ Future<void> main() async {
     contains: 'binder send failed',
   );
   await interrupted;
-  check(broken.closed);
+  check(broken.closed && broken.closeError is PluginEnvironmentError);
 
   final timeoutBridge = Bridge();
   final timeout = PluginProcessTransport(

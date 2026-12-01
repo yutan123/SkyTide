@@ -37,6 +37,7 @@ import 'plugin_message_action.dart';
 import 'plugin_chat_session.dart';
 import 'plugin_chat_host.dart';
 import 'plugin_coordinator.dart';
+import 'plugin_error.dart';
 import 'plugin_runtime.dart';
 import 'plugin_runtime_recovery.dart';
 import 'plugin_failure_store.dart';
@@ -361,9 +362,19 @@ class PluginService {
         if (retrying) _log(id, '插件运行环境已自动恢复');
       } catch (error, stack) {
         if (retrying) {
-          _recordRuntimeFailure(id, '自动恢复失败：$error', stackTrace: stack);
+          _recordRuntimeFailure(
+            id,
+            '自动恢复失败：$error',
+            cause: error,
+            stackTrace: stack,
+          );
         } else {
-          _recordPluginFailure(id, '启动或配置同步失败：$error', stackTrace: stack);
+          _recordPluginFailure(
+            id,
+            '启动或配置同步失败：$error',
+            cause: error,
+            stackTrace: stack,
+          );
         }
       }
     }
@@ -411,7 +422,12 @@ class PluginService {
         _networks.remove(id)?.close();
         errors.remove(id);
       } else {
-        _recordPluginFailure(id, '启用失败：$error', stackTrace: stack);
+        _recordPluginFailure(
+          id,
+          '启用失败：$error',
+          cause: error,
+          stackTrace: stack,
+        );
       }
       rethrow;
     } finally {
@@ -446,10 +462,8 @@ class PluginService {
         _running.remove(pack.id);
         _packages.remove(pack.id);
         _configSnapshots.remove(pack.id);
-        _recordRuntimeFailure(
-          pack.id,
-          '运行环境中断：${runtime.closeError ?? '未知原因'}',
-        );
+        final error = runtime.closeError ?? PluginEnvironmentError('未知原因');
+        _recordRuntimeFailure(pack.id, '运行环境中断：$error', cause: error);
       },
     );
     final detachCancellation = operation?.listen(() {
@@ -512,7 +526,7 @@ class PluginService {
             if (!identical(_workers[pack.id], runner)) return;
             _stopping.add(pack.id);
             _closeExtensions(pack.id);
-            runtime.close(StateError('插件常驻任务执行租约已失效'));
+            runtime.close(PluginEnvironmentError('插件常驻任务执行租约已失效'));
           },
         );
         _workers[pack.id] = runner;
@@ -647,6 +661,7 @@ class PluginService {
           _recordPluginFailure(
             id,
             '更新失败，旧版恢复失败：$restartError',
+            cause: restartError,
             stackTrace: restartStack,
           );
           throw PluginUpdateRecoveryFailure(error, restartError);
@@ -678,7 +693,12 @@ class PluginService {
         try {
           await _start(pack);
         } catch (error, stack) {
-          _recordPluginFailure(id, '应用插件配置失败：$error', stackTrace: stack);
+          _recordPluginFailure(
+            id,
+            '应用插件配置失败：$error',
+            cause: error,
+            stackTrace: stack,
+          );
           await PluginSystem.instance.setEnabled(id, false);
           rethrow;
         }
@@ -1340,15 +1360,18 @@ class PluginService {
     String reason, {
     String? status,
     StackTrace? stackTrace,
+    required Object cause,
   }) {
     errors[id] = status ?? reason;
     _runtimeChanges.add(id);
     AppLogService.instance.add('PLUGIN', '[$id] ${errors[id]}');
     final store = PluginFailureStore.instance;
     unawaited(
-      store.record(id, reason, stackTrace: stackTrace).catchError((Object _) {
-        AppLogService.instance.add('PLUGIN', '[$id] 无法保存插件异常记录');
-      }),
+      store.record(id, reason, stackTrace: stackTrace, cause: cause).catchError(
+        (Object _) {
+          AppLogService.instance.add('PLUGIN', '[$id] 无法保存插件异常记录');
+        },
+      ),
     );
     store.clearRecent(id);
   }
@@ -1357,6 +1380,7 @@ class PluginService {
     String id,
     String reason, {
     StackTrace? stackTrace,
+    required Object cause,
   }) {
     final retry = _recovery.interrupted(
       id,
@@ -1368,6 +1392,7 @@ class PluginService {
       reason,
       status: retry ? '$detail；等待自动恢复' : '$detail；已达到自动恢复上限，可关闭后重新启用',
       stackTrace: stackTrace,
+      cause: cause,
     );
   }
 
@@ -1395,14 +1420,24 @@ class PluginService {
           _recovery.reset(id);
         } catch (error, stack) {
           if (_epochs[id] == previousEpoch) {
-            _recordRuntimeFailure(id, '自动恢复失败：$error', stackTrace: stack);
+            _recordRuntimeFailure(
+              id,
+              '自动恢复失败：$error',
+              cause: error,
+              stackTrace: stack,
+            );
           }
         }
       });
     } catch (error, stack) {
       // A platform coordination failure must not escape the timer callback.
       if (claim()) {
-        _recordRuntimeFailure(id, '恢复调度失败：$error', stackTrace: stack);
+        _recordRuntimeFailure(
+          id,
+          '恢复调度失败：$error',
+          cause: PluginEnvironmentError(error.toString()),
+          stackTrace: stack,
+        );
       }
     }
   }

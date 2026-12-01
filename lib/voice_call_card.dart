@@ -1,3 +1,4 @@
+import 'chat_look_widgets.dart';
 import 'tide_appearance_surface.dart';
 import 'package:flutter/material.dart';
 import 'theme.dart';
@@ -79,7 +80,7 @@ class VoiceCallCard extends StatelessWidget {
       child: tideAppearanceSurface(
         context,
         'card.voiceCall',
-        Container(
+        ChatLookCard(
           constraints: BoxConstraints(
             maxWidth: MediaQuery.of(context).size.width * 0.62,
           ),
@@ -118,7 +119,7 @@ class VoiceCallCard extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: theme.textStrong,
+                        color: chatLookCardText(theme, theme.textStrong),
                         fontSize: 13,
                         fontFamily: 'TideFont',
                         fontWeight: FontWeight.w600,
@@ -128,7 +129,11 @@ class VoiceCallCard extends StatelessWidget {
                       Text(
                         '时长 ${_formatDuration(duration)}',
                         style: TextStyle(
-                          color: theme.textWeak,
+                          color: chatLookCardText(
+                            theme,
+                            theme.textWeak,
+                            muted: true,
+                          ),
                           fontSize: 11,
                           fontFamily: 'TideFont',
                         ),
@@ -141,7 +146,7 @@ class VoiceCallCard extends StatelessWidget {
                 Icon(
                   Icons.chevron_right_rounded,
                   size: 18,
-                  color: theme.textWeak,
+                  color: chatLookCardText(theme, theme.textWeak, muted: true),
                 ),
               ],
             ],

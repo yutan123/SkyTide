@@ -71,7 +71,7 @@ class PluginTransport {
     final exits = ReceivePort();
     _exits = exits;
     exits.listen((_) {
-      if (!_closed) _fail(StateError('插件运行环境意外退出'));
+      if (!_closed) _fail(PluginEnvironmentError('插件运行环境意外退出'));
     });
     try {
       await Future.wait<void>([

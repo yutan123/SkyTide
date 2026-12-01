@@ -1,3 +1,4 @@
+import 'tide_glass_island.dart';
 import 'auto_backup_service.dart';
 import 'auto_backup_page.dart';
 import 'dart:io';
@@ -228,10 +229,9 @@ class _StorageManagementPageState extends State<StorageManagementPage> {
     return TideBackground(
       child: Scaffold(
         backgroundColor: Colors.transparent,
-        appBar: AppBar(
-          title: const Text('存储空间', style: TextStyle(fontFamily: 'TideFont')),
-          backgroundColor: Colors.transparent,
-          elevation: 0,
+        appBar: tidePageHeader(
+          context,
+          title: '存储空间',
         ),
         body: _loading
             ? Center(child: CircularProgressIndicator(color: theme.primary))

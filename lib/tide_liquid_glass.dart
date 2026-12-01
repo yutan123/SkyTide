@@ -1,8 +1,10 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
-import 'glass_motion_repaint.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+
+import 'glass_motion_repaint.dart';
 
 import 'theme.dart';
 
@@ -16,8 +18,9 @@ class TideLiquidGlass extends StatefulWidget {
     this.padding,
     this.interactive = false,
     this.clipExpansion = EdgeInsets.zero,
-  })  : premium = false,
-        preset = TideGlassPreset.base;
+    this.enabled,
+  }) : premium = false,
+       preset = TideGlassPreset.base;
 
   const TideLiquidGlass.dock({
     super.key,
@@ -26,8 +29,9 @@ class TideLiquidGlass extends StatefulWidget {
     this.padding,
     this.interactive = false,
     this.clipExpansion = EdgeInsets.zero,
-  })  : premium = false,
-        preset = TideGlassPreset.dock;
+  }) : enabled = null,
+       premium = false,
+       preset = TideGlassPreset.dock;
 
   const TideLiquidGlass.accentCapsule({
     super.key,
@@ -36,8 +40,9 @@ class TideLiquidGlass extends StatefulWidget {
     this.padding,
     this.interactive = false,
     this.clipExpansion = EdgeInsets.zero,
-  })  : premium = false,
-        preset = TideGlassPreset.accentCapsule;
+  }) : enabled = null,
+       premium = false,
+       preset = TideGlassPreset.accentCapsule;
 
   const TideLiquidGlass({
     super.key,
@@ -48,6 +53,7 @@ class TideLiquidGlass extends StatefulWidget {
     this.premium = false,
     this.preset = TideGlassPreset.base,
     this.clipExpansion = EdgeInsets.zero,
+    this.enabled,
   });
 
   final Widget child;
@@ -57,6 +63,7 @@ class TideLiquidGlass extends StatefulWidget {
   final bool premium;
   final TideGlassPreset preset;
   final EdgeInsets clipExpansion;
+  final bool? enabled;
 
   @override
   State<TideLiquidGlass> createState() => _TideLiquidGlassState();
@@ -82,6 +89,7 @@ class _TideLiquidGlassState extends State<TideLiquidGlass>
   }
 
   bool get _glassEnabled {
+    if (widget.enabled case final enabled?) return enabled;
     final theme = TideTheme.of(context);
     return widget.preset == TideGlassPreset.dock
         ? theme.useDockLiquidGlass
@@ -89,7 +97,8 @@ class _TideLiquidGlassState extends State<TideLiquidGlass>
   }
 
   void _syncFlow() {
-    final enabled = widget.preset == TideGlassPreset.dock &&
+    final enabled =
+        widget.preset == TideGlassPreset.dock &&
         _glassEnabled &&
         !MediaQuery.disableAnimationsOf(context) &&
         TickerMode.valuesOf(context).enabled;
@@ -121,14 +130,12 @@ class _TideLiquidGlassState extends State<TideLiquidGlass>
       return _content();
     }
     final isPremium = widget.premium || widget.preset != TideGlassPreset.base;
-    // Animate the actual glass lighting, keeping navigation content out of
-    // per-frame rebuilds. The rotating light also moves the refracted rim.
     final route = ModalRoute.of(context);
-    final motion = <Listenable>[
-      _press,
-      if (route?.animation != null) route!.animation!,
-      if (route?.secondaryAnimation != null) route!.secondaryAnimation!,
-    ];
+    final primary = route?.animation;
+    final secondary = route?.secondaryAnimation;
+    final gesture = Navigator.maybeOf(context)?.userGestureInProgressNotifier;
+    final routeMotion = Listenable.merge([primary, secondary, gesture]);
+    final motion = <Listenable>[_press, routeMotion];
     // Include outer scrolling too: a shrink-wrapped grid has its own idle position.
     context.visitAncestorElements((element) {
       if (element is StatefulElement && element.state is ScrollableState) {
@@ -136,28 +143,68 @@ class _TideLiquidGlassState extends State<TideLiquidGlass>
       }
       return true;
     });
-    // Keep glass shader within the widget's own coordinate space so it moves
-    // correctly during page transitions and scrolling
-    final glass = GlassMotionRepaint(
+    final radius = BorderRadius.circular(widget.radius);
+    final shader = GlassMotionRepaint(
       motion: Listenable.merge(motion),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(widget.radius),
-        clipBehavior:
-            widget.clipExpansion == EdgeInsets.zero ? Clip.hardEdge : Clip.none,
-        child: AnimatedBuilder(
-          animation: _flow,
-          child: _content(),
-          builder: (context, child) => AdaptiveGlass(
-            shape: LiquidRoundedRectangle(borderRadius: widget.radius),
-            settings: _settingsFor(theme),
-            quality: isPremium ? GlassQuality.premium : GlassQuality.minimal,
-            useOwnLayer: true,
-            allowElevation: isPremium,
-            isInteractive: widget.interactive,
-            clipExpansion: widget.clipExpansion,
-            child: child!,
+      child: AnimatedBuilder(
+        animation: _flow,
+        builder: (_, _) => AdaptiveGlass(
+          shape: LiquidRoundedRectangle(borderRadius: widget.radius),
+          settings: _settingsFor(theme),
+          quality: isPremium ? GlassQuality.premium : GlassQuality.standard,
+          useOwnLayer: true,
+          allowElevation: isPremium,
+          clipExpansion: widget.clipExpansion,
+          child: const SizedBox.expand(),
+        ),
+      ),
+    );
+    final movingFrost = ClipRRect(
+      borderRadius: radius,
+      child: BackdropFilter(
+        filter: ui.ImageFilter.blur(sigmaX: 7, sigmaY: 7),
+        blendMode: BlendMode.src,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: _settingsFor(theme).glassColor,
+            borderRadius: radius,
+            border: Border.all(
+              color: Colors.white.withValues(alpha: theme.isDark ? .15 : .30),
+              width: .6,
+            ),
           ),
         ),
+      ),
+    );
+    final glass = ClipRRect(
+      borderRadius: radius,
+      clipBehavior: widget.clipExpansion == EdgeInsets.zero
+          ? Clip.hardEdge
+          : Clip.none,
+      child: Stack(
+        fit: StackFit.passthrough,
+        clipBehavior: Clip.none,
+        children: [
+          Positioned.fill(
+            child: IgnorePointer(
+              child: AnimatedBuilder(
+                animation: routeMotion,
+                builder: (_, _) {
+                  // Predictive back can scale and fade the entire route.
+                  // Use a local live blur while it moves instead of retaining
+                  // a shader layer whose screen-space geometry can go stale.
+                  final moving =
+                      (gesture?.value ?? false) ||
+                      (primary?.isAnimating ?? false) ||
+                      (secondary?.isAnimating ?? false);
+                  return moving ? movingFrost : shader;
+                },
+              ),
+            ),
+          ),
+          // Keep inputs, focus and state mounted when changing render paths.
+          _content(),
+        ],
       ),
     );
     if (!widget.interactive) return glass;
@@ -188,7 +235,7 @@ class _TideLiquidGlassState extends State<TideLiquidGlass>
       refractiveIndex,
       chromaticAberration,
       lightIntensity,
-      fresnelStrength
+      fresnelStrength,
     ) = switch (widget.preset) {
       TideGlassPreset.base => (18.0, 1.7, 1.18, .10, .58, .68),
       TideGlassPreset.dock => (20.0, 1.9, 1.21, .12, .64, .74),
@@ -198,25 +245,24 @@ class _TideLiquidGlassState extends State<TideLiquidGlass>
       glassColor: theme.isDark
           ? const Color(0x4D1B2028)
           : widget.preset == TideGlassPreset.accentCapsule
-              ? theme.primary.withValues(alpha: .16)
-              : const Color(0x38F8FBFF),
-      thickness: isPremium ? thickness : 9,
+          ? theme.primary.withValues(alpha: .16)
+          : const Color(0x38F8FBFF),
+      thickness: isPremium ? thickness : 6,
       blur: isPremium ? blur : 2.2,
-      refractiveIndex: isPremium ? refractiveIndex : 1.06,
-      chromaticAberration: isPremium ? chromaticAberration : .002,
+      refractiveIndex: isPremium ? refractiveIndex : 1.10,
+      chromaticAberration: isPremium ? chromaticAberration : .01,
       lightAngle: 5.35 + _flow.value * math.pi * 2,
-      lightIntensity: isPremium ? lightIntensity : .28,
+      lightIntensity: isPremium ? lightIntensity : .34,
       fresnelStrength: isPremium ? fresnelStrength : .34,
       saturation: 1.08,
       ambientStrength: .05,
       glowIntensity: widget.interactive ? .12 : 0,
-      backerColor:
-          theme.isDark ? const Color(0x52151A22) : const Color(0x30FFFFFF),
+      backerColor: theme.isDark
+          ? const Color(0x52151A22)
+          : const Color(0x30FFFFFF),
     );
   }
 
-  Widget _content() => Padding(
-        padding: widget.padding ?? EdgeInsets.zero,
-        child: widget.child,
-      );
+  Widget _content() =>
+      Padding(padding: widget.padding ?? EdgeInsets.zero, child: widget.child);
 }

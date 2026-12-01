@@ -1,3 +1,4 @@
+import 'tide_glass_island.dart';
 import 'android_selection_menu.dart';
 import 'dart:math';
 
@@ -719,10 +720,9 @@ class _GameArenaPageState extends State<GameArenaPage> {
     return TideBackground(
       child: Scaffold(
         backgroundColor: Colors.transparent,
-        appBar: AppBar(
-          backgroundColor: Colors.transparent,
-          title: Text('${widget.game} · $_botName',
-              style: const TextStyle(fontFamily: 'TideFont')),
+        appBar: tidePageHeader(
+          context,
+          title: '${widget.game} · $_botName',
           actions: [
             IconButton(
                 icon: const Icon(Icons.refresh_rounded), onPressed: _reset)

@@ -113,7 +113,7 @@ Future<void> _startBackgroundServices() async {
   unawaited(
     AutoBackupService.config()
         .then((config) async {
-          await AutoBackupService.save(config);
+          await AutoBackupService.syncSchedule(config['enabled'] == true);
           await AutoBackupService.runDue();
         })
         .catchError((Object e) {

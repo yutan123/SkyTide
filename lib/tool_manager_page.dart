@@ -1,3 +1,4 @@
+import 'tide_glass_island.dart';
 import 'tool_bot_scope_field.dart';
 import 'android_selection_menu.dart';
 import 'dart:convert';
@@ -744,9 +745,9 @@ class _ToolManagerPageState extends State<ToolManagerPage> {
     return TideBackground(
       child: Scaffold(
         backgroundColor: Colors.transparent,
-        appBar: AppBar(
-          backgroundColor: Colors.transparent,
-          title: Text(_isSkill ? 'Skill 管理' : 'MCP 管理'),
+        appBar: tidePageHeader(
+          context,
+          title: _isSkill ? 'Skill 管理' : 'MCP 管理',
           actions: [
             IconButton(
               tooltip: '添加',

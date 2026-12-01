@@ -62,6 +62,7 @@ class MainActivity: FlutterActivity() {
         super.onActivityResult(requestCode, resultCode, data)
     }
     private val backgroundCoordinator = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val galleryWriter = java.util.concurrent.Executors.newSingleThreadExecutor()
 
     private fun backgroundResult(result: MethodChannel.Result, code: String, action: () -> Any?) {
         backgroundCoordinator.execute {
@@ -97,6 +98,7 @@ class MainActivity: FlutterActivity() {
         // The service owns bounded request leases. Activity teardown alone is
         // not proof that the Flutter engine's network request has finished.
         backgroundCoordinator.shutdown()
+        galleryWriter.shutdown()
         autoBackup?.dispose()
         autoBackup = null
         super.onDestroy()
@@ -173,6 +175,26 @@ class MainActivity: FlutterActivity() {
                 "importChatGallery" -> backgroundResult(result, "GALLERY_IMPORT_FAILED") {
                     ChatGallery.importImages(applicationContext, call.argument<List<String>>("ids") ?: emptyList(),
                         call.argument<String>("kind") ?: "img")
+                }
+                "saveChatMediaToGallery" -> {
+                    val path = call.argument<String>("path")
+                    val kind = call.argument<String>("kind")
+                    if (path.isNullOrBlank() || kind == null) {
+                        result.error("GALLERY_SAVE_FAILED", "缺少媒体路径或类型", null)
+                    } else {
+                        galleryWriter.execute {
+                            try {
+                                ChatMediaGallery.save(applicationContext, path, kind) { uri ->
+                                    runOnUiThread {
+                                        if (uri == null) result.error("GALLERY_SAVE_FAILED", "系统媒体扫描失败", null)
+                                        else result.success(uri.toString())
+                                    }
+                                }
+                            } catch (error: Exception) {
+                                runOnUiThread { result.error("GALLERY_SAVE_FAILED", error.message, null) }
+                            }
+                        }
+                    }
                 }
                 "openChatFile" -> {
                     try {

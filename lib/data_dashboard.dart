@@ -1,3 +1,4 @@
+import 'tide_glass_island.dart';
 import 'tide_appearance_surface.dart';
 import 'tide_popover.dart';
 import 'dart:ui';
@@ -112,9 +113,9 @@ class _DataDashboardPageState extends State<DataDashboardPage> {
     return TideBackground(
       child: Scaffold(
         backgroundColor: Colors.transparent,
-        appBar: AppBar(
-          title: const Text('数据大盘', style: TextStyle(fontFamily: 'TideFont')),
-          backgroundColor: Colors.transparent,
+        appBar: tidePageHeader(
+          context,
+          title: '数据大盘',
           actions: [
             IconButton(
               tooltip: '刷新',

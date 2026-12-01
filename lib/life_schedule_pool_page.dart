@@ -1,3 +1,4 @@
+import 'tide_glass_island.dart';
 import 'android_selection_menu.dart';
 import 'package:flutter/material.dart';
 
@@ -139,10 +140,9 @@ class _LifeSchedulePoolPageState extends State<LifeSchedulePoolPage> {
     return TideBackground(
       child: Scaffold(
         backgroundColor: Colors.transparent,
-        appBar: AppBar(
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          title: const Text('管理日程池', style: TextStyle(fontFamily: 'TideFont')),
+        appBar: tidePageHeader(
+          context,
+          title: '生活日程池',
         ),
         body: ListView(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),

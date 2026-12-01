@@ -1,3 +1,4 @@
+import 'chat_look.dart';
 import 'plugin_interface_theme.dart';
 import 'dart:async';
 import 'dart:io';
@@ -161,6 +162,11 @@ class TideTheme extends ChangeNotifier {
   // 薄荷绿是产品默认主题；其他颜色仅在用户主动选择后使用。
   String _name = 'mint';
   String _interfaceTheme = 'default';
+  ChatLook _savedChatLook = ChatLook.defaults;
+  ChatLook _appliedChatLook = ChatLook.defaults;
+  ChatLook get savedChatLook => _savedChatLook;
+  ChatLook get chatLook =>
+      usesMessagingLayout ? ChatLook.defaults : _appliedChatLook;
   String get interfaceTheme => _interfaceTheme;
   bool get isWechat => _interfaceTheme == 'wechat';
   bool get isQq => _interfaceTheme == 'qq';
@@ -177,6 +183,35 @@ class TideTheme extends ChangeNotifier {
     await DBManager().insertKV('interface_theme', value);
     _interfaceTheme = value;
     notifyListeners();
+  }
+
+  Future<void> saveChatLookDraft(ChatLook look) async {
+    await DBManager().insertKV(ChatLook.draftStorageKey, look.encode());
+    _savedChatLook = look;
+  }
+
+  Future<void> applyChatLook(ChatLook look) async {
+    await DBManager().applySkyTideChatLook(look);
+    _savedChatLook = look;
+    _appliedChatLook = look;
+    _interfaceTheme = 'default';
+    notifyListeners();
+  }
+
+  void configureChatLookPreview(TideTheme source, ChatLook look) {
+    configureBackgroundPreview(
+      source,
+      path: source.globalBackground,
+      opacity: source.globalBackgroundOpacity,
+      enableLiquidGlass: source.enableLiquidGlass,
+      notify: false,
+    );
+    _interfaceTheme = 'default';
+    _savedChatLook = look;
+    _appliedChatLook = look;
+    _pluginTheme = source._pluginTheme;
+    _pluginThemeRoot = source._pluginThemeRoot;
+    _pluginThemeRevision = source._pluginThemeRevision;
   }
 
   ThemeMode _mode = ThemeMode.system; // 跟随系统，用户可手动切日/夜
@@ -647,6 +682,9 @@ class TideTheme extends ChangeNotifier {
         const Duration(seconds: 5),
       );
       final style = settings['interface_theme'];
+      _appliedChatLook = ChatLook.decode(settings[ChatLook.storageKey]);
+      final draft = settings[ChatLook.draftStorageKey];
+      _savedChatLook = draft == null ? _appliedChatLook : ChatLook.decode(draft);
       _interfaceTheme = const {'wechat', 'qq', 'telegram'}.contains(style)
           ? style!
           : 'default';

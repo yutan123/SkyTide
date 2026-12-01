@@ -1,3 +1,4 @@
+import 'tide_glass_island.dart';
 import 'android_selection_menu.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -712,18 +713,9 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
     return TideBackground(
       child: Scaffold(
         backgroundColor: Colors.transparent,
-        appBar: AppBar(
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          title: Text(
-            '高级设置',
-            style: TextStyle(
-              fontFamily: 'TideFont',
-              color: theme.textStrong,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          iconTheme: IconThemeData(color: theme.iconMuted),
+        appBar: tidePageHeader(
+          context,
+          title: '高级设置',
         ),
         body: ListView(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
@@ -1034,17 +1026,9 @@ class LogHistoryPage extends StatelessWidget {
     return TideBackground(
       child: Scaffold(
         backgroundColor: Colors.transparent,
-        appBar: AppBar(
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          title: Text(
-            '历史日志',
-            style: TextStyle(
-              fontFamily: 'TideFont',
-              color: theme.textStrong,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
+        appBar: tidePageHeader(
+          context,
+          title: '历史日志',
         ),
         body: FutureBuilder<List<AppLogSession>>(
           future: AppLogService.instance.history(),

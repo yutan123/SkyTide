@@ -619,17 +619,24 @@ class _FutureTaskEditorState extends State<_FutureTaskEditor> {
   @override
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
+    final title = widget.task == null ? '添加未来任务' : '编辑未来任务';
     return TideBackground(
         child: Scaffold(
       backgroundColor: Colors.transparent,
-      appBar: AppBar(
-          title: Text(widget.task == null ? '添加未来任务' : '编辑未来任务'),
-          backgroundColor: Colors.transparent,
-          leading: FutureTaskButton(
-              tooltip: '返回',
-              foregroundColor: theme.textStrong,
-              onPressed: () => Navigator.maybePop(context),
-              child: const Icon(Icons.arrow_back_rounded, size: 22))),
+      appBar: !theme.usesMessagingLayout
+          ? TideGlassIslandHeader(
+              title: title,
+              onBack: () => Navigator.maybePop(context),
+            )
+          : AppBar(
+              title: Text(title),
+              backgroundColor: Colors.transparent,
+              leading: FutureTaskButton(
+                  tooltip: '返回',
+                  foregroundColor: theme.textStrong,
+                  onPressed: () => Navigator.maybePop(context),
+                  child: const Icon(Icons.arrow_back_rounded, size: 22)),
+            ),
       body: Form(
           key: _form,
           child: ListView(padding: const EdgeInsets.all(20), children: [

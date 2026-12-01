@@ -1,3 +1,4 @@
+import 'tide_glass_island.dart';
 import 'android_selection_menu.dart';
 import 'dart:io';
 
@@ -153,14 +154,15 @@ class _StickerManagerPageState extends State<StickerManagerPage> {
     return TideBackground(
       child: Scaffold(
         backgroundColor: Colors.transparent,
-        appBar: AppBar(
-            title:
-                const Text('表情包管理', style: TextStyle(fontFamily: 'TideFont')),
-            actions: [
+        appBar: tidePageHeader(
+          context,
+          title: '表情包管理',
+          actions: [
               IconButton(
                   onPressed: _add,
                   icon: const Icon(Icons.add_photo_alternate_rounded))
-            ]),
+            ],
+        ),
         body: _loading
             ? Center(child: CircularProgressIndicator(color: theme.primary))
             : _items.isEmpty

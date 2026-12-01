@@ -1,13 +1,20 @@
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:skytide/bot_data_page.dart';
+import 'package:skytide/bot_reference_images_page.dart';
 import 'package:skytide/db.dart';
 import 'package:skytide/future_tasks_page.dart';
 import 'package:skytide/interface_theme_page.dart';
+import 'package:skytide/legal_pages.dart';
 import 'package:skytide/theme.dart';
 import 'package:skytide/tide_glass_island.dart';
 import 'package:skytide/tide_liquid_glass.dart';
 import 'package:skytide/ui_create_bot.dart';
+import 'package:skytide/ui_space_square.dart';
 import 'package:skytide/world_book_detail_page.dart';
 
 import 'support/sqlite_bridge.dart';
@@ -26,10 +33,26 @@ class _TestTheme extends TideTheme {
   bool get usesMessagingLayout => messaging;
 }
 
+class _ReferenceWallpaperTheme extends _TestTheme {
+  _ReferenceWallpaperTheme(this.file) : super(background: true);
+
+  final File file;
+
+  @override
+  String get globalBackground => file.path;
+
+  @override
+  bool get isGlobalBackgroundReady => true;
+
+  @override
+  ImageProvider<Object> get globalBackgroundImage => FileImage(file);
+}
+
 Widget _app(TideTheme theme, Widget page, {double top = 0}) {
   return SkyTideThemeProvider(
     theme: theme,
     child: MaterialApp(
+      theme: ThemeData(pageTransitionsTheme: tidePageTransitionsTheme),
       builder: (context, child) => MediaQuery(
         data: MediaQuery.of(
           context,
@@ -65,23 +88,159 @@ void main() {
   final back = find.byTooltip('Back');
   final islands = find.byType(TideGlassIsland);
 
-  double titleOpacity(WidgetTester tester, String title) => tester
-      .widget<Opacity>(
-        find
-            .ancestor(of: find.text(title), matching: find.byType(Opacity))
-            .first,
-      )
-      .opacity;
+  testWidgets(
+    'standard page header preserves trailing actions on narrow screens',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      var actions = 0;
+      await tester.pumpWidget(
+        _app(
+          _TestTheme(background: true),
+          Builder(
+            builder: (context) => Scaffold(
+              appBar: tidePageHeader(
+                context,
+                title: '这是一个很长的动态详情测试标题',
+                islandAction: TideGlassIsland(
+                  onPressed: () => actions++,
+                  child: const Text('发布'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(islands, findsNWidgets(3));
+      expect(find.byType(TideLiquidGlass), findsNWidgets(3));
+      await tester.tap(find.text('发布'));
+      expect(actions, 1);
+      expect(tester.takeException(), isNull);
+      await tester.tap(back);
+      await tester.pumpAndSettle();
+      expect(find.text('open'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'required agreement shows its title island without a back button',
+    (tester) async {
+      await tester.pumpWidget(
+        _app(_TestTheme(), const LegalAgreementPage(requiredAcceptance: true)),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(islands, findsOneWidget);
+      expect(back, findsNothing);
+    },
+  );
+
+  testWidgets('wallpaper glass is applied to the Space vital shortcut only', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _app(_TestTheme(background: true), const SpacePage(previewOnly: true)),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 550));
+    expect(
+      find.descendant(
+        of: find.byType(VitalMetricCard),
+        matching: find.byType(TideLiquidGlass),
+      ),
+      findsOneWidget,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpWidget(
+      _app(
+        _TestTheme(background: true),
+        const Scaffold(
+          body: Center(
+            child: SizedBox.square(
+              dimension: 200,
+              child: VitalMetricCard(data: {}, index: 0),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 550));
+    expect(find.byType(VitalMetricCard), findsOneWidget);
+    expect(find.byType(TideLiquidGlass), findsNothing);
+  });
+
+  testWidgets('bot creation hints increase contrast with a wallpaper', (
+    tester,
+  ) async {
+    Future<Color?> hintColor(bool wallpaper) async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(
+        _app(_TestTheme(background: wallpaper), const CreateBotPage()),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 550));
+      return tester
+          .widget<TextField>(find.byType(TextField).first)
+          .decoration
+          ?.hintStyle
+          ?.color;
+    }
+
+    final noWallpaper = await hintColor(false);
+    final wallpaper = await hintColor(true);
+    expect(
+      wallpaper!.computeLuminance(),
+      lessThan(noWallpaper!.computeLuminance()),
+    );
+  });
+
+  testWidgets('short header titles have the same capsule minimum', (
+    tester,
+  ) async {
+    Future<Size> size(String title) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            appBar: TideGlassIslandHeader(title: title, onBack: () {}),
+          ),
+        ),
+      );
+      return tester.getSize(islands.last);
+    }
+
+    expect(await size('插件'), const Size(92, 48));
+    expect(await size('主题'), const Size(92, 48));
+    expect((await size('添加未来任务')).width, greaterThan(92));
+    expect(tester.getSize(islands.first), const Size.square(48));
+  });
 
   testWidgets('theme picker changes only its toolbar in SkyTide', (
     tester,
   ) async {
-    await tester.pumpWidget(_app(TideTheme(), const InterfaceThemePage()));
+    await tester.pumpWidget(
+      _app(_TestTheme(background: true), const InterfaceThemePage()),
+    );
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
     expect(find.byType(AppBar), findsNothing);
     expect(islands, findsNWidgets(2));
     expect(find.text('界面风格'), findsOneWidget);
+    expect(find.byType(TideLiquidGlass), findsNWidgets(2));
+    expect(
+      find.descendant(
+        of: find.byType(ListView),
+        matching: find.byType(TideLiquidGlass),
+      ),
+      findsNothing,
+    );
     await tester.tap(find.text('Telegram').first);
     await tester.pumpAndSettle();
     expect(find.byType(ListView), findsOneWidget);
@@ -122,7 +281,7 @@ void main() {
         .controller!;
     scroll.jumpTo(105);
     await tester.pumpAndSettle();
-    expect(titleOpacity(tester, 'TA的数据'), 0);
+    expect(tester.getBottomLeft(find.text('TA的数据')).dy, lessThan(0));
     expect(tester.getRect(back), original);
     scroll.jumpTo(0);
     await tester.pumpAndSettle();
@@ -145,10 +304,10 @@ void main() {
       final detailScroll = tester
           .widget<CustomScrollView>(find.byType(CustomScrollView))
           .controller!;
-      if (detailScroll.position.maxScrollExtent > 62) {
-        detailScroll.jumpTo(75);
+      if (detailScroll.position.maxScrollExtent > 95) {
+        detailScroll.jumpTo(95);
         await tester.pumpAndSettle();
-        expect(titleOpacity(tester, vitalTitles[i]), 0);
+        expect(tester.getBottomLeft(find.text(vitalTitles[i])).dy, lessThan(0));
         expect(tester.getRect(back), original);
       }
       await tester.tap(back);
@@ -189,7 +348,7 @@ void main() {
       expect(scroll.position.maxScrollExtent, greaterThan(62));
       scroll.jumpTo(95);
       await tester.pumpAndSettle();
-      expect(titleOpacity(tester, '未来任务'), 0);
+      expect(tester.getBottomLeft(find.text('未来任务')).dy, lessThan(0));
       expect(tester.getRect(back), backRect);
       expect(tester.getRect(refresh), refreshRect);
       expect(refresh.hitTestable(), findsOneWidget);
@@ -198,9 +357,60 @@ void main() {
         await tester.pump();
       });
       await _untilVisible(tester, find.text('还没有未来任务'));
+      await tester.runAsync(() async {
+        await tester.tap(find.text('添加任务'));
+        await tester.pump();
+      });
+      await tester.pumpAndSettle();
+      expect(find.byType(AppBar), findsNothing);
+      expect(find.text('添加未来任务'), findsOneWidget);
+      expect(islands, findsNWidgets(2));
+      await tester.runAsync(() async {
+        await tester.tap(back);
+        await tester.pump();
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+      });
+      await tester.pumpAndSettle();
       await tester.tap(back);
       await tester.pumpAndSettle();
       expect(find.text('open'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'reference images page renders the global wallpaper behind the floating toolbar',
+    (tester) async {
+      final sqlite = SqliteBridge();
+      final wallpaper = File('assets/images/logo.png').absolute;
+      await tester.runAsync(() async {
+        await sqlite.open();
+        addTearDown(sqlite.close);
+        await tester.pumpWidget(
+          _app(
+            _ReferenceWallpaperTheme(wallpaper),
+            const BotReferenceImagesPage(),
+          ),
+        );
+        await tester.tap(find.text('open'));
+        await tester.pump();
+      });
+      await _untilVisible(tester, find.text('暂无机器人'));
+      expect(find.text('生图参考图'), findsOneWidget);
+      expect(islands, findsNWidgets(2));
+      expect(
+        find.byWidgetPredicate(
+          (widget) => widget is Image && widget.image == FileImage(wallpaper),
+        ),
+        findsOneWidget,
+      );
+      final pageScaffold = find.descendant(
+        of: find.byType(BotReferenceImagesPage),
+        matching: find.byType(Scaffold),
+      );
+      expect(
+        tester.widget<Scaffold>(pageScaffold).backgroundColor,
+        Colors.transparent,
+      );
     },
   );
 
@@ -274,6 +484,91 @@ void main() {
     expect(taps, 1);
   });
 
+  testWidgets(
+    'predictive back moves frost with the card and restores refraction',
+    (tester) async {
+      const fieldKey = ValueKey('glass-field');
+      await tester.pumpWidget(
+        _app(
+          _TestTheme(background: true),
+          const Scaffold(
+            body: Align(
+              alignment: Alignment(.35, -.4),
+              child: SizedBox(
+                width: 240,
+                child: TideLiquidGlass.base(child: TextField(key: fieldKey)),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      final shader = find.byType(AdaptiveGlass);
+      final card = find.byType(TideLiquidGlass);
+      final field = find.byKey(fieldKey);
+      final fieldState = tester.element(field);
+      final rest = tester.getRect(card);
+      expect(
+        tester.widget<AdaptiveGlass>(shader).quality,
+        GlassQuality.standard,
+      );
+
+      Future<Object?> gesture(String method, [Object? arguments]) async {
+        const channel = SystemChannels.backGesture;
+        Object? result;
+        await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+          channel.name,
+          channel.codec.encodeMethodCall(MethodCall(method, arguments)),
+          (reply) => result = channel.codec.decodeEnvelope(reply!),
+        );
+        return result;
+      }
+
+      Future<void> start() async {
+        expect(
+          await gesture('startBackGesture', {
+            'touchOffset': [5.0, 300.0],
+            'progress': 0.0,
+            'swipeEdge': 0,
+          }),
+          isTrue,
+        );
+        await gesture('updateBackGestureProgress', {
+          'touchOffset': [200.0, 300.0],
+          'progress': .55,
+          'swipeEdge': 0,
+        });
+      }
+
+      await start();
+      await tester.pump();
+      final frost = find.descendant(
+        of: card,
+        matching: find.byType(BackdropFilter),
+      );
+      expect(shader, findsNothing);
+      expect(frost, findsOneWidget);
+      expect(tester.getRect(card), isNot(rest));
+      expect(tester.getRect(frost), tester.getRect(card));
+      expect(tester.element(field), same(fieldState));
+
+      await gesture('cancelBackGesture');
+      await tester.pumpAndSettle();
+      expect(tester.getRect(card), rest);
+      expect(shader, findsOneWidget);
+      expect(tester.element(field), same(fieldState));
+
+      await start();
+      await tester.pump();
+      await gesture('commitBackGesture');
+      await tester.pumpAndSettle();
+      expect(card, findsNothing);
+      expect(find.text('open'), findsOneWidget);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
   testWidgets('world book scrolls beneath shade and keeps only back active', (
     tester,
   ) async {
@@ -313,9 +608,9 @@ void main() {
     final scroll = tester
         .widget<CustomScrollView>(find.byType(CustomScrollView))
         .controller!;
-    final actionsOpacity = find
-        .ancestor(of: tasks, matching: find.byType(Opacity))
-        .first;
+    final tasksStart = tester.getTopLeft(tasks);
+    final title = find.text('世界书');
+    final titleStart = tester.getTopLeft(title);
     final shade = find.descendant(
       of: find.byType(TideGlassIslandHeader),
       matching: find.byWidgetPredicate(
@@ -324,21 +619,19 @@ void main() {
             (w.decoration as BoxDecoration).gradient != null,
       ),
     );
-    expect(tester.widget<Opacity>(actionsOpacity).opacity, 1);
-    expect(shade, findsNothing);
+    expect(shade, findsOneWidget);
 
     scroll.jumpTo(24);
     await tester.pump();
-    expect(
-      tester.widget<Opacity>(actionsOpacity).opacity,
-      inExclusiveRange(0, 1),
-    );
+    expect(tester.getTopLeft(tasks), tasksStart.translate(0, -24));
+    expect(tester.getTopLeft(title), titleStart.translate(0, -24));
     expect(shade, findsOneWidget);
     expect(tester.getRect(back), original);
 
     scroll.jumpTo(100);
     await tester.pumpAndSettle();
-    expect(tester.widget<Opacity>(actionsOpacity).opacity, 0);
+    expect(tester.getBottomLeft(tasks).dy, lessThan(0));
+    expect(tester.getBottomLeft(title).dy, lessThan(0));
     expect(tasks.hitTestable(), findsNothing);
     expect(tester.getRect(back), original);
     expect(shade, findsOneWidget);

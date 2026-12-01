@@ -1262,6 +1262,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                     ),
                   ],
                 ),
+                if (_failureIds.contains(id)) const SizedBox(height: 4),
                 Row(
                   children: [
                     SizedBox(
@@ -1455,17 +1456,25 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
 
   Widget _failureButton(String id, String name) {
     final colors = Theme.of(context).colorScheme;
-    return IconButton.filled(
+    return IconButton(
       tooltip: '插件异常日志',
       style: IconButton.styleFrom(
-        backgroundColor: colors.error,
-        foregroundColor: colors.onError,
-        minimumSize: const Size.square(32),
+        fixedSize: const Size.square(36),
+        minimumSize: Size.zero,
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         padding: EdgeInsets.zero,
       ),
       onPressed: () => _showFailureLogs(id, name),
-      icon: const Icon(Icons.report_gmailerrorred_rounded, size: 19),
+      icon: Container(
+        width: 24,
+        height: 24,
+        decoration: BoxDecoration(color: colors.error, shape: BoxShape.circle),
+        child: Icon(
+          Icons.report_gmailerrorred_rounded,
+          size: 15,
+          color: colors.onError,
+        ),
+      ),
     );
   }
 
@@ -1828,17 +1837,14 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
     final theme = TideTheme.of(context);
     final tabs = PreferredSize(
       preferredSize: const Size.fromHeight(64),
-      child: ColoredBox(
-        color: theme.pageBackground,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 2, 20, 14),
-          child: _tabs(),
-        ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 2, 20, 14),
+        child: _tabs(),
       ),
     );
     final floating = !theme.usesMessagingLayout;
     final page = Scaffold(
-      backgroundColor: floating ? Colors.transparent : theme.pageBackground,
+      backgroundColor: Colors.transparent,
       appBar: floating
           ? TideGlassIslandHeader(
               title: '插件',
@@ -1848,49 +1854,46 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
             )
           : AppBar(
               title: const Text('插件'),
-              backgroundColor: theme.pageBackground,
+              backgroundColor: Colors.transparent,
+              scrolledUnderElevation: 0,
               bottom: tabs,
             ),
       body: SizedBox.expand(
-        child: ColoredBox(
-          color: theme.pageBackground,
-          child: _tab == 1
-              ? _marketBody()
-              : _loading
-              ? const Center(child: CircularProgressIndicator())
-              : _error != null
-              ? Center(
-                  child: TextButton(
-                    onPressed: _reload,
-                    child: Text('加载失败，点击重试：$_error'),
-                  ),
-                )
-              : Column(
-                  children: [
-                    Expanded(
-                      child: _plugins.isEmpty
-                          ? const Center(child: Text('暂无已安装插件'))
-                          : RefreshIndicator(
-                              onRefresh: _refreshAll,
-                              child: ListView.separated(
-                                physics: const AlwaysScrollableScrollPhysics(),
-                                padding: const EdgeInsets.fromLTRB(
-                                  16,
-                                  12,
-                                  16,
-                                  96,
-                                ),
-                                itemCount: _plugins.length,
-                                separatorBuilder: (_, __) =>
-                                    const SizedBox(height: 12),
-                                itemBuilder: (_, index) =>
-                                    _card(_plugins[index]),
-                              ),
-                            ),
-                    ),
-                  ],
+        child: _tab == 1
+            ? _marketBody()
+            : _loading
+            ? const Center(child: CircularProgressIndicator())
+            : _error != null
+            ? Center(
+                child: TextButton(
+                  onPressed: _reload,
+                  child: Text('加载失败，点击重试：$_error'),
                 ),
-        ),
+              )
+            : Column(
+                children: [
+                  Expanded(
+                    child: _plugins.isEmpty
+                        ? const Center(child: Text('暂无已安装插件'))
+                        : RefreshIndicator(
+                            onRefresh: _refreshAll,
+                            child: ListView.separated(
+                              physics: const AlwaysScrollableScrollPhysics(),
+                              padding: const EdgeInsets.fromLTRB(
+                                16,
+                                12,
+                                16,
+                                96,
+                              ),
+                              itemCount: _plugins.length,
+                              separatorBuilder: (_, __) =>
+                                  const SizedBox(height: 12),
+                              itemBuilder: (_, index) => _card(_plugins[index]),
+                            ),
+                          ),
+                  ),
+                ],
+              ),
       ),
       floatingActionButton: _tab == 0
           ? FloatingActionButton(
@@ -1903,6 +1906,6 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
             )
           : null,
     );
-    return floating ? TideBackground(child: page) : page;
+    return TideBackground(child: page);
   }
 }

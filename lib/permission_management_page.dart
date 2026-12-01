@@ -1,3 +1,4 @@
+import 'tide_glass_island.dart';
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'device_capability_service.dart';
@@ -194,19 +195,16 @@ class _PermissionManagementPageState extends State<PermissionManagementPage>
     return TideBackground(
         child: Scaffold(
       backgroundColor: Colors.transparent,
-      appBar: AppBar(
-          title: const Text('权限管理', style: TextStyle(fontFamily: 'TideFont')),
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          leading: IconButton(
-              icon: const Icon(Icons.arrow_back_ios_rounded),
-              onPressed: () => Navigator.pop(context)),
-          actions: [
+      appBar: tidePageHeader(
+        context,
+        title: '权限管理',
+        actions: [
             IconButton(
                 tooltip: '刷新权限状态',
                 onPressed: _refresh,
                 icon: const Icon(Icons.refresh_rounded))
-          ]),
+          ],
+      ),
       body: ListView(
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 32),
           children: [

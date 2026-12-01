@@ -37,9 +37,9 @@ class TideAutoBackup(private val context: Context, messenger: BinaryMessenger,
     private var lockFile: RandomAccessFile? = null
     private var lock: FileLock? = null
     private val relative = "${Environment.DIRECTORY_DOWNLOADS}/SkyTide/backup/"
-    private val pattern = Regex("SkyTide-backup-\\d{4}-\\d{2}-\\d{2}\\.zip")
     private val metadata = context.getSharedPreferences("auto_backup_files", Context.MODE_PRIVATE)
     private fun collection(): Uri = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+    private fun archiveUri(id: Long): Uri = ContentUris.withAppendedId(collection(), id)
     init {
         channel.setMethodCallHandler { call, result ->
             if (call.method == "ready") { result.success(null); ready?.invoke(); return@setMethodCallHandler }
@@ -66,42 +66,46 @@ class TideAutoBackup(private val context: Context, messenger: BinaryMessenger,
                         "unlock" -> { release(); null }
                         "list" -> list()
                         "publish" -> {
+                            check(lock != null) { "发布备份前必须取得备份锁" }
                             check(Build.VERSION.SDK_INT >= 29) { "自动备份到下载目录需要 Android 10 或更新版本" }
                             val name = requireNotNull(call.argument<String>("name"))
-                            require(pattern.matches(name))
+                            require(TideAutoBackupRotation.dayOf(name) != null)
                             val file = File(requireNotNull(call.argument<String>("path"))).canonicalFile
-                            require(file.isFile && file.path.startsWith(context.cacheDir.canonicalPath + File.separator))
+                            require(file.isFile && file.length() > 0 && file.path.startsWith(context.cacheDir.canonicalPath + File.separator))
                             val values = ContentValues().apply {
                                 put(MediaStore.Downloads.DISPLAY_NAME, name)
                                 put(MediaStore.Downloads.MIME_TYPE, "application/zip")
                                 put(MediaStore.Downloads.RELATIVE_PATH, relative)
                                 put(MediaStore.Downloads.IS_PENDING, 1)
                             }
-                            val previous = list().filter { it["name"] == name }
                             val uri = requireNotNull(context.contentResolver.insert(collection(), values))
                             try {
-                                context.contentResolver.openOutputStream(uri, "w")!!.use { output ->
-                                    file.inputStream().use { it.copyTo(output, 65536) }
+                                val output = checkNotNull(context.contentResolver.openOutputStream(uri, "w")) { "无法写入备份" }
+                                output.use {
+                                    check(file.inputStream().use { input -> input.copyTo(output, 65536) } == file.length()) { "备份写入不完整" }
                                 }
                                 check(context.contentResolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null) > 0) { "发布自动备份失败" }
-                                metadata.edit().putString(uri.toString(), JSONArray(call.argument<List<String>>("selected") ?: emptyList<String>()).toString()).commit()
                             } catch (e: Exception) {
-                                context.contentResolver.delete(uri, null, null); throw e
+                                runCatching { context.contentResolver.delete(uri, null, null) }
+                                throw e
                             }
-                            previous.forEach {
-                                val oldUri = it["uri"] as String
-                                check(context.contentResolver.delete(Uri.parse(oldUri), null, null) > 0) { "替换当天备份失败" }
-                                metadata.edit().remove(oldUri).apply()
-                            }
-                            check(context.contentResolver.update(uri, ContentValues().apply {
-                                put(MediaStore.Downloads.DISPLAY_NAME, name)
-                            }, null, null) > 0) { "更新备份文件名失败" }
+                            metadata.edit().putString(archiveUri(ContentUris.parseId(uri)).toString(),
+                                JSONArray(call.argument<List<String>>("selected") ?: emptyList<String>()).toString()).apply()
                             null
                         }
-                        "delete" -> { remove(requireNotNull(call.argument<String>("uri"))); null }
+                        "delete" -> {
+                            check(lock != null) { "删除备份前必须取得备份锁" }
+                            val uri = requireNotNull(call.argument<String>("uri"))
+                            val entry = entries().find { archiveUri(it.id).toString() == uri }
+                            requireNotNull(entry) { "仅能管理本应用的自动备份" }
+                            remove(entry)
+                            null
+                        }
                         "prune" -> {
-                            val keep = requireNotNull(call.argument<Int>("keep")); require(keep in 1..100)
-                            list().drop(keep).forEach { remove(it["uri"] as String) }; null
+                            check(lock != null) { "清理备份前必须取得备份锁" }
+                            val keep = requireNotNull(call.argument<Int>("keep"))
+                            TideAutoBackupRotation.expired(entries(), keep).forEach(::remove)
+                            null
                         }
                         "open" -> {
                             val uri = requireNotNull(call.argument<String>("uri"))
@@ -116,28 +120,33 @@ class TideAutoBackup(private val context: Context, messenger: BinaryMessenger,
             }
         }
     }
-    private fun list(): List<Map<String, Any>> {
+    private fun entries(): List<TideAutoBackupRotation.Entry> {
         if (Build.VERSION.SDK_INT < 29) return emptyList()
-        val rows = mutableListOf<Map<String, Any>>()
+        val rows = mutableListOf<TideAutoBackupRotation.Entry>()
         val cols = arrayOf(MediaStore.Downloads._ID, MediaStore.Downloads.DISPLAY_NAME, MediaStore.Downloads.SIZE,
             MediaStore.Downloads.DATE_ADDED, MediaStore.Downloads.OWNER_PACKAGE_NAME)
         context.contentResolver.query(collection(), cols,
             "${MediaStore.Downloads.RELATIVE_PATH} = ? AND ${MediaStore.Downloads.IS_PENDING} = 0", arrayOf(relative),
-            "${MediaStore.Downloads.DATE_ADDED} DESC, ${MediaStore.Downloads._ID} DESC")?.use { c ->
+            null)?.use { c ->
             while (c.moveToNext()) {
-                val name = c.getString(1)
-                if (!pattern.matches(name) || c.getString(4) != context.packageName) continue
-                val uri = ContentUris.withAppendedId(collection(), c.getLong(0)).toString()
-                rows.add(mapOf("uri" to uri, "name" to name, "size" to c.getLong(2), "created" to c.getLong(3) * 1000,
-                    "contents" to (metadata.getString(uri, null) ?: "[]")))
+                val name = c.getString(1) ?: continue
+                TideAutoBackupRotation.entry(c.getLong(0), name, c.getString(4), context.packageName,
+                    c.getLong(3) * 1000, c.getLong(2))?.let(rows::add)
             }
-        }
+        } ?: error("无法读取系统备份目录")
         return rows
     }
-    private fun remove(uri: String) {
-        require(list().any { it["uri"] == uri }) { "仅能管理本应用的自动备份" }
-        check(context.contentResolver.delete(Uri.parse(uri), null, null) > 0) { "删除备份失败" }
-        metadata.edit().remove(uri).apply()
+    private fun list(): List<Map<String, Any>> = TideAutoBackupRotation.newestFirst(entries()).map { entry ->
+        val uri = archiveUri(entry.id).toString()
+        mapOf("uri" to uri, "name" to entry.name, "size" to entry.size, "date" to entry.day.toString(),
+            "created" to entry.created, "contents" to (metadata.getString(uri, null) ?: "[]"))
+    }
+    private fun remove(entry: TideAutoBackupRotation.Entry) {
+        val uri = archiveUri(entry.id)
+        check(context.contentResolver.delete(uri, null, null) > 0 || entries().none { it.id == entry.id }) {
+            "删除备份失败：${entry.name}"
+        }
+        metadata.edit().remove(uri.toString()).apply()
     }
     private fun release() { lock?.release(); lock = null; lockFile?.close(); lockFile = null }
     fun dispose() { channel.setMethodCallHandler(null); executor.execute { release() }; executor.shutdown() }

@@ -1,3 +1,4 @@
+import 'tide_glass_island.dart';
 import 'builtin_generation_settings.dart';
 import 'chat_api_endpoint.dart';
 import 'chat_provider_cache.dart';
@@ -1715,16 +1716,10 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
     return TideBackground(
       child: Scaffold(
         backgroundColor: Colors.transparent,
-        appBar: AppBar(
-          title: const Text('普通设置', style: TextStyle(fontFamily: 'TideFont')),
-          backgroundColor: theme.isWechat
-              ? theme.wechatBar
-              : Colors.transparent,
-          elevation: 0,
-          leading: IconButton(
-            icon: const Icon(Icons.arrow_back_ios_rounded),
-            onPressed: () => Navigator.pop(context),
-          ),
+        appBar: tidePageHeader(
+          context,
+          title: '普通设置',
+          legacyBackground: theme.isWechat ? theme.wechatBar : Colors.transparent,
         ),
         body: ListView(
           padding: theme.isWechat
@@ -2433,16 +2428,10 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
     return TideBackground(
       child: Scaffold(
         backgroundColor: Colors.transparent,
-        appBar: AppBar(
-          title: const Text('通知管理', style: TextStyle(fontFamily: 'TideFont')),
-          backgroundColor: theme.isWechat
-              ? theme.wechatBar
-              : Colors.transparent,
-          elevation: 0,
-          leading: IconButton(
-            icon: const Icon(Icons.arrow_back_ios_rounded),
-            onPressed: () => Navigator.pop(context),
-          ),
+        appBar: tidePageHeader(
+          context,
+          title: '通知管理',
+          legacyBackground: theme.isWechat ? theme.wechatBar : Colors.transparent,
         ),
         body: ListView(
           padding: theme.isWechat
@@ -4260,17 +4249,9 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
   Widget build(BuildContext context) => TideBackground(
     child: Scaffold(
       backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        title: const Text(
-          'API 设置',
-          style: TextStyle(fontWeight: FontWeight.w600, fontFamily: 'TideFont'),
-        ),
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_rounded, size: 20),
-          onPressed: () => Navigator.pop(context),
-        ),
+      appBar: tidePageHeader(
+        context,
+        title: 'API 设置',
         actions: [
           IconButton(
             icon: Icon(

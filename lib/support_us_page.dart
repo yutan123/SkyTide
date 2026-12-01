@@ -1,3 +1,4 @@
+import 'tide_glass_island.dart';
 import 'package:flutter/material.dart';
 
 import 'android_selection_menu.dart';
@@ -119,9 +120,9 @@ class _SupportUsPageState extends State<SupportUsPage> {
     return TideBackground(
       child: Scaffold(
         backgroundColor: Colors.transparent,
-        appBar: AppBar(
-          title: const Text('支持我们'),
-          backgroundColor: Colors.transparent,
+        appBar: tidePageHeader(
+          context,
+          title: '支持我们',
         ),
         body: SafeArea(
           top: false,

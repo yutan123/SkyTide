@@ -1,3 +1,4 @@
+import 'tide_glass_island.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -152,9 +153,9 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
     final theme = TideTheme.of(context);
     return Scaffold(
       backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        title: const Text('聊天背景图'),
+      appBar: tidePageHeader(
+        context,
+        title: '聊天背景图',
       ),
       body: _loading
           ? Center(child: CircularProgressIndicator(color: theme.primary))

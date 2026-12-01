@@ -1,3 +1,5 @@
+import 'chat_look.dart';
+import 'chat_look_widgets.dart';
 import 'tide_appearance_surface.dart';
 import 'platform_share_cover.dart';
 import 'package:flutter/material.dart';
@@ -34,7 +36,7 @@ class WebLinkCard extends StatelessWidget {
       child: tideAppearanceSurface(
         context,
         'card.link',
-        Container(
+        ChatLookCard(
           constraints: BoxConstraints(maxWidth: maxWidth),
           margin: const EdgeInsets.only(bottom: 8),
           decoration: BoxDecoration(
@@ -52,88 +54,102 @@ class WebLinkCard extends StatelessWidget {
             ],
           ),
           child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                // 左侧文字区域
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.link_rounded,
-                            size: 15,
-                            color: theme.primary,
-                          ),
-                          const SizedBox(width: 6),
-                          Flexible(
-                            child: Text(
-                              _extractDomain(data.url),
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: theme.textWeak,
-                                fontFamily: 'TideFont',
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+            padding: EdgeInsets.all(
+              theme.chatLook.size(ChatLookMetric.cardPadding, 14),
+            ),
+            child: LayoutBuilder(
+              builder: (context, constraints) => Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  // 左侧文字区域
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.link_rounded,
+                              size: 15,
+                              color: theme.primary,
                             ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        data.title,
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                          color: theme.textStrong,
-                          fontFamily: 'TideFont',
-                          height: 1.3,
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                _extractDomain(data.url),
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: chatLookCardText(
+                                    theme,
+                                    theme.textWeak,
+                                    muted: true,
+                                  ),
+                                  fontFamily: 'TideFont',
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
                         ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      if (data.description.isNotEmpty) ...[
-                        const SizedBox(height: 6),
+                        const SizedBox(height: 8),
                         Text(
-                          data.description,
+                          data.title,
                           style: TextStyle(
-                            fontSize: 12,
-                            color: theme.textWeak,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            color: chatLookCardText(theme, theme.textStrong),
                             fontFamily: 'TideFont',
-                            height: 1.4,
+                            height: 1.3,
                           ),
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                         ),
-                      ],
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 12),
-                // 右侧图标/图片区域
-                Container(
-                  width: 68,
-                  height: 68,
-                  decoration: BoxDecoration(
-                    color: theme.surfaceVariant,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: data.imageUrl != null && data.imageUrl!.isNotEmpty
-                      ? ClipRRect(
-                          borderRadius: BorderRadius.circular(14),
-                          child: _WebPreviewThumbnail(
-                            key: ValueKey(data.imageUrl),
-                            data: data,
-                            placeholder: _defaultIcon(theme),
+                        if (data.description.isNotEmpty) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            data.description,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: chatLookCardText(
+                                theme,
+                                theme.textWeak,
+                                muted: true,
+                              ),
+                              fontFamily: 'TideFont',
+                              height: 1.4,
+                            ),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
                           ),
-                        )
-                      : _defaultIcon(theme),
-                ),
-              ],
+                        ],
+                      ],
+                    ),
+                  ),
+                  if (!theme.chatLook.affects(ChatLookPart.card) ||
+                      constraints.maxWidth >= 150) ...[
+                    const SizedBox(width: 12),
+                    Container(
+                      width: 68,
+                      height: 68,
+                      decoration: BoxDecoration(
+                        color: theme.surfaceVariant,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: data.imageUrl != null && data.imageUrl!.isNotEmpty
+                          ? ClipRRect(
+                              borderRadius: BorderRadius.circular(14),
+                              child: _WebPreviewThumbnail(
+                                key: ValueKey(data.imageUrl),
+                                data: data,
+                                placeholder: _defaultIcon(theme),
+                              ),
+                            )
+                          : _defaultIcon(theme),
+                    ),
+                  ],
+                ],
+              ),
             ),
           ),
         ),
@@ -228,7 +244,7 @@ class VideoShareCard extends StatelessWidget {
         child: tideAppearanceSurface(
           context,
           'card.link',
-          Container(
+          ChatLookCard(
             width: width,
             margin: const EdgeInsets.only(bottom: 8),
             decoration: BoxDecoration(
@@ -270,7 +286,9 @@ class VideoShareCard extends StatelessWidget {
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.all(12),
+                  padding: EdgeInsets.all(
+                    theme.chatLook.size(ChatLookMetric.cardPadding, 12),
+                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -281,7 +299,7 @@ class VideoShareCard extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w600,
-                          color: theme.textStrong,
+                          color: chatLookCardText(theme, theme.textStrong),
                           fontFamily: 'TideFont',
                           height: 1.3,
                         ),
@@ -298,7 +316,11 @@ class VideoShareCard extends StatelessWidget {
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 fontSize: 11,
-                                color: theme.textWeak,
+                                color: chatLookCardText(
+                                  theme,
+                                  theme.textWeak,
+                                  muted: true,
+                                ),
                                 fontFamily: 'TideFont',
                               ),
                             ),
@@ -329,7 +351,7 @@ class VideoShareCard extends StatelessWidget {
               '封面暂不可用 · 点击打开',
               style: TextStyle(
                 fontSize: 11,
-                color: theme.textWeak,
+                color: chatLookCardText(theme, theme.textWeak, muted: true),
                 fontFamily: 'TideFont',
               ),
             ),

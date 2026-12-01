@@ -1,3 +1,4 @@
+import 'tide_glass_island.dart';
 import 'photo_image_provider.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -182,14 +183,13 @@ class _BotReferenceImagesPageState extends State<BotReferenceImagesPage> {
   @override
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
-    return Scaffold(
-      backgroundColor: theme.pageBackground,
-      appBar: AppBar(
-          title: const Text('生图参考图'),
-          backgroundColor: theme.pageBackground,
-          foregroundColor: theme.textStrong,
-          surfaceTintColor: Colors.transparent,
-          elevation: 0),
+    return TideBackground(
+      child: Scaffold(
+      backgroundColor: Colors.transparent,
+      appBar: tidePageHeader(
+        context,
+        title: '生图参考图',
+      ),
       body: _bots == null
           ? Center(child: CircularProgressIndicator(color: theme.primary))
           : _bots!.isEmpty
@@ -297,6 +297,7 @@ class _BotReferenceImagesPageState extends State<BotReferenceImagesPage> {
                     );
                   },
                 ),
+      ),
     );
   }
 }

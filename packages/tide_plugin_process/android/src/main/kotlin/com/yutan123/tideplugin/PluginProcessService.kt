@@ -125,12 +125,18 @@ open class PluginProcessService : Service() {
         }
 
         fun event(text: String) {
-            try { Wire.send(reply, text) }
+            try {
+                val event = JSONObject(text)
+                if (event.optString("type") == "ready") {
+                    event.put("workerPid", android.os.Process.myPid())
+                }
+                Wire.send(reply, event.toString())
+            }
             catch (_: Exception) { close() }
         }
 
         private fun fail(reason: String) {
-            if (!closed) event(JSONObject().put("type", "fatal").put("error", reason).toString())
+            if (!closed) event(JSONObject().put("type", "fatal").put("environment", true).put("error", reason).toString())
             close()
         }
 

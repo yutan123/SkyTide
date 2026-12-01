@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import 'plugin_error.dart';
 import 'plugin_operation.dart';
 import 'plugin_runtime.dart' show pluginWorker;
 import 'plugin_transport.dart';
@@ -62,7 +63,9 @@ class _Session {
       workerEntry: workerEntry,
       onClosed: () {
         if (_started && !_closed) {
-          unawaited(_fatal(_runtime.closeError ?? StateError('插件执行环境已退出')));
+          unawaited(
+            _fatal(_runtime.closeError ?? PluginEnvironmentError('插件执行环境已退出')),
+          );
         }
       },
     );
@@ -105,7 +108,7 @@ class _Session {
       );
       if (_closed) return;
       if (_runtime.closed) {
-        throw _runtime.closeError ?? StateError('插件执行环境已退出');
+        throw _runtime.closeError ?? PluginEnvironmentError('插件执行环境已退出');
       }
       _started = true;
       await _emit({'type': 'ready'});
@@ -116,7 +119,11 @@ class _Session {
 
   Future<void> _fatal(Object error) async {
     try {
-      await _emit({'type': 'fatal', 'error': error.toString()});
+      await _emit({
+        'type': 'fatal',
+        'error': error.toString(),
+        if (error is PluginEnvironmentError) 'environment': true,
+      });
     } catch (_) {
       // The Android owner may already have been detached.
     } finally {

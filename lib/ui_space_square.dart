@@ -1,3 +1,4 @@
+import 'tide_glass_island.dart';
 import 'user_profile_changes.dart';
 import 'android_selection_menu.dart';
 import 'life_schedule_service.dart';
@@ -365,6 +366,7 @@ class _SpacePageState extends State<SpacePage> {
                           key: ValueKey('diary_$_botId'),
                           botId: _botId,
                           botName: _botName,
+                          previewOnly: widget.previewOnly,
                         ),
                       ),
                     ] else
@@ -592,6 +594,7 @@ class _SpacePageState extends State<SpacePage> {
       ),
       child: VitalMetricCard(
         key: ValueKey('$_botId:$_vitalCardIndex'),
+        liquid: true,
         data: _vitalSigns ?? {},
         index: _vitalCardIndex,
         onTap: () async {
@@ -2091,7 +2094,14 @@ class _PublishFeedPageState extends State<_PublishFeedPage> {
       source: ImageSource.gallery,
       maxWidth: 1024,
     );
-    if (p != null) setState(() => _imagePath = p.path);
+    if (p != null && mounted) setState(() => _imagePath = p.path);
+  }
+
+  void _publish() {
+    final text = ctrl.text.trim();
+    if (text.isEmpty) return;
+    widget.onPublished(text, _imagePath);
+    Navigator.pop(context);
   }
 
   @override
@@ -2101,40 +2111,23 @@ class _PublishFeedPageState extends State<_PublishFeedPage> {
     return TideBackground(
       child: Scaffold(
         backgroundColor: Colors.transparent,
-        appBar: AppBar(
-          title: Text(
-            '发布动态',
-            style: TextStyle(
-              fontWeight: FontWeight.w700,
-              fontFamily: 'TideFont',
-              color: theme.onBackgroundStrong,
-            ),
-          ),
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          leading: IconButton(
-            icon: const Icon(Icons.arrow_back_ios_rounded, size: 20),
-            onPressed: () => Navigator.pop(context),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () {
-                final text = ctrl.text.trim();
-                if (text.isNotEmpty) {
-                  widget.onPublished(text, _imagePath);
-                  Navigator.pop(context);
-                }
-              },
-              child: Text(
-                '发布',
-                style: TextStyle(
-                  color: theme.primary,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  fontFamily: 'TideFont',
-                ),
+        appBar: tidePageHeader(
+          context,
+          title: '发布动态',
+          islandAction: TideGlassIsland(
+            accent: theme.primary,
+            onPressed: _publish,
+            child: Text(
+              '发布',
+              style: TextStyle(
+                color: theme.textStrong,
+                fontFamily: 'TideFont',
+                fontWeight: FontWeight.w700,
               ),
             ),
+          ),
+          actions: [
+            TextButton(onPressed: _publish, child: const Text('发布')),
           ],
         ),
         body: Column(
@@ -2207,32 +2200,22 @@ class _PublishFeedPageState extends State<_PublishFeedPage> {
               ),
             Padding(
               padding: const EdgeInsets.only(bottom: 16),
-              child: BouncyTap(
-                onTap: _pickImage,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 10,
-                  ),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(12),
-                    color: theme.primary.withValues(alpha: 0.1),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.image_rounded, size: 20, color: theme.primary),
-                      const SizedBox(width: 8),
-                      Text(
-                        '添加图片',
-                        style: TextStyle(
-                          color: theme.primary,
-                          fontFamily: 'TideFont',
-                          fontSize: 14,
-                        ),
+              child: TideGlassIsland(
+                accent: theme.primary,
+                onPressed: _pickImage,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.image_rounded, size: 20, color: theme.textStrong),
+                    const SizedBox(width: 8),
+                    Text(
+                      '添加图片',
+                      style: TextStyle(
+                        color: theme.textStrong,
+                        fontFamily: 'TideFont',
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -2715,18 +2698,9 @@ class _FeedDetailPageState extends State<_FeedDetailPage> {
     return TideBackground(
       child: Scaffold(
         backgroundColor: Colors.transparent,
-        appBar: AppBar(
-          title: Text(
-            '动态详情',
-            style: TextStyle(
-              fontWeight: FontWeight.w700,
-              fontFamily: 'TideFont',
-              color: theme.onBackgroundStrong,
-            ),
-          ),
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          iconTheme: IconThemeData(color: theme.onBackgroundWeak),
+        appBar: tidePageHeader(
+          context,
+          title: '动态详情',
         ),
         body: Column(
           children: [

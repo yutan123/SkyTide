@@ -1,3 +1,4 @@
+import 'chat_look.dart';
 import 'plugin_backup_data.dart';
 import 'plugin_failure_store.dart';
 import 'model_credentials.dart';
@@ -2279,6 +2280,8 @@ class DBManager {
   Future<Map<String, String>> readStartupAppearance() =>
       readPlainSettings(const [
         'interface_theme',
+        ChatLook.storageKey,
+        ChatLook.draftStorageKey,
         'theme_color',
         'theme_mode',
         'global_background_image',
@@ -2286,6 +2289,23 @@ class DBManager {
         'global_background_opacity',
         'enable_liquid_glass',
       ]);
+
+  Future<void> applySkyTideChatLook(ChatLook look) async {
+    final db = await database;
+    final encoded = look.encode();
+    await db.transaction((txn) async {
+      for (final entry in {
+        'interface_theme': 'default',
+        ChatLook.storageKey: encoded,
+        ChatLook.draftStorageKey: encoded,
+      }.entries) {
+        await txn.insert('kv_store', {
+          'key': entry.key,
+          'value': entry.value,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+    });
+  }
 
   Future<Map<String, String>> readPlainSettings(List<String> keys) async {
     if (keys.isEmpty) return const {};

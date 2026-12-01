@@ -57,7 +57,10 @@ class PluginProcessTransport {
     }
     _sessions[_token] = this;
     // Listen before the platform can report a startup failure.
-    final ready = _ready.future.timeout(PluginTimeouts.startup);
+    final ready = _ready.future.timeout(
+      PluginTimeouts.startup,
+      onTimeout: () => throw PluginEnvironmentError('插件独立进程启动超时'),
+    );
     try {
       await Future.wait<void>([
         _invoke('open', {
@@ -82,7 +85,15 @@ class PluginProcessTransport {
   }
 
   Future<void> _invoke(String method, Map<String, dynamic> message) async =>
-      bridge.send(method, _encode(message));
+      _send(method, _encode(message));
+
+  Future<void> _send(String method, String payload) async {
+    try {
+      await bridge.send(method, payload);
+    } catch (error) {
+      throw PluginEnvironmentError('插件进程通信中断：$error');
+    }
+  }
 
   void _event(Map event) {
     if (_closed) return;
@@ -90,7 +101,12 @@ class PluginProcessTransport {
       case 'ready':
         if (!_ready.isCompleted) _ready.complete();
       case 'fatal':
-        _fail(StateError(event['error'].toString()));
+        final error = event['error'].toString();
+        _fail(
+          event['environment'] == true
+              ? PluginEnvironmentError(error)
+              : StateError(error),
+        );
       case 'result':
         _timedOut.remove(event['id']);
         final pending = _pending.remove(event['id']);
@@ -193,10 +209,10 @@ class PluginProcessTransport {
 
   Future<void> _sendCall(String message) async {
     try {
-      await bridge.send('send', message);
+      await _send('send', message);
     } catch (error) {
       // Unlike a plugin result carrying an error, delivery failure is fatal.
-      _fail(StateError('插件进程通信中断：$error'));
+      _fail(error);
       rethrow;
     }
   }

@@ -1,3 +1,4 @@
+import 'tide_glass_island.dart';
 import 'android_selection_menu.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -122,10 +123,10 @@ class _LegalAgreementPageState extends State<LegalAgreementPage> {
         canPop: !widget.requiredAcceptance,
         child: Scaffold(
           backgroundColor: Colors.transparent,
-          appBar: AppBar(
-            automaticallyImplyLeading: !widget.requiredAcceptance,
-            title: const Text('用户协议与免责声明'),
-            backgroundColor: Colors.transparent,
+          appBar: tidePageHeader(
+            context,
+            title: '用户协议与免责声明',
+            showBack: !widget.requiredAcceptance,
           ),
           body: SafeArea(
             child: Column(
@@ -232,9 +233,9 @@ class SkyTideAboutPage extends StatelessWidget {
     return TideBackground(
       child: Scaffold(
         backgroundColor: Colors.transparent,
-        appBar: AppBar(
-          title: const Text('关于 SkyTide'),
-          backgroundColor: Colors.transparent,
+        appBar: tidePageHeader(
+          context,
+          title: '关于 SkyTide',
         ),
         body: SafeArea(
           child: Column(

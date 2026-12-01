@@ -125,7 +125,11 @@ class _CreateBotPageState extends State<CreateBotPage> {
             child: Container(
                 decoration: BoxDecoration(
                     color: theme.surface
-                        .withValues(alpha: theme.isDark ? 0.88 : 0.72),
+                        .withValues(
+                          alpha: theme.hasGlobalBackground
+                              ? 0.92
+                              : (theme.isDark ? 0.88 : 0.72),
+                        ),
                     borderRadius: BorderRadius.circular(14),
                     border: Border.all(color: theme.border, width: 0.5)),
                 child: TextField(
@@ -139,7 +143,13 @@ class _CreateBotPageState extends State<CreateBotPage> {
                     decoration: InputDecoration(
                         hintText: hint,
                         hintStyle: TextStyle(
-                            color: theme.textFaint,
+                            color: theme.hasGlobalBackground
+                                ? (ThemeData.estimateBrightnessForColor(
+                                            theme.surface) ==
+                                        Brightness.dark
+                                    ? const Color(0xFFE0E5EF)
+                                    : const Color(0xFF39445A))
+                                : theme.textFaint,
                             fontSize: 14,
                             fontFamily: 'TideFont'),
                         contentPadding: const EdgeInsets.all(16),
