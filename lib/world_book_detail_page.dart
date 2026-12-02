@@ -1813,16 +1813,18 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
               fontWeight: FontWeight.w700,
             ),
           ),
-          const SizedBox(height: 5),
-          Text(
-            searching ? '换一个关键词试试' : '点击右下角添加第一条记忆或设定',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: theme.textFaint,
-              fontFamily: 'TideFont',
-              fontSize: 12,
+          if (!searching) ...[
+            const SizedBox(height: 5),
+            Text(
+              '点击右下角添加第一条记忆或设定',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: theme.textFaint,
+                fontFamily: 'TideFont',
+                fontSize: 12,
+              ),
             ),
-          ),
+          ],
         ],
       ),
     );

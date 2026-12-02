@@ -2,6 +2,8 @@ import 'tide_glass_island.dart';
 import 'android_selection_menu.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
+
+import 'tide_button_feedback.dart';
 import 'live_log_view.dart';
 
 import 'package:flutter/services.dart';
@@ -166,10 +168,9 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
             const ListTile(title: Text('选择可使用此能力的机器人')),
             for (final bot in bots)
               ListTile(
-                title: Text(bot['name']?.toString() ?? '未命名机器人'),
-                subtitle: Text(bot['id']?.toString() ?? ''),
+                title: Text(_botPickerLabel(bot)),
                 onTap: () => Navigator.pop(context, bot['id']?.toString()),
-              ),
+              ).withTidePress,
           ],
         ),
       ),
@@ -281,10 +282,9 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
             for (final bot in bots)
               ListTile(
                 selected: bot['id']?.toString() == currentId,
-                title: Text(bot['name']?.toString() ?? '未命名机器人'),
-                subtitle: Text(bot['id']?.toString() ?? ''),
+                title: Text(_botPickerLabel(bot)),
                 onTap: () => Navigator.pop(context, bot['id']?.toString()),
-              ),
+              ).withTidePress,
           ],
         ),
       ),
@@ -444,6 +444,17 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
     }
   }
 
+  String _botPickerLabel(Map<String, dynamic> bot) {
+    String nameOf(Map<String, dynamic> entry) =>
+        entry['name']?.toString() ?? '未命名机器人';
+    final name = nameOf(bot);
+    final id = bot['id']?.toString() ?? '';
+    final isDuplicate = _bots.any(
+      (entry) => entry['id']?.toString() != id && nameOf(entry) == name,
+    );
+    return isDuplicate && id.isNotEmpty ? '$name · $id' : name;
+  }
+
   Future<String?> _chooseBot(String title, {String? selectedId}) =>
       showTideSheet<String>(
         context: context,
@@ -463,12 +474,11 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
                 ListTile(
                   selected: bot['id']?.toString() == selectedId,
                   title: Text(
-                    bot['name']?.toString() ?? '未命名机器人',
+                    _botPickerLabel(bot),
                     style: const TextStyle(fontFamily: 'TideFont'),
                   ),
-                  subtitle: Text(bot['id']?.toString() ?? ''),
                   onTap: () => Navigator.pop(context, bot['id']?.toString()),
-                ),
+                ).withTidePress,
             ],
           ),
         ),
@@ -523,7 +533,7 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
                     );
                     if (chosen != null) setLocal(() => botId = chosen);
                   },
-                ),
+                ).withTidePress,
                 SwitchListTile.adaptive(
                   contentPadding: EdgeInsets.zero,
                   title: const Text(
@@ -598,7 +608,7 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
                     ? const Icon(Icons.check_rounded)
                     : null,
                 onTap: () => Navigator.pop(context, url),
-              ),
+              ).withTidePress,
           ],
         ),
       ),
@@ -909,7 +919,7 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
                         Clipboard.setData(ClipboardData(text: url));
                         GlobalNotice.show('API Base URL 已复制');
                       },
-                    ),
+                    ).withTidePress,
                     if (_externalApiUrls.length > 1)
                       Align(
                         alignment: Alignment.centerLeft,
@@ -1057,7 +1067,7 @@ class LogHistoryPage extends StatelessWidget {
                   child: Row(
                     children: [
                       Expanded(
-                        child: InkWell(
+                        child: TideInkButton(
                           onTap: () => Navigator.push(
                             context,
                             MaterialPageRoute(

@@ -40,6 +40,7 @@ import 'ui_components.dart';
 import 'tide_liquid_glass.dart';
 import 'app_state.dart';
 import 'app_navigation.dart';
+import 'tide_button_feedback.dart';
 import 'db.dart';
 import 'future_task_scheduler.dart';
 
@@ -982,9 +983,7 @@ class _SkyTideAppState extends State<SkyTideApp> with WidgetsBindingObserver {
               scrolledUnderElevation: 0,
             ),
             useMaterial3: true,
-            splashColor: Colors.transparent,
-            highlightColor: Colors.transparent,
-          ),
+          ).withTideButtons(),
           darkTheme: ThemeData(
             switchTheme: tideTheme.usesMessagingLayout
                 ? SwitchThemeData(
@@ -1054,9 +1053,7 @@ class _SkyTideAppState extends State<SkyTideApp> with WidgetsBindingObserver {
               ),
             ),
             useMaterial3: true,
-            splashColor: Colors.transparent,
-            highlightColor: Colors.transparent,
-          ),
+          ).withTideButtons(),
           builder: (context, child) {
             final routeChild = TideEdgeBackGesture(
               child: Overlay(
@@ -1294,13 +1291,15 @@ class _JellyDockState extends State<JellyDock>
                 children: List.generate(_icons.length, (i) {
                   final act = widget.currentIndex == i;
                   return Expanded(
-                    child: GestureDetector(
+                    child: TideTapGesture(
                       behavior: HitTestBehavior.opaque,
-                      onTapDown: (_) => TideHaptics.tap(),
                       onLongPressStart: isDark ? _startDrag : null,
                       onLongPressEnd: isDark ? _endDrag : null,
                       onLongPressCancel: isDark ? _cancelDrag : null,
-                      onTap: () => widget.onTap(i),
+                      onTap: () {
+                        TideHaptics.tap();
+                        widget.onTap(i);
+                      },
                       child: Center(
                         child: Stack(
                           clipBehavior: Clip.none,

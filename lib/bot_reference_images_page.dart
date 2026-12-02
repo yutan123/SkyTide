@@ -242,22 +242,13 @@ class _BotReferenceImagesPageState extends State<BotReferenceImagesPage> {
                         ),
                         const SizedBox(width: 12),
                         Expanded(
-                            child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                              Text(bot['name']?.toString() ?? '机器人',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                      color: theme.textStrong,
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w600)),
-                              const SizedBox(height: 4),
-                              Text(path.isEmpty ? '未设置参考图' : '已设置生图参考',
-                                  style: TextStyle(
-                                      color: theme.textWeak, fontSize: 12)),
-                            ])),
+                            child: Text(bot['name']?.toString() ?? '机器人',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                    color: theme.textStrong,
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w600))),
                         const SizedBox(width: 8),
                         TextButton(
                             style: TextButton.styleFrom(

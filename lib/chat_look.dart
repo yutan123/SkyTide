@@ -8,7 +8,11 @@ enum ChatLookPart {
   header('顶部栏', Icons.view_agenda_outlined),
   card('卡片', Icons.web_asset_outlined),
   image('图片', Icons.image_outlined),
-  video('视频', Icons.videocam_outlined);
+  video('视频', Icons.videocam_outlined),
+  thought('内心独白', Icons.psychology_outlined),
+  voice('语音', Icons.mic_none_rounded),
+  file('文件', Icons.insert_drive_file_outlined),
+  composer('输入框浮岛', Icons.edit_outlined);
 
   const ChatLookPart(this.label, this.icon);
   final String label;
@@ -46,7 +50,19 @@ enum ChatLookMetric {
   imageGap(ChatLookPart.image, '底部间距', 0, 0, 24),
   videoScale(ChatLookPart.video, '大小 (%)', 100, 65, 140),
   videoRadius(ChatLookPart.video, '圆角', 18, 0, 32),
-  videoGap(ChatLookPart.video, '底部间距', 8, 0, 24);
+  videoGap(ChatLookPart.video, '底部间距', 8, 0, 24),
+  thoughtRadius(ChatLookPart.thought, '圆角', 12, 0, 36),
+  thoughtPadding(ChatLookPart.thought, '内边距', 10, 2, 20),
+  thoughtTextSize(ChatLookPart.thought, '字号', 13, 10, 24),
+  voiceRadius(ChatLookPart.voice, '圆角', 16, 0, 36),
+  voicePadding(ChatLookPart.voice, '内边距', 7, 2, 20),
+  voiceTextSize(ChatLookPart.voice, '字号', 11, 10, 24),
+  fileRadius(ChatLookPart.file, '圆角', 14, 0, 36),
+  filePadding(ChatLookPart.file, '内边距', 12, 2, 20),
+  fileTextSize(ChatLookPart.file, '字号', 14, 10, 24),
+  composerRadius(ChatLookPart.composer, '圆角', 27, 0, 36),
+  composerPadding(ChatLookPart.composer, '内边距', 6, 2, 20),
+  composerTextSize(ChatLookPart.composer, '字号', 15, 10, 24);
 
   const ChatLookMetric(
     this.part,
@@ -69,7 +85,15 @@ enum ChatLookColor {
   header(ChatLookPart.header, '顶部栏颜色'),
   card(ChatLookPart.card, '卡片颜色'),
   image(ChatLookPart.image, '图片边框颜色'),
-  video(ChatLookPart.video, '视频底色');
+  video(ChatLookPart.video, '视频底色'),
+  thought(ChatLookPart.thought, '背景颜色'),
+  thoughtText(ChatLookPart.thought, '文字颜色'),
+  voice(ChatLookPart.voice, '背景颜色'),
+  voiceText(ChatLookPart.voice, '文字颜色'),
+  file(ChatLookPart.file, '背景颜色'),
+  fileText(ChatLookPart.file, '文字颜色'),
+  composer(ChatLookPart.composer, '背景颜色'),
+  composerText(ChatLookPart.composer, '文字颜色');
 
   const ChatLookColor(this.part, this.label);
   final ChatLookPart part;
@@ -113,7 +137,15 @@ class ChatLook {
   double? metric(ChatLookMetric field) =>
       _values[_key(field.part, field.name)] as double?;
   double size(ChatLookMetric field, [double? fallback]) =>
-      metric(field) ?? fallback ?? field.initial;
+      metric(field) ??
+      fallback ??
+      (material(ChatLookPart.header) == ChatLookMaterial.liquid
+          ? switch (field) {
+              ChatLookMetric.headerRadius => 22,
+              ChatLookMetric.headerInset => 8,
+              _ => field.initial,
+            }
+          : field.initial);
   Color? color(ChatLookColor field) {
     final value = _values[_key(field.part, field.name)] as int?;
     return value == null ? null : Color(value);

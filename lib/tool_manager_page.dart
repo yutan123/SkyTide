@@ -6,6 +6,8 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+
+import 'tide_button_feedback.dart';
 import 'native_selectable_text.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path_provider/path_provider.dart';
@@ -76,7 +78,7 @@ class _ToolManagerPageState extends State<ToolManagerPage> {
               for (final entry in choice.entries)
                 ListTile(
                     title: Text(entry),
-                    onTap: () => Navigator.pop(dialogContext, entry)),
+                    onTap: () => Navigator.pop(dialogContext, entry)).withTidePress,
             ]),
           ),
         );
@@ -596,16 +598,11 @@ class _ToolManagerPageState extends State<ToolManagerPage> {
                 Text(
                     '工具包 · ${tools.where((t) => t['enabled'] == 1 && (!_isSkill || t['risk_level'] != 'sensitive' || t['authorized'] == 1)).length} 个可用工具'),
                 if (!_isSkill)
-                  Text((item['description']?.toString().trim().isNotEmpty ??
-                          false)
-                      ? item['description'].toString()
-                      : (item['service_description']
-                                  ?.toString()
-                                  .trim()
-                                  .isNotEmpty ??
-                              false)
-                          ? item['service_description'].toString()
-                          : '机器人根据包内工具摘要选择此包，查看后按需调用。'),
+                  for (final description in [
+                    item['description']?.toString().trim() ?? '',
+                    item['service_description']?.toString().trim() ?? '',
+                  ].where((value) => value.isNotEmpty).take(1))
+                    Text(description),
                 const SizedBox(height: 16),
                 if (_isSkill) ...[
                   const Text('指引与附带文件'),
@@ -769,7 +766,7 @@ class _ToolManagerPageState extends State<ToolManagerPage> {
                                 offset: const Offset(0, 5)),
                           ],
                         ),
-                        child: InkWell(
+                        child: TideInkButton(
                           borderRadius: BorderRadius.circular(16),
                           onTap: () => _showDetails(item),
                           onLongPress: _isSkill ? null : () => _editMcp(item),
@@ -973,7 +970,7 @@ class _ToolToggleRow extends StatelessWidget {
         type: MaterialType.transparency,
         borderRadius: BorderRadius.circular(20),
         clipBehavior: Clip.antiAlias,
-        child: InkWell(
+        child: TideInkButton(
           onTap: onTap,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 16, 12, 14),

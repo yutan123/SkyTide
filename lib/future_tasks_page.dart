@@ -442,7 +442,7 @@ class _FutureTasksPageState extends State<FutureTasksPage>
                                     fontSize: 17,
                                     fontWeight: FontWeight.w600)),
                             const SizedBox(height: 8),
-                            Text('让TA安排一件事，或点击下方添加任务',
+                            Text('也可以在聊天里让 TA 安排任务',
                                 style: TextStyle(
                                     color: theme.textWeak, fontSize: 13)),
                           ]))

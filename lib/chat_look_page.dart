@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+
+import 'tide_button_feedback.dart';
 import 'package:flutter/services.dart';
 
 import 'chat_image.dart';
@@ -371,7 +373,7 @@ class _ColorRow extends StatelessWidget {
         ? const Text('跟随主题')
         : Icon(Icons.circle, color: value),
     onTap: onTap,
-  );
+  ).withTidePress;
 }
 
 class _LookOption extends StatelessWidget {
@@ -417,7 +419,7 @@ class _LookOption extends StatelessWidget {
                   theme.surface,
                 )
               : theme.surface.withValues(alpha: .70),
-          child: InkWell(
+          child: TideInkButton(
             borderRadius: radius,
             onTap: onTap == null
                 ? null
@@ -638,6 +640,58 @@ class _Preview extends StatelessWidget {
         theme.surfaceVariant;
     final headerFg = chatLookHeaderForeground(theme, background);
     final inset = look.size(ChatLookMetric.sideInset);
+    Widget extra(
+      ChatLookPart target,
+      Color base,
+      IconData icon,
+      String label,
+      String detail,
+      double radius,
+      double padding,
+      double size,
+    ) {
+      final fill = chatExtraColor(theme, target, base);
+      final fg = chatExtraForeground(theme, target, fill, theme.textStrong);
+      return ChatExtraSurface(
+        part: target,
+        decoration: BoxDecoration(
+          color: fill,
+          borderRadius: BorderRadius.circular(radius),
+        ),
+        padding: EdgeInsets.all(padding),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: fg, size: 22),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
+                    style: TextStyle(
+                      color: fg,
+                      fontSize: chatExtraTextSize(theme, target, size),
+                    ),
+                  ),
+                  if (detail.isNotEmpty)
+                    Text(
+                      detail,
+                      style: TextStyle(
+                        color: fg.withValues(alpha: .8),
+                        fontSize: chatExtraTextSize(theme, target, size),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     return ClipRRect(
       borderRadius: BorderRadius.circular(20),
       child: TideBackground(
@@ -744,6 +798,42 @@ class _Preview extends StatelessWidget {
                           child: Column(
                             children: [
                               switch (part) {
+                                ChatLookPart.thought => row(
+                                  extra(
+                                    part,
+                                    theme.bubbleAi,
+                                    Icons.keyboard_arrow_up,
+                                    '内心独白',
+                                    '今天的天空真美。',
+                                    12,
+                                    10,
+                                    13,
+                                  ),
+                                ),
+                                ChatLookPart.voice => row(
+                                  extra(
+                                    part,
+                                    theme.buttonSecondary,
+                                    Icons.play_circle_filled_rounded,
+                                    '━━━━━━  0:08',
+                                    '',
+                                    16,
+                                    7,
+                                    11,
+                                  ),
+                                ),
+                                ChatLookPart.file => row(
+                                  extra(
+                                    part,
+                                    theme.buttonSecondary,
+                                    Icons.insert_drive_file_rounded,
+                                    '旅行计划.pdf',
+                                    '文件附件 · 点击打开',
+                                    14,
+                                    12,
+                                    14,
+                                  ),
+                                ),
                                 ChatLookPart.card => row(
                                   const WebLinkCard(
                                     data: LinkPreviewData(
@@ -784,6 +874,20 @@ class _Preview extends StatelessWidget {
                     },
                   ),
                 ),
+                if (part == ChatLookPart.composer)
+                  Padding(
+                    padding: const EdgeInsets.all(8),
+                    child: extra(
+                      part,
+                      theme.surfaceVariant,
+                      Icons.add_rounded,
+                      '发消息...',
+                      '',
+                      27,
+                      6,
+                      15,
+                    ),
+                  ),
               ],
             ),
           ],

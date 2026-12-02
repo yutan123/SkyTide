@@ -20,7 +20,110 @@ Widget _app(TideTheme theme, Widget page) => SkyTideThemeProvider(
   child: MaterialApp(home: page),
 );
 
+class _NoGlassTheme extends TideTheme {
+  @override
+  bool get enableLiquidGlass => false;
+}
+
 void main() {
+  testWidgets(
+    'global disable keeps explicit liquid appearance saved but renders solid surfaces',
+    (tester) async {
+      final theme = _NoGlassTheme();
+      final look = ChatLook.defaults.withMaterial(
+        ChatLookPart.bubble,
+        ChatLookMaterial.liquid,
+      );
+      theme.configureChatLookPreview(theme, look);
+      await tester.pumpWidget(
+        _app(
+          theme,
+          const Scaffold(
+            body: SkyTideChatBubble(outgoing: true, child: Text('sample')),
+          ),
+        ),
+      );
+      expect(theme.useDockLiquidGlass, isFalse);
+      expect(
+        theme.chatLook.material(ChatLookPart.bubble),
+        ChatLookMaterial.liquid,
+      );
+      expect(find.byType(TideLiquidGlass), findsNothing);
+      final surface = find.descendant(
+        of: find.byType(SkyTideChatBubble),
+        matching: find.byType(Container),
+      );
+      expect(
+        (tester.widget<Container>(surface).decoration! as BoxDecoration)
+            .color!
+            .a,
+        1,
+      );
+    },
+  );
+
+  testWidgets(
+    'new chat surfaces persist and render their own lens and typography',
+    (tester) async {
+      for (final part in [
+        ChatLookPart.thought,
+        ChatLookPart.voice,
+        ChatLookPart.file,
+        ChatLookPart.composer,
+      ]) {
+        final radius = ChatLookMetric.values.byName('${part.name}Radius');
+        final textSize = ChatLookMetric.values.byName('${part.name}TextSize');
+        final color = ChatLookColor.values.byName('${part.name}Text');
+        final look = ChatLook.defaults
+            .withMetric(radius, 23)
+            .withMetric(textSize, 19)
+            .withColor(color, Colors.orange)
+            .withMaterial(part, ChatLookMaterial.liquid);
+        final theme = TideTheme();
+        theme.configureChatLookPreview(theme, ChatLook.decode(look.encode()));
+        await tester.pumpWidget(
+          _app(
+            theme,
+            Scaffold(
+              body: Center(
+                child: Builder(
+                  builder: (context) => ChatExtraSurface(
+                    part: part,
+                    decoration: const BoxDecoration(color: Colors.white),
+                    child: Text(
+                      'sample',
+                      style: TextStyle(
+                        color: chatExtraForeground(
+                          theme,
+                          part,
+                          Colors.white,
+                          Colors.black,
+                        ),
+                        fontSize: chatExtraTextSize(theme, part, 14),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        final lens = tester.widget<TideLiquidGlass>(
+          find.byType(TideLiquidGlass),
+        );
+        expect(lens.radius, 23);
+        expect(tester.widget<Text>(find.text('sample')).style!.fontSize, 19);
+        expect(
+          tester.widget<Text>(find.text('sample')).style!.color,
+          const Color(0xffff9800),
+        );
+        expect(look.resetPart(part).isDefault, isTrue);
+        expect(tester.takeException(), isNull);
+      }
+    },
+  );
+
   test(
     'look round trips sparse overrides, bounds values and isolates reset',
     () {
@@ -268,7 +371,7 @@ void main() {
   });
 
   testWidgets(
-    'editor is reachable, draft is local, and preview has all six categories',
+    'editor is reachable, draft is local, and preview has all ten categories',
     (tester) async {
       final theme = TideTheme();
       await tester.pumpWidget(_app(theme, const InterfaceThemePage()));
@@ -349,6 +452,14 @@ void main() {
           expect(find.text('材质'), findsNothing);
         } else {
           expect(find.text('材质'), findsOneWidget);
+        }
+        if ([
+          ChatLookPart.thought,
+          ChatLookPart.voice,
+          ChatLookPart.file,
+          ChatLookPart.composer,
+        ].contains(part)) {
+          expect(find.byType(ChatExtraSurface), findsOneWidget);
         }
         if (part == ChatLookPart.video)
           expect(find.byType(ChatVideoThumbnail), findsOneWidget);

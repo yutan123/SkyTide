@@ -253,12 +253,9 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
                             Icons.check_circle_rounded,
                             color: theme.primary,
                             size: 19,
+                            semanticLabel: '已设置聊天背景',
                           ),
                       ],
-                    ),
-                    subtitle: Text(
-                      path == null ? '未设置聊天背景' : '已设置聊天背景',
-                      style: const TextStyle(fontFamily: 'TideFont'),
                     ),
                   ),
                 );

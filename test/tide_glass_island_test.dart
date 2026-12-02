@@ -1,7 +1,6 @@
 import 'dart:io';
 
 import 'package:flutter/services.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -16,6 +15,8 @@ import 'package:skytide/permission_management_page.dart';
 import 'package:skytide/theme.dart';
 import 'package:skytide/tide_glass_island.dart';
 import 'package:skytide/tide_liquid_glass.dart';
+import 'package:skytide/tide_live_glass.dart';
+import 'package:skytide/tide_popover.dart';
 import 'package:skytide/ui_create_bot.dart';
 import 'package:skytide/ui_profile.dart';
 import 'package:skytide/ui_space_square.dart';
@@ -150,7 +151,11 @@ void main() {
           .first;
       final position = tester.state<ScrollableState>(scroll).position;
       final refresh = find.byTooltip('刷新权限状态');
-      if (page is PermissionManagementPage) expect(refresh, findsOneWidget);
+      if (page is PermissionManagementPage) {
+        expect(refresh, findsOneWidget);
+        expect(find.text('权限由你掌控'), findsNothing);
+        expect(find.text('建议开启的权限'), findsOneWidget);
+      }
       final initialBack = tester.getRect(back);
       final initialRefresh = refresh.evaluate().isEmpty
           ? null
@@ -376,6 +381,38 @@ void main() {
     });
     await _untilVisible(tester, find.byType(VitalMetricCard));
     await tester.pumpAndSettle();
+    final firstCard = find.byType(VitalMetricCard).first;
+    final title = find.text('测试机器人 的生活轨迹');
+    final updated = find.textContaining('最近更新');
+    final explanation = find.textContaining('平均心率、心情、压力和步数每小时更新');
+    final info = find.widgetWithIcon(IconButton, Icons.error_outline_rounded);
+    expect(
+      tester.getTopLeft(firstCard).dy - tester.getBottomLeft(updated).dy,
+      closeTo(10, 1),
+    );
+    expect(
+      tester.getTopLeft(info).dx,
+      greaterThanOrEqualTo(tester.getTopRight(title).dx),
+    );
+    expect(explanation, findsNothing);
+    await tester.tap(info);
+    await tester.pumpAndSettle();
+    final popover = find.ancestor(
+      of: explanation,
+      matching: find.byWidgetPredicate(
+        (widget) =>
+            widget is CustomSingleChildLayout &&
+            widget.delegate is TidePopoverLayout,
+      ),
+    );
+    expect(popover, findsOneWidget);
+    expect(
+      tester.getTopLeft(explanation).dy,
+      greaterThan(tester.getBottomLeft(info).dy),
+    );
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+    expect(explanation, findsNothing);
     expect(find.text('TA的数据'), findsOneWidget);
     expect(find.byType(AppBar), findsNothing);
     expect(islands, findsNWidgets(2));
@@ -551,6 +588,29 @@ void main() {
     expect(islands, findsNothing);
   });
 
+  testWidgets('ordinary islands leave most of the backdrop visible', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      SkyTideThemeProvider(
+        theme: _TestTheme(),
+        child: const MaterialApp(
+          home: Scaffold(
+            body: Center(child: TideGlassIsland(child: Text('Island'))),
+          ),
+        ),
+      ),
+    );
+    final filter = find.descendant(
+      of: islands,
+      matching: find.byType(BackdropFilter),
+    );
+    final surface = tester.widget<Container>(
+      find.descendant(of: filter, matching: find.byType(Container)),
+    );
+    expect((surface.decoration! as BoxDecoration).color!.a, lessThan(.4));
+  });
+
   testWidgets('wallpaper selects the liquid renderer and a tap rebounds', (
     tester,
   ) async {
@@ -572,7 +632,15 @@ void main() {
         ),
       ),
     );
-    expect(find.byType(TideLiquidGlass), findsOneWidget);
+    expect(
+      tester.widget<TideLiquidGlass>(find.byType(TideLiquidGlass)).preset,
+      TideGlassPreset.island,
+    );
+    final settings = tester
+        .widget<TideLiveGlass>(find.byType(TideLiveGlass))
+        .settings;
+    expect(settings.glassColor.a, lessThan(.08));
+    expect(settings.blur, lessThan(.5));
     final icon = find.byIcon(Icons.close);
     final original = tester.getRect(icon).width;
     final gesture = await tester.startGesture(tester.getCenter(icon));
@@ -588,8 +656,59 @@ void main() {
     expect(taps, 1);
   });
 
+  testWidgets('scrolling a cached card keeps glass attached before settling', (
+    tester,
+  ) async {
+    const cardKey = ValueKey('scrolling-glass-card');
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      _app(
+        _TestTheme(background: true),
+        Scaffold(
+          body: ListView(
+            controller: controller,
+            children: const [
+              SizedBox(height: 260),
+              RepaintBoundary(
+                child: TideLiquidGlass.base(
+                  key: cardKey,
+                  child: SizedBox(height: 120),
+                ),
+              ),
+              SizedBox(height: 900),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    final card = find.byKey(cardKey);
+    final live = find.byType(TideLiveGlass);
+    final instance = tester.state(live);
+    final restingRect = tester.getRect(card);
+    final drag = await tester.startGesture(tester.getCenter(card));
+    await drag.moveBy(const Offset(0, -40));
+    await tester.pump(const Duration(milliseconds: 16));
+    await drag.moveBy(const Offset(0, -45));
+    await tester.pump(const Duration(milliseconds: 16));
+
+    expect(controller.position.isScrollingNotifier.value, isTrue);
+    expect(tester.getRect(card).top, lessThan(restingRect.top));
+    expect(tester.getRect(card), tester.getRect(live));
+    expect(tester.state(live), same(instance));
+
+    // Let release velocity expire so the card stays on-screen after release.
+    await tester.pump(const Duration(milliseconds: 100));
+    await drag.up(timeStamp: const Duration(milliseconds: 200));
+    await tester.pumpAndSettle();
+    expect(tester.state(live), same(instance));
+    expect(tester.getRect(card), tester.getRect(live));
+  });
+
   testWidgets(
-    'predictive back moves frost with the card and restores refraction',
+    'predictive back keeps the same live glass layer on the moving card',
     (tester) async {
       const fieldKey = ValueKey('glass-field');
       await tester.pumpWidget(
@@ -608,15 +727,12 @@ void main() {
       );
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
-      final shader = find.byType(AdaptiveGlass);
+      final shader = find.byType(TideLiveGlass);
       final card = find.byType(TideLiquidGlass);
       final field = find.byKey(fieldKey);
       final fieldState = tester.element(field);
       final rest = tester.getRect(card);
-      expect(
-        tester.widget<AdaptiveGlass>(shader).quality,
-        GlassQuality.standard,
-      );
+      final shaderState = tester.state(shader);
 
       Future<Object?> gesture(String method, [Object? arguments]) async {
         const channel = SystemChannels.backGesture;
@@ -647,20 +763,16 @@ void main() {
 
       await start();
       await tester.pump();
-      final frost = find.descendant(
-        of: card,
-        matching: find.byType(BackdropFilter),
-      );
-      expect(shader, findsNothing);
-      expect(frost, findsOneWidget);
+      expect(shader, findsOneWidget);
+      expect(tester.state(shader), same(shaderState));
       expect(tester.getRect(card), isNot(rest));
-      expect(tester.getRect(frost), tester.getRect(card));
+      expect(tester.getRect(shader), tester.getRect(card));
       expect(tester.element(field), same(fieldState));
 
       await gesture('cancelBackGesture');
       await tester.pumpAndSettle();
       expect(tester.getRect(card), rest);
-      expect(shader, findsOneWidget);
+      expect(tester.state(shader), same(shaderState));
       expect(tester.element(field), same(fieldState));
 
       await start();

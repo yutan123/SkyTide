@@ -4,6 +4,8 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 
+import 'tide_button_feedback.dart';
+
 import 'ai.dart';
 import 'theme.dart';
 import 'global_notice.dart';
@@ -264,7 +266,7 @@ class _GameArenaPageState extends State<GameArenaPage> {
             mainAxisSpacing: crossAxisCount == 3 ? 6 : 1,
             crossAxisSpacing: crossAxisCount == 3 ? 6 : 1,
           ),
-          itemBuilder: (_, index) => InkWell(
+          itemBuilder: (_, index) => TideInkButton(
             onTap: () => _placePiece(cells, index, mine, theirs),
             child: Container(
               decoration: BoxDecoration(
@@ -637,19 +639,23 @@ class _GameArenaPageState extends State<GameArenaPage> {
           runSpacing: 6,
           children: _pokerHand.map((card) {
             final selected = _pokerSelected.contains(card);
-            return FilterChip(
-              selected: selected,
-              onSelected: _pokerTurn != 'user' || _waitingForReply
-                  ? null
-                  : (value) => setState(() => value
-                      ? _pokerSelected.add(card)
-                      : _pokerSelected.remove(card)),
-              label: Text(card,
-                  style: TextStyle(
-                      fontFamily: 'TideFont',
-                      color: card.contains('♥') || card.contains('♦')
-                          ? Colors.red
-                          : theme.textStrong)),
+            final enabled = _pokerTurn == 'user' && !_waitingForReply;
+            return TidePressTarget(
+              enabled: enabled,
+              child: FilterChip(
+                selected: selected,
+                onSelected: enabled
+                    ? (value) => setState(() => value
+                        ? _pokerSelected.add(card)
+                        : _pokerSelected.remove(card))
+                    : null,
+                label: Text(card,
+                    style: TextStyle(
+                        fontFamily: 'TideFont',
+                        color: card.contains('♥') || card.contains('♦')
+                            ? Colors.red
+                            : theme.textStrong)),
+              ),
             );
           }).toList()),
       const SizedBox(height: 10),

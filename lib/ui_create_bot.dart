@@ -3,6 +3,8 @@ import 'android_selection_menu.dart';
 import 'dart:io';
 import 'dart:ui';
 import 'package:flutter/material.dart';
+
+import 'tide_button_feedback.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:heif_converter/heif_converter.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -175,7 +177,7 @@ class _CreateBotPageState extends State<CreateBotPage> {
                     fontSize: 18,
                     color: theme.textStrong)),
             centerTitle: true,
-            leading: GestureDetector(
+            leading: TideTapGesture(
                 onTap: () => Navigator.pop(context),
                 child: Icon(Icons.arrow_back_ios_rounded,
                     size: 20, color: theme.textStrong))),
@@ -197,7 +199,7 @@ class _CreateBotPageState extends State<CreateBotPage> {
               const SizedBox(height: 20),
               _label('头像（可选）'),
               const SizedBox(height: 6),
-              GestureDetector(
+              TideTapGesture(
                   onTap: _pickAvatar,
                   child: Container(
                       width: 72,

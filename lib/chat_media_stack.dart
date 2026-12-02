@@ -4,6 +4,8 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+
+import 'tide_button_feedback.dart';
 import 'photo_image_provider.dart';
 import 'theme.dart';
 import 'video_poster.dart';
@@ -141,7 +143,7 @@ class _ChatMediaStackState extends State<ChatMediaStack>
                   child: Material(
                     color: theme.surface.withValues(alpha: .94),
                     borderRadius: BorderRadius.circular(24),
-                    child: InkWell(
+                    child: TideInkButton(
                       onTap: widget.onExpand,
                       onLongPress: () => widget.onLongPress(_index),
                       borderRadius: BorderRadius.circular(24),

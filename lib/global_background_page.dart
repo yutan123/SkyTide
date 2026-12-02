@@ -4,6 +4,9 @@ import 'dart:io';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+
+import 'tide_button_feedback.dart';
+import 'tide_haptics.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -310,7 +313,7 @@ class _ControlSurface extends StatelessWidget {
                 leading: Icon(Icons.image_outlined, color: theme.primary),
                 title: Text(hasImage ? '替换图片' : '选择图片'),
                 onTap: onPick,
-              ),
+              ).withTidePress,
               if (hasImage)
                 ListTile(
                   leading: const Icon(
@@ -319,15 +322,17 @@ class _ControlSurface extends StatelessWidget {
                   ),
                   title: const Text('清除全局背景图'),
                   onTap: onClear,
-                ),
-              if (hasImage)
-                SwitchListTile(
-                  secondary: Icon(Icons.blur_on_rounded, color: theme.primary),
-                  title: const Text('启用液态玻璃'),
-                  subtitle: const Text('开启流光折射；关闭后保留常规卡片和按钮样式'),
-                  value: enableLiquidGlass,
-                  onChanged: onLiquidGlassChanged,
-                ),
+                ).withTidePress,
+              SwitchListTile(
+                secondary: Icon(Icons.blur_on_rounded, color: theme.primary),
+                title: const Text('启用液态玻璃'),
+                subtitle: const Text('开启流光折射；关闭后保留常规卡片和按钮样式'),
+                value: enableLiquidGlass,
+                onChanged: (value) {
+                  TideHaptics.selection();
+                  onLiquidGlassChanged(value);
+                },
+              ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
                 child: Row(

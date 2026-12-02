@@ -6,6 +6,8 @@ import 'plugin_config_ui.dart';
 import 'plugin_config_resources.dart';
 import 'package:flutter/material.dart';
 
+import 'tide_button_feedback.dart';
+
 import 'plugin_contract.dart';
 import 'theme.dart';
 import 'ui_components.dart';
@@ -253,7 +255,7 @@ class _PluginConfigDialogState extends State<PluginConfigDialog> {
                           ? theme.primary.withValues(alpha: .12)
                           : Colors.transparent,
                       borderRadius: BorderRadius.circular(14),
-                      child: InkWell(
+                      child: TideInkButton(
                         borderRadius: BorderRadius.circular(14),
                         onTap: () => Navigator.pop(ctx, i),
                         child: Padding(
@@ -371,7 +373,7 @@ class _PluginConfigDialogState extends State<PluginConfigDialog> {
       return Semantics(
         button: true,
         label: title,
-        child: InkWell(
+        child: TideInkButton(
           borderRadius: BorderRadius.circular(14),
           onTap: () => _selectOption(key, title, options),
           child: InputDecorator(
@@ -402,7 +404,7 @@ class _PluginConfigDialogState extends State<PluginConfigDialog> {
       return Semantics(
         label: title,
         toggled: enabled,
-        child: InkWell(
+        child: TideInkButton(
           borderRadius: BorderRadius.circular(14),
           onTap: () => setState(() => _values[key] = !enabled),
           child: Padding(
@@ -744,7 +746,7 @@ class _PluginConfigDialogState extends State<PluginConfigDialog> {
                                 }
                               });
                             },
-                          );
+                          ).withTidePress;
                         },
                       ),
                     ),
@@ -787,7 +789,7 @@ class _PluginConfigDialogState extends State<PluginConfigDialog> {
     bool clearable = true,
   }) {
     final theme = TideTheme.of(context);
-    return InkWell(
+    return TideInkButton(
       borderRadius: BorderRadius.circular(14),
       onTap: _testing ? null : onTap,
       child: InputDecorator(
@@ -1075,7 +1077,7 @@ class _PluginConfigSectionState extends State<_PluginConfigSection> {
       children: [
         Semantics(
           expanded: _expanded,
-          child: InkWell(
+          child: TideInkButton(
             borderRadius: BorderRadius.circular(14),
             onTap: () => setState(() => _expanded = !_expanded),
             child: ConstrainedBox(

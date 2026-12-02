@@ -2,11 +2,14 @@ import 'android_selection_menu.dart';
 import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
+
+import 'tide_button_feedback.dart';
 import 'package:flutter/cupertino.dart';
 import 'bot_vital_model.dart';
 import 'bot_vital_signs_service.dart';
 import 'theme.dart';
 import 'tide_glass_island.dart';
+import 'tide_popover.dart';
 import 'sleep_timeline.dart';
 import 'ui_components.dart';
 
@@ -101,7 +104,7 @@ String metricNote(Map<String, dynamic> s, int index) {
           ? '睡眠结束后结算'
           : '睡眠质量 ${sleep['quality']} · 清醒${sleep['awake_minutes']}分';
     case 1:
-      return '心情 ${vitalDouble(s['mood'], 65).round()} · 每小时更新';
+      return '心情 ${vitalDouble(s['mood'], 65).round()}';
     case 2:
       return '${stressLevel(vitalDouble(s['stress'], 3))} · ${s['activity'] ?? '日常活动'}';
     case 3:
@@ -482,77 +485,147 @@ class _BotDataPageState extends State<BotDataPage> {
     }
   }
 
+  void _showDataExplanation(BuildContext anchorContext) {
+    unawaited(
+      showTidePopover<void>(
+        context: anchorContext,
+        width: 280,
+        builder: (context) {
+          final theme = TideTheme.of(context);
+          return Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '数据说明',
+                  style: TextStyle(
+                    color: theme.textStrong,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '点击或滑动曲线可以查看具体记录。\n\n'
+                  '身高保持稳定，体重与体温每日更新，平均心率、心情、压力和步数每小时更新。',
+                  style: TextStyle(
+                    color: theme.textWeak,
+                    height: 1.5,
+                    fontSize: 13,
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
     return _VitalPage(
-            title: 'TA的数据',
-            scroll: _scroll,
-            builder: (inset) => data == null
-                ? Center(
-                    child: error == null
-                        ? const CircularProgressIndicator()
-                        : TextButton(
-                            onPressed: load, child: const Text('读取失败，点击重试')))
-                : _VitalRefresh(
-                    onRefresh: load,
-                    controller: _scroll,
-                    topInset: inset,
-                    child: ListView(
-                        addRepaintBoundaries: true,
-                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-                        children: [
-                          Text('${widget.botName} 的生活轨迹',
-                              style: TextStyle(
-                                  color: theme.textStrong,
-                                  fontSize: 24,
-                                  fontWeight: FontWeight.w700)),
-                          const SizedBox(height: 6),
-                          Text(
-                              '${data!['sleep'] is Map ? '正在休息' : '${data!['activity'] ?? '日常生活'}'} · 最近更新 ${vitalClock(vitalInt(data!['last_hour']) * 3600000)}',
-                              style: TextStyle(
-                                  color: theme.textWeak, fontSize: 12)),
-                          const SizedBox(height: 20),
-                          GridView.builder(
-                              addRepaintBoundaries: false,
-                              shrinkWrap: true,
-                              physics: const NeverScrollableScrollPhysics(),
-                              itemCount: 6,
-                              gridDelegate:
-                                  const SliverGridDelegateWithFixedCrossAxisCount(
-                                      crossAxisCount: 2,
-                                      mainAxisSpacing: 14,
-                                      crossAxisSpacing: 14,
-                                      childAspectRatio: 1),
-                              itemBuilder: (context, i) => VitalMetricCard(
-                                  data: data!,
-                                  index: i,
-                                  onTap: () => Navigator.push(
-                                      context,
-                                      MaterialPageRoute(
-                                          allowSnapshotting: false,
-                                          builder: (_) => VitalDetailPage(
-                                              botId: widget.botId,
-                                              botName: widget.botName,
-                                              index: i))))),
-                          const SizedBox(height: 20),
-                          _VitalDataCard(
-                              child: Text(
-                                  '睡眠、日程和心情共同构成TA的生活节奏。点击曲线可以查看具体记录。身高保持稳定，体重与体温每日更新，平均心率、心情、压力和步数每小时更新。',
-                                  style: TextStyle(
-                                      color: theme.textWeak,
-                                      height: 1.6,
-                                      fontSize: 12))),
-                        ])));
+      title: 'TA的数据',
+      scroll: _scroll,
+      builder: (inset) => data == null
+          ? Center(
+              child: error == null
+                  ? const CircularProgressIndicator()
+                  : TextButton(onPressed: load, child: const Text('读取失败，点击重试')),
+            )
+          : _VitalRefresh(
+              onRefresh: load,
+              controller: _scroll,
+              topInset: inset,
+              child: ListView(
+                addRepaintBoundaries: true,
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          '${widget.botName} 的生活轨迹',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: theme.textStrong,
+                            fontSize: 24,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      TidePopoverAnchor(
+                        builder: (anchorContext) => IconButton(
+                          tooltip: '数据说明',
+                          onPressed: () {
+                            TideHaptics.tap();
+                            _showDataExplanation(anchorContext);
+                          },
+                          icon: const Icon(Icons.error_outline_rounded),
+                          iconSize: 20,
+                          color: theme.textWeak,
+                          constraints: const BoxConstraints(
+                            minWidth: 44,
+                            minHeight: 40,
+                          ),
+                          padding: EdgeInsets.zero,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${data!['sleep'] is Map ? '正在休息' : '${data!['activity'] ?? '日常生活'}'} · 最近更新 ${vitalClock(vitalInt(data!['last_hour']) * 3600000)}',
+                    style: TextStyle(color: theme.textWeak, fontSize: 12),
+                  ),
+                  const SizedBox(height: 10),
+                  GridView.builder(
+                    addRepaintBoundaries: false,
+                    padding: EdgeInsets.zero,
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    itemCount: 6,
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 2,
+                          mainAxisSpacing: 14,
+                          crossAxisSpacing: 14,
+                          childAspectRatio: 1,
+                        ),
+                    itemBuilder: (context, i) => VitalMetricCard(
+                      data: data!,
+                      index: i,
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          allowSnapshotting: false,
+                          builder: (_) => VitalDetailPage(
+                            botId: widget.botId,
+                            botName: widget.botName,
+                            index: i,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+    );
   }
 }
 
 class VitalDetailPage extends StatefulWidget {
-  const VitalDetailPage(
-      {super.key,
-      required this.botId,
-      required this.botName,
-      required this.index});
+  const VitalDetailPage({
+    super.key,
+    required this.botId,
+    required this.botName,
+    required this.index,
+  });
   final String botId, botName;
   final int index;
   @override
@@ -776,13 +849,13 @@ class _VitalDetailPageState extends State<VitalDetailPage> {
                                               sleep = matches.first;
                                           }
                                         }))),
-                            const SizedBox(height: 12),
-                            text(
-                                selected == null
-                                    ? '点击或滑动曲线，查看时间与数值'
-                                    : '${vitalDate(selected!['time'])} ${vitalClock(selected!['time'])} · ${vitalDouble(selected!['value']).toStringAsFixed(1)}\n${selected!['note'] ?? ''}',
-                                size: 12,
-                                color: theme.textWeak)
+                            if (selected case final point?) ...[
+                              const SizedBox(height: 12),
+                              text(
+                                  '${vitalDate(point['time'])} ${vitalClock(point['time'])} · ${vitalDouble(point['value']).toStringAsFixed(1)}\n${point['note'] ?? ''}',
+                                  size: 12,
+                                  color: theme.textWeak),
+                            ],
                           ])),
                       const SizedBox(height: 14),
                       if (values.isNotEmpty)
@@ -931,7 +1004,7 @@ class _VitalDetailPageState extends State<VitalDetailPage> {
       for (final e in segments)
         Padding(
             padding: const EdgeInsets.only(bottom: 8),
-            child: InkWell(
+            child: TideInkButton(
                 onTap: () => showSegment(e),
                 borderRadius: BorderRadius.circular(16),
                 child: _VitalDataCard(

@@ -2,6 +2,8 @@ import 'tide_glass_island.dart';
 import 'android_selection_menu.dart';
 import 'package:flutter/material.dart';
 
+import 'tide_button_feedback.dart';
+
 import 'life_schedule_service.dart';
 import 'theme.dart';
 import 'ui_components.dart';
@@ -188,7 +190,7 @@ class _LifeSchedulePoolPageState extends State<LifeSchedulePoolPage> {
                                             color: theme.textStrong,
                                             fontFamily: 'TideFont')),
                                     const SizedBox(width: 5),
-                                    GestureDetector(
+                                    TideTapGesture(
                                       onTap: () => _remove(entry.key, value),
                                       child: Icon(Icons.close_rounded,
                                           size: 16, color: theme.primary),

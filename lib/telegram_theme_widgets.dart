@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+
+import 'tide_button_feedback.dart';
 import 'theme.dart';
 import 'tide_appearance_surface.dart';
 import 'tide_popover.dart';
@@ -215,7 +217,7 @@ class TelegramMenuItem extends StatelessWidget {
     final color = destructive
         ? const Color(0xFFD64C4C)
         : TideTheme.of(context).textStrong;
-    return InkWell(
+    return TideInkButton(
       onTap: onTap,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
@@ -267,7 +269,7 @@ class TelegramNavigationBar extends StatelessWidget {
               child: Semantics(
                 selected: selected,
                 button: true,
-                child: InkWell(
+                child: TideInkButton(
                   borderRadius: BorderRadius.circular(28),
                   onTap: () => onTap(i),
                   child: SizedBox(

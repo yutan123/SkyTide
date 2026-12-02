@@ -13,6 +13,7 @@ import 'app_permissions.dart';
 import 'package:flutter/material.dart';
 
 import 'theme.dart';
+import 'tide_button_feedback.dart';
 import 'tide_appearance_surface.dart';
 import 'ui_components.dart';
 import 'ai.dart';
@@ -1724,7 +1725,7 @@ class _CallPageState extends State<CallPage>
       button: true,
       enabled: enabled,
       label: label,
-      child: GestureDetector(
+      child: TideTapGesture(
         onTap: enabled
             ? () {
                 TideHaptics.tap();
@@ -1891,10 +1892,10 @@ class _CallPageState extends State<CallPage>
     return Semantics(
       button: true,
       label: label,
-      child: GestureDetector(
+      child: TideTapGesture(
         behavior: HitTestBehavior.opaque,
         onTap: () {
-          if (!danger) TideHaptics.tap();
+          TideHaptics.tap();
           onTap();
         },
         child: ExcludeSemantics(
@@ -2083,10 +2084,9 @@ class _CallPageState extends State<CallPage>
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        InkResponse(
+        TideInkButton(
           onTap: onTap,
           onLongPress: onLongPress,
-          radius: 34,
           child: CircleAvatar(
             radius: 29,
             backgroundColor: color,

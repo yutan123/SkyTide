@@ -43,6 +43,14 @@ double chatLookMediaWidth(
   return math.min(base, maxWidth * 100 / field.max) * custom / 100;
 }
 
+// Keep the saved material even if the global glass switch is disabled.
+ChatLookMaterial effectiveChatMaterial(TideTheme theme, ChatLookPart part) {
+  final material = theme.chatLook.material(part);
+  return material == ChatLookMaterial.liquid && !theme.enableLiquidGlass
+      ? ChatLookMaterial.solid
+      : material;
+}
+
 double _glassTintAlpha(ChatLookMaterial material) => switch (material) {
   ChatLookMaterial.liquid => TideLiquidGlass.chatTintAlpha,
   ChatLookMaterial.frost => .46,
@@ -51,7 +59,9 @@ double _glassTintAlpha(ChatLookMaterial material) => switch (material) {
 
 Color _visibleFill(TideTheme theme, ChatLookPart part, Color fill) =>
     Color.alphaBlend(
-      fill.withValues(alpha: _glassTintAlpha(theme.chatLook.material(part))),
+      fill.withValues(
+        alpha: _glassTintAlpha(effectiveChatMaterial(theme, part)),
+      ),
       theme.pageBackground,
     );
 
@@ -62,7 +72,7 @@ Color chatLookForeground(Color background) =>
 
 bool chatLookLightHeader(TideTheme theme, Color background) =>
     theme.chatLook.color(ChatLookColor.header) == null &&
-        _glassTintAlpha(theme.chatLook.material(ChatLookPart.header)) == 1
+        _glassTintAlpha(effectiveChatMaterial(theme, ChatLookPart.header)) == 1
     ? background.computeLuminance() > .45
     : chatLookForeground(
             _visibleFill(theme, ChatLookPart.header, background),
@@ -105,7 +115,10 @@ TextStyle chatLookMessageStyle(TideTheme theme, bool outgoing) {
           outgoing ? ChatLookColor.outgoingText : ChatLookColor.incomingText,
         ) ??
         (customBubble != null ||
-                _glassTintAlpha(look.material(ChatLookPart.bubble)) < 1
+                _glassTintAlpha(
+                      effectiveChatMaterial(theme, ChatLookPart.bubble),
+                    ) <
+                    1
             ? chatLookForeground(
                 _visibleFill(
                   theme,
@@ -138,7 +151,7 @@ Widget chatLookSurface(
   final theme = TideTheme.of(context);
   final look = theme.chatLook;
   final style = look.style(part);
-  final material = look.material(part);
+  final material = effectiveChatMaterial(theme, part);
   final radius = decoration.borderRadius ?? BorderRadius.zero;
   final fill = decoration.color ?? theme.surface;
   final liquid = material == ChatLookMaterial.liquid;
@@ -212,12 +225,51 @@ Widget chatLookSurface(
     );
   }
   if (shadow != null && shadow.isNotEmpty) {
-    result = DecoratedBox(
-      decoration: BoxDecoration(borderRadius: radius, boxShadow: shadow),
-      child: result,
-    );
+    result = liquid
+        ? CustomPaint(
+            painter: _ExteriorGlassShadow(
+              radius.resolve(Directionality.of(context)),
+              shadow,
+            ),
+            child: result,
+          )
+        : DecoratedBox(
+            decoration: BoxDecoration(borderRadius: radius, boxShadow: shadow),
+            child: result,
+          );
   }
   return margin == null ? result : Padding(padding: margin, child: result);
+}
+
+// A normal BoxShadow paints underneath the lens too, obscuring the backdrop.
+class _ExteriorGlassShadow extends CustomPainter {
+  const _ExteriorGlassShadow(this.radius, this.shadows);
+  final BorderRadius radius;
+  final List<BoxShadow> shadows;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final shape = radius.toRRect(rect);
+    canvas.save();
+    canvas.clipPath(
+      Path()
+        ..fillType = PathFillType.evenOdd
+        ..addRect(rect.inflate(100))
+        ..addRRect(shape),
+    );
+    for (final shadow in shadows) {
+      canvas.drawRRect(
+        shape.shift(shadow.offset).inflate(shadow.spreadRadius),
+        shadow.toPaint(),
+      );
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _ExteriorGlassShadow oldDelegate) =>
+      radius != oldDelegate.radius || shadows != oldDelegate.shadows;
 }
 
 class SkyTideChatBubble extends StatelessWidget {
@@ -283,7 +335,10 @@ class SkyTideChatHeaderSurface extends StatelessWidget {
         child: safeArea ? SafeArea(bottom: false, child: body) : body,
       );
     }
-    final inset = look.size(ChatLookMetric.headerInset);
+    final inset = look.size(
+      ChatLookMetric.headerInset,
+      look.material(ChatLookPart.header) == ChatLookMaterial.liquid ? 8 : 0,
+    );
     final surface = chatLookSurface(
       context,
       ChatLookPart.header,
@@ -291,7 +346,12 @@ class SkyTideChatHeaderSurface extends StatelessWidget {
       decoration: BoxDecoration(
         color: background,
         borderRadius: BorderRadius.circular(
-          look.size(ChatLookMetric.headerRadius),
+          look.size(
+            ChatLookMetric.headerRadius,
+            look.material(ChatLookPart.header) == ChatLookMaterial.liquid
+                ? 22
+                : 0,
+          ),
         ),
         boxShadow: const [
           BoxShadow(
@@ -436,6 +496,78 @@ class ColorFilteredCardText extends StatelessWidget {
         data: IconThemeData(color: foreground),
         child: child,
       ),
+    );
+  }
+}
+
+/// Shared extra chat surfaces for the live room and appearance preview.
+Color chatExtraColor(TideTheme theme, ChatLookPart part, Color fallback) =>
+    theme.chatLook.color(ChatLookColor.values.byName(part.name)) ?? fallback;
+
+Color chatExtraForeground(
+  TideTheme theme,
+  ChatLookPart part,
+  Color fill,
+  Color fallback,
+) =>
+    theme.chatLook.color(ChatLookColor.values.byName('${part.name}Text')) ??
+    (theme.chatLook.color(ChatLookColor.values.byName(part.name)) != null ||
+            _glassTintAlpha(effectiveChatMaterial(theme, part)) < 1
+        ? chatLookForeground(_visibleFill(theme, part, fill))
+        : fallback);
+
+double chatExtraTextSize(TideTheme theme, ChatLookPart part, double fallback) =>
+    theme.chatLook.size(
+      ChatLookMetric.values.byName('${part.name}TextSize'),
+      fallback,
+    );
+
+class ChatExtraSurface extends StatelessWidget {
+  const ChatExtraSurface({
+    super.key,
+    required this.part,
+    required this.decoration,
+    required this.child,
+    this.padding,
+    this.margin,
+    this.constraints,
+  });
+  final ChatLookPart part;
+  final BoxDecoration decoration;
+  final Widget child;
+  final EdgeInsetsGeometry? padding, margin;
+  final BoxConstraints? constraints;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = TideTheme.of(context);
+    final look = theme.chatLook;
+    if (!look.affects(part)) {
+      return Container(
+        decoration: decoration,
+        padding: padding,
+        margin: margin,
+        constraints: constraints,
+        child: child,
+      );
+    }
+    final radius = look.metric(
+      ChatLookMetric.values.byName('${part.name}Radius'),
+    );
+    final inset = look.metric(
+      ChatLookMetric.values.byName('${part.name}Padding'),
+    );
+    return chatLookSurface(
+      context,
+      part,
+      constraints: constraints,
+      margin: margin,
+      padding: inset == null ? padding : EdgeInsets.all(inset),
+      decoration: decoration.copyWith(
+        color: chatExtraColor(theme, part, decoration.color ?? theme.surface),
+        borderRadius: radius == null ? null : BorderRadius.circular(radius),
+      ),
+      child: child,
     );
   }
 }

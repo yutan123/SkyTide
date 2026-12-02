@@ -3,6 +3,8 @@ import 'tide_appearance_surface.dart';
 import 'tide_popover.dart';
 import 'dart:ui';
 import 'package:flutter/material.dart';
+
+import 'tide_button_feedback.dart';
 import 'db.dart';
 import 'theme.dart';
 import 'ui_components.dart';
@@ -132,7 +134,7 @@ class _DataDashboardPageState extends State<DataDashboardPage> {
                   const SizedBox(height: 12),
                   _ChartCard(
                     title: '消耗 Token',
-                    subtitle: '近 $_rangeDays 天',
+                    rangeDays: _rangeDays,
                     color: theme.primary,
                     series: _tokenSeries,
                     days: _days,
@@ -142,7 +144,7 @@ class _DataDashboardPageState extends State<DataDashboardPage> {
                   const SizedBox(height: 14),
                   _ChartCard(
                     title: '机器人回复消息',
-                    subtitle: '近 $_rangeDays 天',
+                    rangeDays: _rangeDays,
                     color: const Color(0xFFB05E91),
                     series: _replySeries,
                     days: _days,
@@ -292,8 +294,9 @@ class _DataDashboardPageState extends State<DataDashboardPage> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Icon(icon, color: accent, size: 25),
-                Builder(
-                    builder: (triggerContext) => InkWell(
+                TidePopoverAnchor(
+                    builder: (triggerContext) => TideInkButton(
+                          haptic: true,
                           onTap: () => _showDetailPopover(
                               triggerContext, theme, label, value),
                           borderRadius: BorderRadius.circular(20),
@@ -418,7 +421,7 @@ class _DataDashboardPageState extends State<DataDashboardPage> {
 /// 自绘折线图（不引入第三方图表依赖，也不依赖系统原生控件）。
 class _ChartCard extends StatelessWidget {
   final String title;
-  final String subtitle;
+  final int rangeDays;
   final Color color;
   final List<int> series;
   final List<DateTime> days;
@@ -427,7 +430,7 @@ class _ChartCard extends StatelessWidget {
 
   const _ChartCard({
     required this.title,
-    required this.subtitle,
+    required this.rangeDays,
     required this.color,
     required this.series,
     required this.days,
@@ -475,34 +478,21 @@ class _ChartCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      Text(
-                        title,
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                          color: theme.textStrong,
-                          fontFamily: 'TideFont',
-                        ),
-                      ),
-                      const Spacer(),
-                      Text(
-                        subtitle,
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: theme.textFaint,
-                          fontFamily: 'TideFont',
-                        ),
-                      ),
-                    ],
+                  Text(
+                    title,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: theme.textStrong,
+                      fontFamily: 'TideFont',
+                    ),
                   ),
                   const SizedBox(height: 14),
                   SizedBox(
                     height: 150,
                     child: TweenAnimationBuilder<double>(
                       key: ValueKey(
-                        '${subtitle}_${series.length}_${series.fold<int>(0, (a, b) => a + b)}',
+                        '${rangeDays}_${series.length}_${series.fold<int>(0, (a, b) => a + b)}',
                       ),
                       duration: const Duration(milliseconds: 420),
                       curve: Curves.easeOutCubic,

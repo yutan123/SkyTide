@@ -5,6 +5,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/material.dart';
+
+import 'tide_button_feedback.dart';
 import 'package:flutter/services.dart';
 import 'chat_event_bus.dart';
 import 'chat_protocol.dart';
@@ -103,7 +105,7 @@ class ChatListPageState extends State<ChatListPage> {
       children: [
         Row(
           children: [
-            InkWell(
+            TideInkButton(
               onTap: _openSidebar,
               child: SkyTideAvatar(
                 name: _qqUserName,
@@ -498,7 +500,7 @@ class ChatListPageState extends State<ChatListPage> {
                   padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
                   child: Align(
                     alignment: Alignment.centerLeft,
-                    child: GestureDetector(
+                    child: TideTapGesture(
                       onTap: _openSidebar,
                       child: Text(
                         'SkyTide',
@@ -533,7 +535,7 @@ class ChatListPageState extends State<ChatListPage> {
                         child: Semantics(
                           button: true,
                           label: '打开 SkyTide 侧栏',
-                          child: GestureDetector(
+                          child: TideTapGesture(
                             onTap: _openSidebar,
                             child: Text(
                               'SkyTide',
@@ -574,7 +576,7 @@ class ChatListPageState extends State<ChatListPage> {
                     child: Semantics(
                       button: true,
                       label: '打开 SkyTide 侧栏',
-                      child: GestureDetector(
+                      child: TideTapGesture(
                         onTap: _openSidebar,
                         child: Text(
                           'SkyTide',
@@ -716,7 +718,7 @@ class ChatListPageState extends State<ChatListPage> {
       final bot = _bots[i];
       final id = bot['id']?.toString() ?? 'bot_$i';
       final key = _botCardKeys.putIfAbsent(id, GlobalKey.new);
-      return GestureDetector(
+      return TideTapGesture(
         key: key,
         onTap: () => _openChat(bot),
         onLongPress: () => showTideSheet(
@@ -740,7 +742,7 @@ class ChatListPageState extends State<ChatListPage> {
                   DBManager().toggleBotPin(bot['id'] as String, pin);
                   load();
                 },
-              ),
+              ).withTidePress,
               ListTile(
                 leading: Icon(
                   (bot['is_disabled'] == 1 || bot['is_disabled'] == true)
@@ -766,7 +768,7 @@ class ChatListPageState extends State<ChatListPage> {
                   });
                   load();
                 },
-              ),
+              ).withTidePress,
               ListTile(
                 leading: const Icon(
                   Icons.delete_rounded,
@@ -783,7 +785,7 @@ class ChatListPageState extends State<ChatListPage> {
                   Navigator.pop(context);
                   _deleteBot(bot, key);
                 },
-              ),
+              ).withTidePress,
             ],
           ),
         ),

@@ -41,6 +41,8 @@ import 'code_card.dart';
 import 'dart:async';
 import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
+
+import 'tide_button_feedback.dart';
 import 'log_text.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
@@ -342,6 +344,13 @@ class _ChatRoomPageState extends State<ChatRoomPage>
   bool _showChatAvatar = false;
   String? _userAvatar;
   static const double _qqHeaderHeight = 48;
+  double _glassHeaderHeight = 0;
+  bool _floatingChatHeader(TideTheme theme) =>
+      !theme.usesMessagingLayout &&
+      switch (effectiveChatMaterial(theme, ChatLookPart.header)) {
+        ChatLookMaterial.liquid || ChatLookMaterial.frost => true,
+        _ => false,
+      };
   double _wechatComposerHeight = 76;
   bool _showSearchSources = false;
   late Map<String, dynamic> _bot;
@@ -359,7 +368,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
   final List<String> _pendingDocuments = [];
   _PendingExpression? _pendingExpression;
   String? _pendingMediaContext;
-  static const double _inputBarHeight = 76;
+  double _inputBarHeight = 76;
   static const double _emojiPanelHeight = 286;
   bool _showEmojiPanel = false;
   int _emojiTab = 0;
@@ -431,6 +440,13 @@ class _ChatRoomPageState extends State<ChatRoomPage>
   Future<void> _sendFromComposer() async {
     // Arm before _send clears the composer and swaps Send for the microphone.
     _sendVoiceCooldown.markSend();
+    if (_historyComplete &&
+        (_msgC.text.trim().isNotEmpty ||
+            _pendingImages.isNotEmpty ||
+            _pendingDocuments.isNotEmpty ||
+            _pendingExpression != null)) {
+      TideHaptics.tap();
+    }
     await _send();
   }
 
@@ -1212,7 +1228,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
       itemCount: entries.length,
       itemBuilder: (_, index) => Tooltip(
         message: entries[index].name,
-        child: InkWell(
+        child: TideInkButton(
           onTap: () => _insertWechatEmoji(entries[index]),
           borderRadius: BorderRadius.circular(6),
           child: Padding(
@@ -1326,7 +1342,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                                     crossAxisSpacing: 10,
                                   ),
                               itemCount: _stickers.length,
-                              itemBuilder: (_, index) => InkWell(
+                              itemBuilder: (_, index) => TideInkButton(
                                 onTap: () => _selectSticker(_stickers[index]),
                                 child: _localStickerPreview(
                                   _stickers[index]['file_path']?.toString() ??
@@ -1495,7 +1511,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
         itemCount: entries.length,
         itemBuilder: (_, i) => Tooltip(
           message: entries[i].name,
-          child: InkWell(
+          child: TideInkButton(
             onTap: () => _insertWechatEmoji(entries[i]),
             child: Padding(
               padding: const EdgeInsets.all(5),
@@ -1553,7 +1569,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                                   mainAxisSpacing: 10,
                                 ),
                             itemCount: _stickers.length,
-                            itemBuilder: (_, i) => InkWell(
+                            itemBuilder: (_, i) => TideInkButton(
                               onTap: () => _selectSticker(_stickers[i]),
                               child: _localStickerPreview(
                                 _stickers[i]['file_path']?.toString() ?? '',
@@ -1713,7 +1729,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                                 final emoji = items[index];
                                 return Tooltip(
                                   message: emoji.name,
-                                  child: InkWell(
+                                  child: TideInkButton(
                                     borderRadius: BorderRadius.circular(6),
                                     onTap: () => _selectEmoji(emoji),
                                     child: Text(
@@ -1752,7 +1768,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                         itemBuilder: (_, index) {
                           final sticker = _stickers[index];
                           final path = sticker['file_path']?.toString() ?? '';
-                          return InkWell(
+                          return TideInkButton(
                             borderRadius: BorderRadius.circular(6),
                             onTap: () => _selectSticker(sticker),
                             child: ClipRRect(
@@ -2818,6 +2834,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
         final duration = _recSecs;
         final path = await _rec.stop();
         if (mounted) {
+          TideHaptics.tap();
           setState(() {
             _isRecording = false;
             _recSecs = 0;
@@ -2876,6 +2893,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
         path: path,
       );
       if (!mounted) return;
+      TideHaptics.tap();
       setState(() => _isRecording = true);
       _recTimer = Timer.periodic(const Duration(seconds: 1), (t) {
         if (mounted && _isRecording) {
@@ -2957,6 +2975,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
 
   // ========== 选择图片/文件 ==========
   void _pickMedia(BuildContext triggerContext) async {
+    TideHaptics.tap();
     final r = await showTidePopover<String>(
       context: triggerContext,
       preferAbove: true,
@@ -3143,7 +3162,23 @@ class _ChatRoomPageState extends State<ChatRoomPage>
     final thoughtId = msg['id']?.toString() ?? '';
     final isExpanded = _expandedThoughtIds.contains(thoughtId);
 
-    return GestureDetector(
+    final fill = chatExtraColor(
+      theme,
+      ChatLookPart.thought,
+      theme.usesMessagingLayout ? theme.surface : theme.bubbleAi,
+    );
+    final fg = chatExtraForeground(
+      theme,
+      ChatLookPart.thought,
+      fill,
+      theme.textWeak,
+    );
+    final size = chatExtraTextSize(
+      theme,
+      ChatLookPart.thought,
+      theme.usesMessagingLayout ? 14 : 13,
+    );
+    return TideTapGesture(
       onTap: () {
         setState(() {
           if (isExpanded) {
@@ -3154,7 +3189,8 @@ class _ChatRoomPageState extends State<ChatRoomPage>
         });
       },
       onLongPress: () => _msgLongPress(msg), // 增加长按支持
-      child: Container(
+      child: ChatExtraSurface(
+        part: ChatLookPart.thought,
         constraints: BoxConstraints(
           maxWidth:
               MediaQuery.of(context).size.width *
@@ -3165,7 +3201,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
           vertical: theme.usesMessagingLayout ? 9 : 8,
         ),
         decoration: BoxDecoration(
-          color: theme.usesMessagingLayout ? theme.surface : theme.bubbleAi,
+          color: fill,
           border: theme.usesMessagingLayout
               ? Border.all(
                   color: theme.textWeak.withValues(alpha: .12),
@@ -3185,8 +3221,8 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                 Text(
                   '内心独白',
                   style: TextStyle(
-                    fontSize: theme.usesMessagingLayout ? 14 : 13,
-                    color: theme.textWeak,
+                    fontSize: size,
+                    color: fg,
                     fontWeight: FontWeight.w500,
                   ),
                 ),
@@ -3196,7 +3232,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                       ? Icons.keyboard_arrow_up
                       : Icons.keyboard_arrow_down,
                   size: 20,
-                  color: theme.textWeak,
+                  color: fg,
                 ),
               ],
             ),
@@ -3205,8 +3241,8 @@ class _ChatRoomPageState extends State<ChatRoomPage>
               Text(
                 content,
                 style: TextStyle(
-                  fontSize: theme.usesMessagingLayout ? 14 : 13,
-                  color: theme.textWeak.withValues(alpha: 0.8),
+                  fontSize: size,
+                  color: fg.withValues(alpha: 0.8),
                   height: 1.4,
                   fontStyle: FontStyle.italic,
                 ),
@@ -3287,7 +3323,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                 const SizedBox(height: 14),
                 // 头像更换
                 Center(
-                  child: GestureDetector(
+                  child: TideTapGesture(
                     onTap: pickNewAvatar,
                     child: Stack(
                       children: [
@@ -3426,9 +3462,9 @@ class _ChatRoomPageState extends State<ChatRoomPage>
             } catch (error) {
               AppLogService.instance.add('AI', '保存角色设置失败 field=$field: $error');
               if (mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('保存模型设置失败，请重试')),
-                );
+                ScaffoldMessenger.of(
+                  context,
+                ).showSnackBar(const SnackBar(content: Text('保存模型设置失败，请重试')));
               }
             }
           }
@@ -3453,11 +3489,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                 const SizedBox(height: 12),
                 _mLabel('聊天模型'),
                 _modelPicker(ctx, providers, curChat, (v) async {
-                  await saveBotSetting(
-                    'chat_model',
-                    v,
-                    () => curChat = v,
-                  );
+                  await saveBotSetting('chat_model', v, () => curChat = v);
                 }),
                 if (jarvisOn) ...[
                   _mLabel('AI军师辅助模型'),
@@ -3493,11 +3525,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                 }, includePrimaryStt: true),
                 _mLabel('视频解析模型'),
                 _modelPicker(ctx, providers, curVideo, (v) async {
-                  await saveBotSetting(
-                    'video_model',
-                    v,
-                    () => curVideo = v,
-                  );
+                  await saveBotSetting('video_model', v, () => curVideo = v);
                 }, includePrimaryVideo: true),
                 _mLabel('TTS模型'),
                 _modelPicker(ctx, ttsProviders, curTts, (v) async {
@@ -3505,11 +3533,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                 }),
                 _mLabel('最大上下文Token'),
                 _tokenField(ctx, curTok, (v) async {
-                  await saveBotSetting(
-                    'max_tokens',
-                    v,
-                    () => curTok = v,
-                  );
+                  await saveBotSetting('max_tokens', v, () => curTok = v);
                 }),
                 const SizedBox(height: 12),
                 TideDialogs.glassButton('确定', onTap: () => Navigator.pop(ctx)),
@@ -3532,7 +3556,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
       if (mounted) setState(() {});
     }
 
-    return GestureDetector(
+    return TideTapGesture(
       onTap: () {
         final c = TextEditingController(text: cur.toString());
         showTideSheet(
@@ -3565,7 +3589,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                   Navigator.pop(parentCtx);
                   choose(10000);
                 },
-              ),
+              ).withTidePress,
               ListTile(
                 title: const Text(
                   '20,000 token',
@@ -3578,7 +3602,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                   Navigator.pop(parentCtx);
                   choose(20000);
                 },
-              ),
+              ).withTidePress,
               ListTile(
                 title: const Text(
                   '自定义...',
@@ -3644,7 +3668,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                     ),
                   );
                 },
-              ),
+              ).withTidePress,
             ],
           ),
         );
@@ -3702,7 +3726,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
     } else {
       disp = providers.isEmpty ? '无可用模型' : '未选择';
     }
-    return GestureDetector(
+    return TideTapGesture(
       onTap: () {
         showTideSheet(
           context: ctx,
@@ -3726,7 +3750,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                   onPick('');
                   Navigator.pop(ctx);
                 },
-              ),
+              ).withTidePress,
               if (includePrimaryVision || includePrimaryVideo)
                 ListTile(
                   leading: const Icon(Icons.visibility_rounded),
@@ -3744,7 +3768,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                     onPick('__use_primary_vision__');
                     Navigator.pop(ctx);
                   },
-                ),
+                ).withTidePress,
               if (includePrimaryStt)
                 ListTile(
                   leading: const Icon(Icons.mic_rounded),
@@ -3759,7 +3783,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                     onPick('__use_primary_stt__');
                     Navigator.pop(ctx);
                   },
-                ),
+                ).withTidePress,
               for (var pv in providers)
                 ListTile(
                   title: Text(
@@ -3787,7 +3811,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                     onPick(pv['id'] as String);
                     Navigator.pop(ctx);
                   },
-                ),
+                ).withTidePress,
             ],
           ),
         );
@@ -4054,19 +4078,26 @@ class _ChatRoomPageState extends State<ChatRoomPage>
         ],
       );
     }
-    final foreground = isUser ? Colors.white : TideTheme.of(context).textStrong;
-    final muted = isUser
-        ? Colors.white.withValues(alpha: 0.78)
-        : TideTheme.of(context).textWeak;
+    final fill = chatExtraColor(
+      theme,
+      ChatLookPart.voice,
+      isUser ? theme.primary : theme.buttonSecondary,
+    );
+    final foreground = chatExtraForeground(
+      theme,
+      ChatLookPart.voice,
+      fill,
+      isUser ? Colors.white : theme.textStrong,
+    );
+    final muted = foreground.withValues(alpha: .78);
     final width = MediaQuery.sizeOf(context).width.clamp(250.0, 420.0) - 175;
-    return Container(
+    return ChatExtraSurface(
+      part: ChatLookPart.voice,
       constraints: BoxConstraints(minWidth: 154, maxWidth: width),
       margin: const EdgeInsets.only(bottom: 6),
       padding: const EdgeInsets.fromLTRB(7, 5, 8, 5),
       decoration: BoxDecoration(
-        color: isUser
-            ? TideTheme.of(context).primary
-            : TideTheme.of(context).buttonSecondary,
+        color: fill,
         borderRadius: BorderRadius.circular(16),
       ),
       child: Column(
@@ -4116,7 +4147,11 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                           _formatAudioTime(position),
                           style: TextStyle(
                             color: muted,
-                            fontSize: 11,
+                            fontSize: chatExtraTextSize(
+                              theme,
+                              ChatLookPart.voice,
+                              11,
+                            ),
                             fontFamily: 'TideFont',
                           ),
                         ),
@@ -4124,7 +4159,11 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                           knownDuration ? _formatAudioTime(duration) : '语音',
                           style: TextStyle(
                             color: muted,
-                            fontSize: 11,
+                            fontSize: chatExtraTextSize(
+                              theme,
+                              ChatLookPart.voice,
+                              11,
+                            ),
                             fontFamily: 'TideFont',
                           ),
                         ),
@@ -4143,7 +4182,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                 transcript.trim(),
                 style: TextStyle(
                   color: foreground,
-                  fontSize: 13,
+                  fontSize: chatExtraTextSize(theme, ChatLookPart.voice, 13),
                   height: 1.4,
                   fontFamily: 'TideFont',
                 ),
@@ -4180,7 +4219,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Material(
         color: Colors.transparent,
-        child: InkWell(
+        child: TideInkButton(
           borderRadius: BorderRadius.circular(7),
           onLongPress: onLongPress,
           onTap: failed
@@ -4313,7 +4352,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                 title: Text(item.action.label),
                 subtitle: Text(item.pack.name),
                 onTap: () => Navigator.pop(ctx, i - 1),
-              );
+              ).withTidePress;
             },
           ),
         ),
@@ -4385,7 +4424,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
             (id: 'delete', label: '删除', icon: Icons.delete_outline),
           ])
             Expanded(
-              child: InkWell(
+              child: TideInkButton(
                 onTap: () => Navigator.pop(menuContext, item.id),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 8),
@@ -4471,7 +4510,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                 Clipboard.setData(ClipboardData(text: text));
                 Navigator.pop(sheetContext);
               },
-            ),
+            ).withTidePress,
             if (msg['role'] == 'user' &&
                 msg['error_log']?.toString().isNotEmpty == true)
               ListTile(
@@ -4487,7 +4526,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                   Navigator.pop(sheetContext);
                   await _retryMessage(msg);
                 },
-              ),
+              ).withTidePress,
             if (actions.isNotEmpty)
               ListTile(
                 leading: Icon(
@@ -4502,7 +4541,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                   Navigator.pop(sheetContext);
                   unawaited(_choosePluginMessageAction(msg, actions));
                 },
-              ),
+              ).withTidePress,
             ListTile(
               leading: const Icon(
                 Icons.delete_outline_rounded,
@@ -4526,7 +4565,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                 }
                 if (sheetContext.mounted) Navigator.pop(sheetContext);
               },
-            ),
+            ).withTidePress,
           ],
         ),
       ),
@@ -4616,8 +4655,13 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                 ? const TelegramWallpaper()
                 : const DefaultChatBackground(),
           ),
-          if (theme.isQq || theme.isTelegram) ...[
-            Positioned.fill(child: _chatBody()),
+          if (theme.isQq || theme.isTelegram || _floatingChatHeader(theme)) ...[
+            Positioned.fill(
+              child: AnimatedBuilder(
+                animation: _emojiPanelCtrl,
+                builder: (_, _) => _chatBody(),
+              ),
+            ),
             if (theme.isTelegram)
               Positioned(
                 left: 0,
@@ -4640,9 +4684,26 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                 ),
               ),
 
-            Positioned(left: 0, right: 0, top: 0, child: _chatHeader()),
             Positioned(
-              top: MediaQuery.paddingOf(context).top + _qqHeaderHeight + 8,
+              left: 0,
+              right: 0,
+              top: 0,
+              child: _floatingChatHeader(theme)
+                  ? ThemeMeasuredSize(
+                      onChange: (size) {
+                        if (mounted &&
+                            (_glassHeaderHeight - size.height).abs() > .5) {
+                          setState(() => _glassHeaderHeight = size.height);
+                        }
+                      },
+                      child: _chatHeader(),
+                    )
+                  : _chatHeader(),
+            ),
+            Positioned(
+              top: _floatingChatHeader(theme)
+                  ? _glassHeaderHeight + 8
+                  : MediaQuery.paddingOf(context).top + _qqHeaderHeight + 8,
               left: 16,
               right: 16,
               child: IncomingCallBanner(botId: _bot['id']?.toString() ?? ''),
@@ -4739,7 +4800,9 @@ class _ChatRoomPageState extends State<ChatRoomPage>
     final foreground = chatLookHeaderForeground(theme, background);
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle(
-        statusBarColor: background,
+        statusBarColor: _floatingChatHeader(theme)
+            ? Colors.transparent
+            : background,
         statusBarIconBrightness: lightSurface
             ? Brightness.dark
             : Brightness.light,
@@ -4769,8 +4832,11 @@ class _ChatRoomPageState extends State<ChatRoomPage>
               );
               return Row(
                 children: [
-                  GestureDetector(
-                    onTap: () => Navigator.pop(context),
+                  TideTapGesture(
+                    onTap: () {
+                      TideHaptics.tap();
+                      Navigator.pop(context);
+                    },
                     child: Padding(
                       padding: const EdgeInsets.all(8),
                       child: Icon(
@@ -5415,7 +5481,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                   anchorMessageId: messages.first['id'].toString(),
                 );
               },
-            ),
+            ).withTidePress,
             ListTile(
               leading: const Icon(
                 Icons.delete_outline_rounded,
@@ -5439,7 +5505,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                   });
                 }
               },
-            ),
+            ).withTidePress,
           ],
         ),
       ),
@@ -5480,7 +5546,9 @@ class _ChatRoomPageState extends State<ChatRoomPage>
       // height plus a small gap so the last bubble sits just above it.
       padding: EdgeInsets.fromLTRB(
         sideInset,
-        (TideTheme.of(context).isQq || TideTheme.of(context).isTelegram)
+        _floatingChatHeader(chatTheme)
+            ? _glassHeaderHeight + 12
+            : (TideTheme.of(context).isQq || TideTheme.of(context).isTelegram)
             ? MediaQuery.paddingOf(context).top +
                   (TideTheme.of(context).isTelegram ? 74 : _qqHeaderHeight) +
                   12
@@ -5779,7 +5847,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                             !isUser)
                           _wechatMessageAvatar(false),
                         if (isUser && hasRetryFailure)
-                          GestureDetector(
+                          TideTapGesture(
                             onTap: () => _showErrorDetails(m),
                             child: const Padding(
                               padding: EdgeInsets.only(top: 8, right: 6),
@@ -5853,7 +5921,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                                         color: TideTheme.of(context).border,
                                       ),
                                     ),
-                                  GestureDetector(
+                                  TideTapGesture(
                                     onTap: () async {
                                       try {
                                         if (documentPath == null ||
@@ -5876,7 +5944,8 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                                         GlobalNotice.show('打开文件失败，请稍后重试');
                                       }
                                     },
-                                    child: ChatLookCard(
+                                    child: ChatExtraSurface(
+                                      part: ChatLookPart.file,
                                       margin: const EdgeInsets.only(bottom: 8),
                                       padding: const EdgeInsets.all(12),
                                       decoration: BoxDecoration(
@@ -5901,13 +5970,16 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                                               height: 42,
                                               alignment: Alignment.center,
                                               decoration: BoxDecoration(
-                                                color: isUser && !theme.isTelegram
+                                                color:
+                                                    isUser && !theme.isTelegram
                                                     ? Colors.white.withValues(
                                                         alpha: .18,
                                                       )
-                                                    : TideTheme.of(context)
-                                                          .primary
-                                                          .withValues(alpha: .12),
+                                                    : TideTheme.of(
+                                                        context,
+                                                      ).primary.withValues(
+                                                        alpha: .12,
+                                                      ),
                                                 borderRadius:
                                                     BorderRadius.circular(9),
                                               ),
@@ -5931,7 +6003,8 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                                                     documentExt,
                                                     style: TextStyle(
                                                       fontSize: 8,
-                                                      fontWeight: FontWeight.w700,
+                                                      fontWeight:
+                                                          FontWeight.w700,
                                                       color:
                                                           isUser &&
                                                               !theme.isTelegram
@@ -5960,13 +6033,29 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                                                       TextOverflow.ellipsis,
                                                   style: TextStyle(
                                                     fontWeight: FontWeight.w600,
-                                                    color:
+                                                    fontSize: chatExtraTextSize(
+                                                      theme,
+                                                      ChatLookPart.file,
+                                                      14,
+                                                    ),
+                                                    color: chatExtraForeground(
+                                                      theme,
+                                                      ChatLookPart.file,
+                                                      chatExtraColor(
+                                                        theme,
+                                                        ChatLookPart.file,
                                                         isUser &&
-                                                            !theme.isTelegram
-                                                        ? Colors.white
-                                                        : TideTheme.of(
-                                                            context,
-                                                          ).textStrong,
+                                                                !theme
+                                                                    .isTelegram
+                                                            ? theme.primary
+                                                            : theme
+                                                                  .buttonSecondary,
+                                                      ),
+                                                      isUser &&
+                                                              !theme.isTelegram
+                                                          ? Colors.white
+                                                          : theme.textStrong,
+                                                    ),
                                                     fontFamily: 'TideFont',
                                                   ),
                                                 ),
@@ -5974,14 +6063,29 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                                                 Text(
                                                   '文件附件 · 点击选择应用打开',
                                                   style: TextStyle(
-                                                    fontSize: 11,
-                                                    color:
+                                                    fontSize: chatExtraTextSize(
+                                                      theme,
+                                                      ChatLookPart.file,
+                                                      11,
+                                                    ),
+                                                    color: chatExtraForeground(
+                                                      theme,
+                                                      ChatLookPart.file,
+                                                      chatExtraColor(
+                                                        theme,
+                                                        ChatLookPart.file,
                                                         isUser &&
-                                                            !theme.isTelegram
-                                                        ? Colors.white70
-                                                        : TideTheme.of(
-                                                            context,
-                                                          ).textWeak,
+                                                                !theme
+                                                                    .isTelegram
+                                                            ? theme.primary
+                                                            : theme
+                                                                  .buttonSecondary,
+                                                      ),
+                                                      isUser &&
+                                                              !theme.isTelegram
+                                                          ? Colors.white70
+                                                          : theme.textWeak,
+                                                    ),
                                                     fontFamily: 'TideFont',
                                                   ),
                                                 ),
@@ -6590,7 +6694,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                   child: Material(
                     color: Colors.black54,
                     shape: const CircleBorder(),
-                    child: InkWell(
+                    child: TideInkButton(
                       customBorder: const CircleBorder(),
                       onTap: () => setState(() {
                         _pendingImages.remove(path);
@@ -6636,7 +6740,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
             child: Material(
               color: Colors.black54,
               shape: const CircleBorder(),
-              child: InkWell(
+              child: TideInkButton(
                 customBorder: const CircleBorder(),
                 onTap: () => setState(() => _pendingExpression = null),
                 child: const Padding(
@@ -6663,7 +6767,16 @@ class _ChatRoomPageState extends State<ChatRoomPage>
     final composer = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _inputBar(),
+        wechat
+            ? _inputBar()
+            : ThemeMeasuredSize(
+                onChange: (size) {
+                  if (mounted && (_inputBarHeight - size.height).abs() > .5) {
+                    setState(() => _inputBarHeight = size.height);
+                  }
+                },
+                child: _inputBar(),
+              ),
         ClipRRect(
           borderRadius: TideTheme.of(context).isQq
               ? BorderRadius.zero
@@ -6727,6 +6840,17 @@ class _ChatRoomPageState extends State<ChatRoomPage>
     if (theme.isTelegram) return _telegramInputBar();
     if (theme.isQq) return _qqInputBar();
     if (theme.isWechat) return _wechatInputBar();
+    final fill = chatExtraColor(
+      theme,
+      ChatLookPart.composer,
+      theme.surfaceVariant,
+    );
+    final fg = chatExtraForeground(
+      theme,
+      ChatLookPart.composer,
+      fill,
+      theme.textStrong,
+    );
     final hasSendContent =
         _hasText ||
         _pendingImages.isNotEmpty ||
@@ -6746,11 +6870,12 @@ class _ChatRoomPageState extends State<ChatRoomPage>
         child: tideAppearanceSurface(
           context,
           'chat.input',
-          Container(
+          ChatExtraSurface(
+            part: ChatLookPart.composer,
             constraints: const BoxConstraints(minHeight: 54),
             padding: const EdgeInsets.fromLTRB(6, 4, 6, 4),
             decoration: BoxDecoration(
-              color: theme.surfaceVariant,
+              color: fill,
               borderRadius: BorderRadius.circular(27),
             ),
             child: Column(
@@ -6768,14 +6893,16 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                   ),
                 Row(
                   children: [
-                    Builder(
+                    TidePopoverAnchor(
                       builder: (triggerContext) => IconButton(
                         tooltip: '图片和文件',
                         onPressed: () => _pickMedia(triggerContext),
                         icon: Icon(
                           Icons.add_rounded,
                           size: 26,
-                          color: theme.iconMuted,
+                          color: theme.chatLook.affects(ChatLookPart.composer)
+                              ? fg
+                              : theme.iconMuted,
                         ),
                       ),
                     ),
@@ -6788,15 +6915,25 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                         maxLines: 4,
                         textInputAction: TextInputAction.newline,
                         style: TextStyle(
-                          fontSize: 15,
+                          fontSize: chatExtraTextSize(
+                            theme,
+                            ChatLookPart.composer,
+                            15,
+                          ),
                           fontFamily: 'TideFont',
-                          color: theme.textStrong,
+                          color: fg,
                         ),
                         decoration: InputDecoration(
                           hintText: '发消息...',
                           hintStyle: TextStyle(
-                            color: theme.textFaint,
-                            fontSize: 14,
+                            color: theme.chatLook.affects(ChatLookPart.composer)
+                                ? fg.withValues(alpha: .6)
+                                : theme.textFaint,
+                            fontSize: chatExtraTextSize(
+                              theme,
+                              ChatLookPart.composer,
+                              14,
+                            ),
                             fontFamily: 'TideFont',
                           ),
                           border: InputBorder.none,
@@ -6875,6 +7012,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
               ],
             ),
           ),
+          paintFill: !theme.chatLook.affects(ChatLookPart.composer),
         ),
       ),
     );
@@ -7003,7 +7141,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                         ),
                       )
                     else
-                      Builder(
+                      TidePopoverAnchor(
                         builder: (triggerContext) => IconButton(
                           visualDensity: VisualDensity.compact,
                           constraints: const BoxConstraints(
@@ -7093,7 +7231,7 @@ class _EmojiPanelTab extends StatelessWidget {
   Widget build(BuildContext context) => Material(
     color: selected ? primary.withValues(alpha: .14) : Colors.transparent,
     borderRadius: BorderRadius.circular(8),
-    child: InkWell(
+    child: TideInkButton(
       onTap: onTap,
       borderRadius: BorderRadius.circular(8),
       child: SizedBox(

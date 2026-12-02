@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+
+import 'tide_button_feedback.dart';
 import 'package:flutter/rendering.dart';
 import 'theme.dart';
 
@@ -30,7 +32,7 @@ class WechatNavigationBar extends StatelessWidget {
             children: List.generate(4, (i) {
               final color = i == index ? theme.primary : theme.textStrong;
               return Expanded(
-                child: InkWell(
+                child: TideInkButton(
                   onTap: () => onTap(i),
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -391,7 +393,7 @@ class WechatChatInfoPage extends StatelessWidget {
                     Navigator.pop(context);
                     action.onTap();
                   },
-                ),
+                ).withTidePress,
               ),
             ),
         ],

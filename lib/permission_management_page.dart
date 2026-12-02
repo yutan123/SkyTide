@@ -1,5 +1,7 @@
 import 'tide_glass_island.dart';
 import 'package:flutter/material.dart';
+
+import 'tide_button_feedback.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'device_capability_service.dart';
 import 'global_notice.dart';
@@ -185,7 +187,7 @@ class _PermissionManagementPageState extends State<PermissionManagementPage>
                   }
                 }
               },
-      ),
+      ).withTidePress,
     );
   }
 
@@ -212,12 +214,6 @@ class _PermissionManagementPageState extends State<PermissionManagementPage>
                 child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('权限由你掌控',
-                          style: TextStyle(
-                              fontFamily: 'TideFont',
-                              color: theme.textWeak,
-                              height: 1.7)),
-                      const SizedBox(height: 8),
                       Text('建议开启的权限',
                           style: TextStyle(
                               fontFamily: 'TideFont',

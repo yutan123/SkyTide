@@ -17,7 +17,11 @@ import 'package:skytide/tide_glass_island.dart';
 
 import 'support/sqlite_bridge.dart';
 
-Future<void> _installFixture(String id, bool enabled) async {
+Future<void> _installFixture(
+  String id,
+  bool enabled, {
+  String description = '普通插件',
+}) async {
   final manifest = {
     'id': id,
     'name': id,
@@ -26,7 +30,7 @@ Future<void> _installFixture(String id, bool enabled) async {
   };
   final row = <String, dynamic>{
     ...manifest,
-    'description': '普通插件',
+    'description': description,
     'manifest_json': jsonEncode(manifest),
     'enabled': enabled ? 1 : 0,
     'updated_at': DateTime.now().millisecondsSinceEpoch,
@@ -37,7 +41,7 @@ Future<void> _installFixture(String id, bool enabled) async {
 
 void main() {
   testWidgets(
-    'both plugin tabs collapse into the right island on upward drag',
+    'both plugin tabs collapse away from the top and expand on return',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(360, 640));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -50,7 +54,11 @@ void main() {
         await sqlite.open();
         addTearDown(sqlite.close);
         for (var i = 0; i < 8; i++) {
-          await _installFixture('test.tab-$i', false);
+          await _installFixture(
+            'test.tab-$i',
+            false,
+            description: i == 7 ? '   ' : '普通插件',
+          );
         }
         await DBManager().setKV(
           'plugin_market_index',
@@ -111,24 +119,73 @@ void main() {
         await tester.pumpAndSettle();
       }
 
+      ScrollPosition scrollPosition() => tester
+          .state<ScrollableState>(
+            find.descendant(of: list, matching: find.byType(Scrollable)).first,
+          )
+          .position;
+
+      Future<void> returnToTop(ScrollPosition position) async {
+        position.jumpTo(20);
+        await tester.pumpAndSettle();
+        expect(toggle, findsOneWidget);
+        await tester.drag(list, const Offset(0, 40));
+        await tester.pumpAndSettle();
+        expect(position.pixels, position.minScrollExtent);
+        expect(toggle, findsNothing);
+      }
+
       expect(installedLabel.hitTestable(), findsOneWidget);
+      expect(find.text('暂无介绍'), findsNothing);
+      expect(find.text('普通插件'), findsWidgets);
+      await tester.tap(find.text('test.tab-7'));
+      await tester.pumpAndSettle();
+      expect(find.text('插件介绍'), findsNothing);
+      expect(find.text('ID  test.tab-7'), findsOneWidget);
+      await tester.tap(find.byTooltip('关闭详情'));
+      await tester.pumpAndSettle();
       await tester.drag(list, const Offset(0, 35));
       await tester.pumpAndSettle();
       expect(toggle, findsNothing);
 
-      await swipeUp();
+      await tester.drag(list, const Offset(0, -145));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 220));
+      final dot = find.byKey(const ValueKey('plugin-tab-dot-0'));
+      double compactScale() => tester
+          .widget<Transform>(
+            find.ancestor(of: dot, matching: find.byType(Transform)).first,
+          )
+          .transform
+          .entry(0, 0);
+      final samples = <double>[];
+      for (var i = 0; i < 37; i++) {
+        await tester.pump(const Duration(milliseconds: 10));
+        samples.add(compactScale());
+      }
+      final peaks = [
+        for (var i = 1; i < samples.length - 1; i++)
+          if (samples[i] > 1.01 &&
+              samples[i] > samples[i - 1] &&
+              samples[i] > samples[i + 1])
+            samples[i],
+      ];
+      expect(peaks, hasLength(2));
+      await tester.pumpAndSettle();
       expect(toggle, findsOneWidget);
       expect(tester.getCenter(toggle).dx, greaterThan(310));
       expect(installedLabel, findsNothing);
       expect(dotColor(0), theme.primary);
       expect(dotColor(1), Colors.grey.shade500);
-      final position = tester
-          .state<ScrollableState>(find.byType(Scrollable))
-          .position;
+      final position = scrollPosition();
       final offset = position.pixels;
       await tester.tap(toggle);
       await tester.pumpAndSettle();
       expect(position.pixels, offset);
+      expect(installedLabel.hitTestable(), findsOneWidget);
+
+      await swipeUp();
+      await returnToTop(position);
       expect(installedLabel.hitTestable(), findsOneWidget);
 
       await tester.tap(marketLabel);
@@ -148,6 +205,8 @@ void main() {
       await swipeUp();
       expect(toggle, findsOneWidget);
       expect(dotColor(1), theme.primary);
+      await returnToTop(scrollPosition());
+      expect(marketLabel.hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     },

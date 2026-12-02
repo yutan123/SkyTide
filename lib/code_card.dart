@@ -3,6 +3,8 @@ import 'chat_look_widgets.dart';
 import 'tide_appearance_surface.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
+
+import 'tide_button_feedback.dart';
 import 'native_selectable_text.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:flutter/services.dart';
@@ -96,7 +98,7 @@ class _CodeCardState extends State<CodeCard> {
                   if (!customized) const Spacer(),
                   // 全屏预览按钮（仅 HTML 显示）
                   if (_supportsPreview) ...[
-                    GestureDetector(
+                    TideTapGesture(
                       onTap: () => _showFullscreenPreview(),
                       child: Container(
                         padding: const EdgeInsets.symmetric(
@@ -122,7 +124,7 @@ class _CodeCardState extends State<CodeCard> {
                   ],
                   // 切换按钮（仅 HTML 显示）
                   if (_supportsPreview) ...[
-                    GestureDetector(
+                    TideTapGesture(
                       onTap: () => setState(() => _showPreview = !_showPreview),
                       child: Container(
                         padding: const EdgeInsets.symmetric(
@@ -165,7 +167,7 @@ class _CodeCardState extends State<CodeCard> {
                     const SizedBox(width: 8),
                   ],
                   // 复制按钮
-                  GestureDetector(
+                  TideTapGesture(
                     onTap: () {
                       Clipboard.setData(ClipboardData(text: widget.code));
                       GlobalNotice.show('已复制到剪贴板');
@@ -178,7 +180,7 @@ class _CodeCardState extends State<CodeCard> {
                   ),
                   const SizedBox(width: 8),
                   // 保存按钮
-                  GestureDetector(
+                  TideTapGesture(
                     onTap: () => _saveFile(),
                     child: Icon(
                       Icons.save_alt_rounded,

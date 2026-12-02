@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'tide_button_feedback.dart';
+
 import 'app_navigation.dart';
 import 'theme.dart';
 import 'ui_components.dart';
@@ -326,7 +328,7 @@ class _EditorDialogState extends State<_EditorDialog> {
               : (multiple
                     ? '已选 ${selected.length} 项 · ${selected.join('、')}'
                     : selected.single);
-          return InkWell(
+          return TideInkButton(
             borderRadius: BorderRadius.circular(14),
             onTap: () async {
               FocusScope.of(state.context).unfocus();
@@ -555,7 +557,7 @@ class _EditorPickerState extends State<_EditorPicker> {
                     if (!_selected.remove(option)) _selected.add(option);
                   });
                 },
-              ),
+              ).withTidePress,
             );
           },
         ),

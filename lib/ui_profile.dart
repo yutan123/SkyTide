@@ -14,6 +14,8 @@ import 'bot_reference_images_page.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
+
+import 'tide_button_feedback.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
@@ -179,7 +181,7 @@ class _ProfilePageState extends State<ProfilePage> {
                 child: Column(
                   children: [
                     for (final s in _settings)
-                      InkWell(
+                      TideInkButton(
                         onTap: () => _onSetting(s),
                         child: _buildSettingItem(s),
                       ),
@@ -409,7 +411,7 @@ class _ProfilePageState extends State<ProfilePage> {
                 style: const TextStyle(fontFamily: 'TideFont'),
               ),
               onTap: () => Navigator.pop(context, bot['id']?.toString()),
-            ),
+            ).withTidePress,
           ),
         ],
       ),
@@ -582,7 +584,7 @@ class _ProfilePageState extends State<ProfilePage> {
                 style: TextStyle(fontFamily: 'TideFont', fontSize: 12),
               ),
               onTap: () => Navigator.pop(context, 'merge'),
-            ),
+            ).withTidePress,
             const Divider(height: 1),
             ListTile(
               leading: const Icon(Icons.sync_rounded),
@@ -592,7 +594,7 @@ class _ProfilePageState extends State<ProfilePage> {
                 style: TextStyle(fontFamily: 'TideFont', fontSize: 12),
               ),
               onTap: () => Navigator.pop(context, 'overwrite'),
-            ),
+            ).withTidePress,
             const SizedBox(height: 12),
             TideDialogs.glassButton('取消', onTap: () => Navigator.pop(context)),
           ],
@@ -692,7 +694,7 @@ class _ProfilePageState extends State<ProfilePage> {
                     Navigator.pop(context);
                     await _exportSelectedChat();
                   },
-                ),
+                ).withTidePress,
                 ListTile(
                   leading: Icon(
                     Icons.memory_rounded,
@@ -711,7 +713,7 @@ class _ProfilePageState extends State<ProfilePage> {
                     Navigator.pop(context);
                     await _exportSelectedMemory();
                   },
-                ),
+                ).withTidePress,
                 ListTile(
                   leading: Icon(
                     Icons.settings_backup_restore_rounded,
@@ -722,7 +724,7 @@ class _ProfilePageState extends State<ProfilePage> {
                     style: TextStyle(fontFamily: 'TideFont'),
                   ),
                   subtitle: const Text(
-                    '选择文件后可选合并或覆盖',
+                    '从备份文件恢复记忆、日记和今日一言',
                     style: TextStyle(fontFamily: 'TideFont', fontSize: 12),
                   ),
                   onTap: () async {
@@ -730,7 +732,7 @@ class _ProfilePageState extends State<ProfilePage> {
                     Navigator.pop(context);
                     await _importSelectedMemory();
                   },
-                ),
+                ).withTidePress,
                 ListTile(
                   leading: Icon(
                     Icons.upload_file_rounded,
@@ -749,7 +751,7 @@ class _ProfilePageState extends State<ProfilePage> {
                     Navigator.pop(context);
                     await _importSelectedChat();
                   },
-                ),
+                ).withTidePress,
                 ListTile(
                   leading: Icon(
                     Icons.storage_rounded,
@@ -760,7 +762,7 @@ class _ProfilePageState extends State<ProfilePage> {
                     style: TextStyle(fontFamily: 'TideFont'),
                   ),
                   subtitle: const Text(
-                    '查看占用、清理缓存和多选聊天记录',
+                    '查看聊天与媒体占用的空间',
                     style: TextStyle(fontFamily: 'TideFont', fontSize: 12),
                   ),
                   onTap: () {
@@ -772,7 +774,7 @@ class _ProfilePageState extends State<ProfilePage> {
                       ),
                     );
                   },
-                ),
+                ).withTidePress,
               ],
             ),
           ),
@@ -904,7 +906,7 @@ class _ProfilePageState extends State<ProfilePage> {
                       ),
                     ),
                     // 日/夜/跟随 循环切换（system->light->dark->system）
-                    GestureDetector(
+                    TideTapGesture(
                       onTap: () => t.cycleMode().then((_) {
                         if (ctx.mounted) setSt(() {});
                       }),
@@ -1435,7 +1437,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                       ? Icon(Icons.check_rounded, color: theme.primary)
                       : null,
                   onTap: () => Navigator.pop(context, option),
-                ),
+                ).withTidePress,
               ),
             ],
           ),
@@ -1733,7 +1735,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                   _settingSwitch(
                     theme: theme,
                     title: '今日一言生成',
-                    help: '默认开启。关闭后停止生成今日一言，保留已有内容。',
+                    help: '关闭后不再生成今日一言，已有内容会保留。',
                     value: _dailyQuoteGeneration,
                     onChanged: (v) {
                       setState(() => _dailyQuoteGeneration = v);
@@ -1744,7 +1746,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                     theme: theme,
                     title: '世界书记录',
                     help:
-                        '默认开启。关闭后停止内置自动记忆整理、认知复核及机器人记忆写入，保留已有记录的查看与检索，方便使用插件记忆。',
+                        '关闭后暂停内置记忆整理、复核和写入，已有记忆仍可查看和检索。',
                     value: _worldBookRecording,
                     onChanged: (v) {
                       setState(() => _worldBookRecording = v);
@@ -1754,7 +1756,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                   _settingSwitch(
                     theme: theme,
                     title: '日记生成',
-                    help: '默认开启。关闭后停止自动补写和机器人日记写入，保留已有日记。',
+                    help: '关闭后不再自动生成或补写日记，已有日记会保留。',
                     value: _diaryGeneration,
                     onChanged: (v) {
                       setState(() => _diaryGeneration = v);
@@ -1799,7 +1801,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                   _settingSwitch(
                     theme: theme,
                     title: '现实时间感知',
-                    help: '发送请求时，在末尾附注现实时间；稳定人设提示保持不变，以提升缓存命中率。',
+                    help: '让机器人在对话中知道当前时间。',
                     value: _timeAwareness,
                     onChanged: (v) {
                       setState(() => _timeAwareness = v);
@@ -1809,7 +1811,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                   _settingSwitch(
                     theme: theme,
                     title: '内心独白',
-                    help: '默认开启。机器人回复时会先显示一个可折叠的内心独白气泡，展现真实的思考过程和情感状态。',
+                    help: '如果本次回复包含内心独白，会先以可折叠气泡显示，再显示正文。',
                     value: _innerThought,
                     onChanged: (v) {
                       setState(() => _innerThought = v);
@@ -1819,7 +1821,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                   _settingSwitch(
                     theme: theme,
                     title: '适时沉默',
-                    help: '默认开启。模型会在自然结束、明确无需回复等安全情境自行调用沉默工具；关闭后不会提供该工具。',
+                    help: '话题自然结束或明确不需要回复时，允许机器人不发消息。',
                     value: _adaptiveSilence,
                     onChanged: (v) {
                       setState(() => _adaptiveSilence = v);
@@ -1829,7 +1831,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                   _settingSwitch(
                     theme: theme,
                     title: '分段回复',
-                    help: '默认开启。模型回复会按自然句逐段呈现，让聊天节奏更接近真人。',
+                    help: '按自然句分段显示机器人的回复。',
                     value: _segmentedReply,
                     onChanged: (v) {
                       setState(() => _segmentedReply = v);
@@ -1903,7 +1905,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                                 theme: theme,
                                 title: '显示联网搜索消息来源',
                                 help:
-                                    '默认隐藏。开启后，联网搜索的来源会在回复底部显示为网页预览卡片。点击卡片可在浏览器打开网页。',
+                                    '将联网搜索的来源显示在回复底部。',
                                 value: _showSearchSources,
                                 onChanged: (v) {
                                   setState(() => _showSearchSources = v);
@@ -1985,7 +1987,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                   _settingSwitch(
                     theme: theme,
                     title: '机器人生图',
-                    help: '开启后机器人可在需要生成图片时使用生图能力，并遵循下方默认风格。关闭后机器人不会感知此工具存在。',
+                    help: '允许机器人按需生成图片，并使用下方设置的默认风格。',
                     value: _imageGeneration,
                     onChanged: (v) {
                       setState(() => _imageGeneration = v);
@@ -2007,7 +2009,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                                         const BotReferenceImagesPage(),
                                   ),
                                 ),
-                              ),
+                              ).withTidePress,
                               _choiceField(
                                 theme: theme,
                                 label: '默认生图风格',
@@ -2109,7 +2111,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                     theme: theme,
                     title: '通话情绪语音',
                     help:
-                        '默认开启。机器人根据每轮对话自动生成细致的情绪、重音、停顿和语气变化，无需选择情绪或强度；语音与文字输入均生效，保持原音色。效果取决于语音模型。',
+                        '保留原音色，按对话调整情绪、重音和停顿。语音和文字输入均适用，效果取决于语音模型。',
                     value: _callEmotionalVoice,
                     onChanged: (v) {
                       setState(() => _callEmotionalVoice = v);
@@ -2119,7 +2121,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                   _settingSwitch(
                     theme: theme,
                     title: '语音回复',
-                    help: '默认关闭。命中概率时，机器人会尝试生成语音；失败时仍只显示原文本。',
+                    help: '按设定的概率生成语音，失败时仍显示原文。',
                     value: _voiceReply,
                     onChanged: (v) {
                       setState(() => _voiceReply = v);
@@ -2285,7 +2287,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                     theme: theme,
                     title: '拟人化日程',
                     help:
-                        '默认开启。每位机器人会在当天首次打开应用时按各自模型生成生活状态；日程仅在聊天和生图时作为内部背景使用。',
+                        '每天首次打开应用时，按各自模型生成生活状态。日程仅作为聊天和生图的背景。',
                     value: _lifeSchedule,
                     onChanged: (v) {
                       setState(() => _lifeSchedule = v);
@@ -2321,7 +2323,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                               _settingSwitch(
                                 theme: theme,
                                 title: '随机发布带图动态',
-                                help: '默认关闭。命中概率后会使用已授权的生图模型；生成失败时照常发布纯文本。',
+                                help: '按设定的概率使用已授权的生图模型，生成失败时仍发布纯文本动态。',
                                 value: _botPostsWithImages,
                                 onChanged: (v) {
                                   setState(() => _botPostsWithImages = v);
@@ -2462,11 +2464,11 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
                   ),
                   SwitchListTile(
                     title: const Text(
-                      'SkyTide 正在运行中',
+                      '运行状态通知',
                       style: TextStyle(fontFamily: 'TideFont'),
                     ),
                     subtitle: const Text(
-                      '开启后显示持久化状态通知',
+                      '在通知栏常驻显示「SkyTide 正在运行中」',
                       style: TextStyle(fontFamily: 'TideFont', fontSize: 12),
                     ),
                     value: _keepRunning,
@@ -3700,7 +3702,7 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
                                   modelCtrl.text = visible[index];
                                   Navigator.pop(pickerContext);
                                 },
-                              ),
+                              ).withTidePress,
                             ),
                     ),
                     Padding(
@@ -4251,6 +4253,7 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
         title: 'API 设置',
         actions: [
           IconButton(
+            tooltip: '添加模型提供商',
             icon: Icon(
               Icons.add_circle_outline_rounded,
               color: TideTheme.of(context).primary,
@@ -4291,15 +4294,6 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
                               style: TextStyle(
                                 fontSize: 15,
                                 color: TideTheme.of(context).textWeak,
-                                fontFamily: 'TideFont',
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              '点击右上角 + 添加',
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: TideTheme.of(context).textFaint,
                                 fontFamily: 'TideFont',
                               ),
                             ),

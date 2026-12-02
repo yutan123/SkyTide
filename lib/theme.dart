@@ -270,9 +270,8 @@ class TideTheme extends ChangeNotifier {
   bool get useLiquidGlass =>
       hasGlobalBackground && enableLiquidGlass && !usesMessagingLayout;
 
-  /// The dock always retains its original flowing glass. Wallpaper glass
-  /// controls page surfaces and the selected capsule independently.
-  bool get useDockLiquidGlass => !usesMessagingLayout;
+  /// Dock refraction does not require a wallpaper, but honors the global switch.
+  bool get useDockLiquidGlass => enableLiquidGlass && !usesMessagingLayout;
 
   void _setGlobalBackgroundImage(String path) {
     _configuredBackgroundPath = '';

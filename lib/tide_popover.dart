@@ -1,7 +1,34 @@
 import 'tide_appearance_surface.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+
+import 'tide_button_feedback.dart';
 import 'theme.dart';
+
+/// Supplies the trigger geometry and receives the closing animation's recoil.
+class TidePopoverAnchor extends StatefulWidget {
+  const TidePopoverAnchor({super.key, required this.builder});
+  final WidgetBuilder builder;
+
+  @override
+  State<TidePopoverAnchor> createState() => _TidePopoverAnchorState();
+}
+
+class _TidePopoverAnchorState extends State<TidePopoverAnchor> {
+  final _recoil = TideButtonRecoil();
+
+  @override
+  void dispose() {
+    _recoil.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => TideRecoilSurface(
+    recoil: _recoil,
+    child: Builder(builder: widget.builder),
+  );
+}
 
 /// SkyTide compact popovers: solid surface, 24px corners, subtle outline,
 /// no dimming, 8px anchor gap, automatic safe-area/keyboard avoidance.
@@ -11,6 +38,7 @@ Future<T?> showTidePopover<T>({
   required WidgetBuilder builder,
   double width = 164,
   bool preferAbove = false,
+  bool alignRight = false,
   Color? backgroundColor,
   double radius = 24,
   Duration duration = const Duration(milliseconds: 360),
@@ -20,13 +48,17 @@ Future<T?> showTidePopover<T>({
   final trigger = context.findRenderObject()! as RenderBox;
   final anchor =
       trigger.localToGlobal(Offset.zero, ancestor: overlay) & trigger.size;
-  return showGeneralDialog<T>(
-    context: context,
+  final anchorState = context
+      .findAncestorStateOfType<_TidePopoverAnchorState>();
+  final originRoute = ModalRoute.of(context);
+  final route = RawDialogRoute<T>(
     barrierDismissible: true,
     requestFocus: false,
     barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
     barrierColor: Colors.transparent,
-    transitionDuration: duration,
+    transitionDuration: MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : duration,
     transitionBuilder: (context, animation, secondaryAnimation, child) => child,
     pageBuilder: (context, animation, secondaryAnimation) {
       final media = MediaQuery.of(context);
@@ -51,6 +83,7 @@ Future<T?> showTidePopover<T>({
               insets: insets,
               width: width,
               preferAbove: preferAbove,
+              alignRight: alignRight,
               progress: t,
             ),
             child: Opacity(
@@ -89,6 +122,15 @@ Future<T?> showTidePopover<T>({
       );
     },
   );
+  final result = navigator.push(route);
+  route.completed.then((_) {
+    if (context.mounted &&
+        anchorState?.mounted == true &&
+        (originRoute?.isCurrent ?? true)) {
+      anchorState!._recoil.play();
+    }
+  });
+  return result;
 }
 
 /// Geometry is public to allow regression checks without a native view.
@@ -98,12 +140,14 @@ class TidePopoverLayout extends SingleChildLayoutDelegate {
     required this.insets,
     required this.width,
     required this.preferAbove,
+    this.alignRight = false,
     this.progress = 1,
   });
   final Rect anchor;
   final EdgeInsets insets;
   final double width;
   final bool preferAbove;
+  final bool alignRight;
   final double progress;
 
   @override
@@ -121,10 +165,11 @@ class TidePopoverLayout extends SingleChildLayoutDelegate {
 
   @override
   Offset getPositionForChild(Size size, Size childSize) {
-    final left = anchor.left.clamp(
-      insets.left,
-      math.max(insets.left, size.width - insets.right - childSize.width),
-    );
+    final left = (alignRight ? anchor.right - childSize.width : anchor.left)
+        .clamp(
+          insets.left,
+          math.max(insets.left, size.width - insets.right - childSize.width),
+        );
     final above = anchor.top - 8 - childSize.height;
     final below = anchor.bottom + 8;
     final fitsAbove = above >= insets.top;
@@ -147,6 +192,7 @@ class TidePopoverLayout extends SingleChildLayoutDelegate {
       insets != oldDelegate.insets ||
       width != oldDelegate.width ||
       preferAbove != oldDelegate.preferAbove ||
+      alignRight != oldDelegate.alignRight ||
       progress != oldDelegate.progress;
 }
 
@@ -164,7 +210,7 @@ class TidePopoverItem<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
-    return InkWell(
+    return TideInkButton(
       onTap: () => Navigator.of(context).pop(value),
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 50),

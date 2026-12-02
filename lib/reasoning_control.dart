@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+
+import 'tide_button_feedback.dart';
 import 'theme.dart';
 
 class ReasoningControl extends StatefulWidget {
@@ -94,7 +96,7 @@ class _ReasoningControlState extends State<ReasoningControl>
           children: List.generate(
               5,
               (i) => Expanded(
-                    child: GestureDetector(
+                    child: TideTapGesture(
                       behavior: HitTestBehavior.opaque,
                       onTap: () => _select(i),
                       child: AnimatedDefaultTextStyle(

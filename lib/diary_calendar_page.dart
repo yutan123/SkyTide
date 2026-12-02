@@ -1,6 +1,8 @@
 import 'tide_glass_island.dart';
 import 'package:flutter/material.dart';
 
+import 'tide_button_feedback.dart';
+
 import 'db.dart';
 import 'theme.dart';
 import 'ui_components.dart';
@@ -171,7 +173,7 @@ class _DiaryCalendarWidgetState extends State<DiaryCalendarWidget> {
                       final day = index - leading + 1;
                       final date = DateTime(_month.year, _month.month, day);
                       final hasDiary = _dates.contains(_key(date));
-                      return InkWell(
+                      return TideInkButton(
                         borderRadius: BorderRadius.circular(8),
                         onTap: hasDiary ? () => _open(date) : null,
                         child: Column(

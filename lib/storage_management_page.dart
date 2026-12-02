@@ -3,6 +3,8 @@ import 'auto_backup_service.dart';
 import 'auto_backup_page.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
+
+import 'tide_button_feedback.dart';
 import 'package:path_provider/path_provider.dart';
 import 'full_backup_service.dart';
 import 'db.dart';
@@ -324,7 +326,7 @@ class _StorageManagementPageState extends State<StorageManagementPage> {
                           ),
                           trailing: const Icon(Icons.chevron_right_rounded),
                           onTap: _backupAll,
-                        ),
+                        ).withTidePress,
                         const Divider(height: 1),
                         ListTile(
                           leading: const Icon(Icons.restore_rounded),
@@ -341,7 +343,7 @@ class _StorageManagementPageState extends State<StorageManagementPage> {
                           ),
                           trailing: const Icon(Icons.chevron_right_rounded),
                           onTap: _restoreAll,
-                        ),
+                        ).withTidePress,
                       ],
                     ),
                   ),

@@ -5,7 +5,10 @@ import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+
+import 'tide_button_feedback.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:path/path.dart' as p;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'plugin_market_version.dart';
@@ -39,7 +42,10 @@ class PluginManagerPage extends StatefulWidget {
 class _PluginManagerPageState extends State<PluginManagerPage> {
   var _tab = 0;
   var _tabsCollapsed = false;
-  var _upwardDrag = 0.0;
+  final _tabRecoil = TideButtonRecoil();
+  var _tabsOpenedManually = false;
+  bool? _pendingTabsCollapsed;
+  var _tabLayoutQueued = false;
   var _loading = true;
   var _busy = false;
   PluginOperation? _operation;
@@ -51,6 +57,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
 
   @override
   void dispose() {
+    _tabRecoil.dispose();
     unawaited(_runtimeChanges?.cancel());
     unawaited(_failureChanges?.cancel());
     _failurePoll?.cancel();
@@ -158,34 +165,57 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
 
   void _selectTab(int index) {
     if (_tab == index) return;
+    TideHaptics.selection();
     setState(() {
       if (index == 1) _resetMarketPages(reshuffle: true);
       _tab = index;
-      _upwardDrag = 0;
+      _tabsCollapsed = false;
+      _tabsOpenedManually = false;
+      _pendingTabsCollapsed = null;
     });
   }
 
-  bool _onTabScroll(ScrollNotification notice) {
-    if (_tabsCollapsed ||
-        notice.depth != 0 ||
-        notice.metrics.axis != Axis.vertical) {
-      return false;
-    }
-    if (notice is ScrollStartNotification || notice is ScrollEndNotification) {
-      _upwardDrag = 0;
-    }
-    // Include upward overscroll for short lists, but ignore fling and search
-    // resets so a freshly opened switcher stays open until another gesture.
-    final delta = switch (notice) {
-      ScrollUpdateNotification(:final dragDetails) => dragDetails?.primaryDelta,
-      OverscrollNotification(:final dragDetails) => dragDetails?.primaryDelta,
+  bool _onTabScroll(Notification notice) {
+    final position = switch (notice) {
+      ScrollUpdateNotification(:final metrics, :final depth) => (
+        metrics,
+        depth,
+      ),
+      ScrollMetricsNotification(:final metrics, :final depth) => (
+        metrics,
+        depth,
+      ),
       _ => null,
     };
-    if (delta != null) {
-      _upwardDrag = (_upwardDrag - delta).clamp(0.0, 24.0);
-      if (_upwardDrag == 24) setState(() => _tabsCollapsed = true);
+    if (position == null) return false;
+    final (metrics, depth) = position;
+    if (depth != 0 || metrics.axisDirection != AxisDirection.down) return false;
+    // Changing header height can update the viewport without scrolling it.
+    // Keep a manually opened switcher until the list actually moves again.
+    if (notice is ScrollUpdateNotification && (notice.scrollDelta ?? 0) != 0) {
+      _tabsOpenedManually = false;
+    }
+    _pendingTabsCollapsed =
+        !_tabsOpenedManually && metrics.pixels - metrics.minScrollExtent > 1;
+    if (SchedulerBinding.instance.schedulerPhase !=
+        SchedulerPhase.persistentCallbacks) {
+      _updateTabLayout();
+    } else if (!_tabLayoutQueued) {
+      _tabLayoutQueued = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _tabLayoutQueued = false;
+        if (mounted) _updateTabLayout();
+      });
     }
     return false;
+  }
+
+  void _updateTabLayout() {
+    final collapsed = _pendingTabsCollapsed;
+    _pendingTabsCollapsed = null;
+    if (collapsed != null && collapsed != _tabsCollapsed) {
+      setState(() => _tabsCollapsed = collapsed);
+    }
   }
 
   void _checkMarketScroll() {
@@ -535,6 +565,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
       enabled,
       operation: _operation,
     );
+    if (mounted) TideHaptics.selection();
     if (mounted && pluginLaunchDeclaration(pack.manifest) != null) {
       _notice(enabled ? '启动动画已启用，重新打开应用后生效' : '启动动画插件已停用，下次启动时生效');
     }
@@ -909,26 +940,26 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                '插件介绍',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: theme.textWeak,
+              if ((row['description']?.toString().trim() ?? '').isNotEmpty) ...[
+                Text(
+                  '插件介绍',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: theme.textWeak,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 9),
-              SelectableText(
-                (row['description']?.toString().trim().isNotEmpty ?? false)
-                    ? row['description'].toString()
-                    : '暂无介绍',
-                style: TextStyle(
-                  fontSize: 14,
-                  height: 1.65,
-                  color: theme.textStrong,
+                const SizedBox(height: 9),
+                SelectableText(
+                  row['description'].toString().trim(),
+                  style: TextStyle(
+                    fontSize: 14,
+                    height: 1.65,
+                    color: theme.textStrong,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 20),
+                const SizedBox(height: 20),
+              ],
               SelectableText(
                 'ID  ${row['id']}',
                 style: TextStyle(fontSize: 12, color: theme.textWeak),
@@ -1104,10 +1135,10 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
       '作者：${plugin.author} · 版本：${plugin.version}',
       if (plugin.minSkyTideVersion case final minimum?)
         '需要 SkyTide $minimum 或以上',
-      plugin.description,
+      if (plugin.description.trim().isNotEmpty) plugin.description.trim(),
       if (showChangelog) 'ID：${plugin.id}',
-      if (showChangelog)
-        '更新说明\n${plugin.changelog.trim().isEmpty ? '暂无更新说明' : plugin.changelog}',
+      if (showChangelog && plugin.changelog.trim().isNotEmpty)
+        '更新说明\n${plugin.changelog.trim()}',
     ].join('\n\n'),
     maxHeightFactor: _detailDialogMaxHeightFactor,
   );
@@ -1143,6 +1174,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
     final update = _marketUpdate(row);
     final enabled = row['enabled'] == 1;
     final error = PluginService.instance.errors[id];
+    final description = row['description']?.toString().trim() ?? '';
     return Container(
       key: ValueKey(id),
       decoration: BoxDecoration(
@@ -1164,7 +1196,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
         color: Colors.transparent,
         borderRadius: BorderRadius.circular(22),
         clipBehavior: Clip.antiAlias,
-        child: InkWell(
+        child: TideInkButton(
           onTap: () => _details(row),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(14, 13, 8, 9),
@@ -1180,31 +1212,37 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                     ),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            row['name']?.toString() ?? id,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                              color: theme.textStrong,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 44),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              row['name']?.toString() ?? id,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                                color: theme.textStrong,
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 5),
-                          Text(
-                            row['description']?.toString() ?? '暂无介绍',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12,
-                              height: 1.4,
-                              color: theme.textWeak,
-                            ),
-                          ),
-                        ],
+                            if (description.isNotEmpty) ...[
+                              const SizedBox(height: 5),
+                              Text(
+                                description,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  height: 1.4,
+                                  color: theme.textWeak,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
                       ),
                     ),
                     const SizedBox(width: 6),
@@ -1222,7 +1260,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                               : enabled
                               ? '停用插件'
                               : '启用插件',
-                          child: InkWell(
+                          child: TideInkButton(
                             borderRadius: BorderRadius.circular(20),
                             onTap: _busy || pack == null
                                 ? null
@@ -1617,7 +1655,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                   color: theme.surface,
                   borderRadius: BorderRadius.circular(18),
                   clipBehavior: Clip.antiAlias,
-                  child: InkWell(
+                  child: TideInkButton(
                     onTap: () => _marketDetails(plugin),
                     child: Padding(
                       padding: const EdgeInsets.all(12),
@@ -1665,17 +1703,19 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                               ),
                             ],
                           ),
-                          const SizedBox(height: 8),
-                          Text(
-                            plugin.description,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12,
-                              height: 1.45,
-                              color: theme.textWeak,
+                          if (plugin.description.trim().isNotEmpty) ...[
+                            const SizedBox(height: 8),
+                            Text(
+                              plugin.description.trim(),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                height: 1.45,
+                                color: theme.textWeak,
+                              ),
                             ),
-                          ),
+                          ],
                           const SizedBox(height: 14),
                           if (downloading)
                             Padding(
@@ -1778,7 +1818,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                     button: true,
                     child: Material(
                       color: Colors.transparent,
-                      child: InkWell(
+                      child: TideInkButton(
                         borderRadius: BorderRadius.circular(13),
                         onTap: () => _selectTab(index),
                         child: Center(
@@ -1854,6 +1894,12 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
             ? Duration.zero
             : const Duration(milliseconds: 200),
         curve: Curves.easeOutCubic,
+        onEnd: () {
+          if (!_tabsCollapsed) return;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && _tabsCollapsed) _tabRecoil.play();
+          });
+        },
         child: _tabs(),
         builder: (_, collapse, tabs) => _buildPage(theme, collapse, tabs!),
       ),
@@ -1910,8 +1956,10 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                   child: TideGlassIsland(
                     circular: true,
                     tooltip: '展开插件切换',
+                    recoil: _tabRecoil,
                     onPressed: () => setState(() {
-                      _upwardDrag = 0;
+                      _tabsOpenedManually = true;
+                      _pendingTabsCollapsed = null;
                       _tabsCollapsed = false;
                     }),
                     child: Row(
@@ -1964,7 +2012,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                     ],
               bottom: tabs,
             ),
-      body: (topInset) => NotificationListener<ScrollNotification>(
+      body: (topInset) => NotificationListener<Notification>(
         onNotification: _onTabScroll,
         child: SizedBox.expand(
           child: _tab == 1
@@ -2006,13 +2054,18 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
         ),
       ),
       floatingActionButton: _tab == 0
-          ? FloatingActionButton(
-              onPressed: _busy
-                  ? null
-                  : () =>
-                        _operate(_install, cancellable: true, label: '正在安装插件…'),
-              tooltip: '导入插件 ZIP',
-              child: const Icon(Icons.add_rounded),
+          ? TidePressTarget(
+              enabled: !_busy,
+              child: FloatingActionButton(
+                onPressed: _busy
+                    ? null
+                    : () {
+                        TideHaptics.tap();
+                        _operate(_install, cancellable: true, label: '正在安装插件…');
+                      },
+                tooltip: '导入插件 ZIP',
+                child: const Icon(Icons.add_rounded),
+              ),
             )
           : null,
     );

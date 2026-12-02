@@ -7,6 +7,9 @@ import 'bot_image_tool.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+
+import 'tide_button_feedback.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'chat_model_selection.dart';
 import 'dart:io';
@@ -291,16 +294,19 @@ class _SpacePageState extends State<SpacePage> {
     final timeStr =
         '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
     final dateStr = '${now.year}.${now.month}.${now.day}';
-    return Scaffold(
+    // Make the status bar inset scroll with the content, not a fixed top strip.
+    final topInset = MediaQuery.paddingOf(context).top;
+    final page = Scaffold(
       backgroundColor: Colors.transparent,
       body: SafeArea(
+        top: false,
         child: _loading
             ? Center(child: CircularProgressIndicator(color: theme.primary))
             : SingleChildScrollView(
                 physics: const BouncingScrollPhysics(),
                 padding: theme.isWechat
-                    ? const EdgeInsets.fromLTRB(12, 16, 12, 32)
-                    : const EdgeInsets.fromLTRB(16, 12, 16, 100),
+                    ? EdgeInsets.fromLTRB(12, topInset + 16, 12, 32)
+                    : EdgeInsets.fromLTRB(16, topInset + 12, 16, 100),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -408,6 +414,18 @@ class _SpacePageState extends State<SpacePage> {
               ),
       ),
     );
+    if (widget.previewOnly) return page;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        systemStatusBarContrastEnforced: false,
+        statusBarIconBrightness: theme.isDark
+            ? Brightness.light
+            : Brightness.dark,
+        statusBarBrightness: theme.isDark ? Brightness.dark : Brightness.light,
+      ),
+      child: page,
+    );
   }
 
   Widget _buildHeader(String time, String date, TideTheme theme) => Row(
@@ -445,7 +463,7 @@ class _SpacePageState extends State<SpacePage> {
                   overflow: TextOverflow.ellipsis,
                   style: _botNameStyle(theme),
                 )
-              : Builder(
+              : TidePopoverAnchor(
                   builder: (triggerContext) => BouncyTap(
                     onTap: () => _pickSpaceBot(triggerContext),
                     child: Tooltip(
@@ -501,13 +519,56 @@ class _SpacePageState extends State<SpacePage> {
     final bots = _bots;
     if (bots.length < 2) return;
     final bottomPadding = MediaQuery.paddingOf(triggerContext).bottom;
+    final compact = bots.length <= 4;
+    const nameStyle = TextStyle(fontFamily: 'TideFont');
+    const compactNameStyle = TextStyle(
+      fontFamily: 'TideFont',
+      fontSize: 14,
+      fontWeight: FontWeight.w400,
+      letterSpacing: 0,
+    );
+    const sidePadding = 14.0;
+    const checkWidth = 20.0;
+    const checkGap = 12.0;
+
+    double compactWidth() {
+      final painter = TextPainter(
+        maxLines: 1,
+        textDirection: Directionality.of(triggerContext),
+        textScaler: MediaQuery.textScalerOf(triggerContext),
+        locale: Localizations.maybeLocaleOf(triggerContext),
+      );
+      var widest = 0.0;
+      try {
+        for (final bot in bots) {
+          painter.text = TextSpan(
+            text: bot['name'] as String? ?? '',
+            style: compactNameStyle,
+          );
+          painter.layout();
+          widest = max(widest, painter.width);
+        }
+      } finally {
+        painter.dispose();
+      }
+      // Reserve the same room for the checkmark on every row.
+      return (widest.ceilToDouble() + sidePadding * 2 + checkWidth + checkGap)
+          .clamp(104.0, 248.0);
+    }
 
     Widget botTile(BuildContext menuContext, Map<String, dynamic> bot) {
       final theme = TideTheme.of(menuContext);
       final id = bot['id'] as String;
       final selected = id == _botId;
+      final check = selected
+          ? Icon(Icons.check_rounded, color: theme.primary, size: checkWidth)
+          : null;
       return ListTile(
         dense: true,
+        contentPadding: compact
+            ? const EdgeInsets.symmetric(horizontal: sidePadding)
+            : null,
+        horizontalTitleGap: compact ? checkGap : null,
         selected: selected,
         selectedColor: theme.primary,
         textColor: theme.textStrong,
@@ -515,19 +576,18 @@ class _SpacePageState extends State<SpacePage> {
           bot['name'] as String? ?? '',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontFamily: 'TideFont'),
+          style: compact ? compactNameStyle : nameStyle,
         ),
-        trailing: selected
-            ? Icon(Icons.check_rounded, color: theme.primary, size: 20)
-            : null,
+        trailing: compact ? SizedBox(width: checkWidth, child: check) : check,
         onTap: () => Navigator.of(menuContext).pop(id),
-      );
+      ).withTidePress;
     }
 
-    final selectedId = bots.length <= 4
+    final selectedId = compact
         ? await showTidePopover<String>(
             context: triggerContext,
-            width: 196,
+            width: compactWidth(),
+            alignRight: true,
             duration: const Duration(milliseconds: 220),
             builder: (menuContext) => Column(
               mainAxisSize: MainAxisSize.min,
@@ -1121,7 +1181,7 @@ class SquarePageState extends State<SquarePage>
                 style: const TextStyle(fontFamily: 'TideFont'),
               ),
               onTap: () => Navigator.pop(context, bot['id']?.toString()),
-            ),
+            ).withTidePress,
           ),
         ],
       ),
@@ -1429,7 +1489,7 @@ class SquarePageState extends State<SquarePage>
         ? _feeds.length + 1
         : _feeds.length,
     itemBuilder: (context, index) {
-      if (index == _feeds.length) return _feedStatus('还没有动态，点击右上角发布第一条');
+      if (index == _feeds.length) return _feedStatus('还没有动态');
       final feed = _feeds[index];
       final id = feed['id']?.toString() ?? '';
       final isSelf = feed['user'] == '我' || feed['author_id'] == 'me';
@@ -1492,14 +1552,14 @@ class SquarePageState extends State<SquarePage>
                             Navigator.pop(context);
                             _openFeedDetail(feed);
                           },
-                        ),
+                        ).withTidePress,
                         ListTile(
                           title: const Text('删除动态'),
                           onTap: () {
                             Navigator.pop(context);
                             _deleteFeed(feed, key);
                           },
-                        ),
+                        ).withTidePress,
                       ],
                     ),
                   ),
@@ -1584,7 +1644,7 @@ class SquarePageState extends State<SquarePage>
                             .take(3))
                       Padding(
                         padding: const EdgeInsets.only(bottom: 5),
-                        child: InkWell(
+                        child: TideInkButton(
                           onTap: () => _openFeedDetail(feed),
                           child: Text.rich(
                             TextSpan(
@@ -1617,7 +1677,7 @@ class SquarePageState extends State<SquarePage>
                   ],
                 ),
               ),
-            InkWell(
+            TideInkButton(
               borderRadius: BorderRadius.circular(13),
               onTap: () => _openFeedDetail(feed),
               child: Container(
@@ -1649,7 +1709,7 @@ class SquarePageState extends State<SquarePage>
         ? _feeds.length + 1
         : _feeds.length,
     itemBuilder: (context, index) {
-      if (index == _feeds.length) return _feedStatus('还没有动态，点击 + 发布第一条');
+      if (index == _feeds.length) return _feedStatus('还没有动态');
       final feed = _feeds[index];
       final key = GlobalKey();
       final image = feed['image']?.toString() ?? '';
@@ -1770,7 +1830,7 @@ class SquarePageState extends State<SquarePage>
       ? ListView(
           key: const ValueKey('feeds_empty'),
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 120),
-          children: [_feedStatus('还没有动态，点击右下角 + 发布第一条')],
+          children: [_feedStatus('还没有动态')],
         )
       : ListView.builder(
           key: const ValueKey('feeds'),
@@ -2049,7 +2109,7 @@ class SquarePageState extends State<SquarePage>
                     ),
                   );
                 },
-              ),
+              ).withTidePress,
             ),
           ],
         ),
@@ -2087,7 +2147,7 @@ class SquarePageState extends State<SquarePage>
                 subtitle: Text(game['desc'] ?? ''),
                 trailing: Icon(Icons.chevron_right, color: theme.textWeak),
                 onTap: () => _startGame(game['name']?.toString() ?? ''),
-              ),
+              ).withTidePress,
             );
           },
         )
@@ -2250,7 +2310,7 @@ class _PublishFeedPageState extends State<_PublishFeedPage> {
                       Positioned(
                         top: 4,
                         right: 4,
-                        child: GestureDetector(
+                        child: TideTapGesture(
                           onTap: () => setState(() => _imagePath = null),
                           child: Container(
                             padding: const EdgeInsets.all(4),
@@ -2934,7 +2994,7 @@ class _FeedDetailPageState extends State<_FeedDetailPage> {
                         child: Padding(
                           padding: const EdgeInsets.all(16),
                           child: Text(
-                            '还没有评论，来说点什么吧',
+                            '还没有评论',
                             style: TextStyle(
                               fontSize: 13,
                               color: theme.textFaint,

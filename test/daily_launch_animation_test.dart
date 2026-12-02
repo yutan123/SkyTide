@@ -79,11 +79,11 @@ void main() {
       );
 
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 2550));
+      await tester.pump(const Duration(milliseconds: 2800));
       expect(opacity(), 1);
-      await tester.pump(const Duration(milliseconds: 260));
+      await tester.pump(const Duration(milliseconds: 110));
       expect(opacity(), allOf(greaterThan(0), lessThan(1)));
-      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 100));
       expect(overlay, findsNothing);
       expect(saveCalls, 1);
     });
@@ -240,7 +240,7 @@ void main() {
     expect(presses, 1);
   });
 
-  testWidgets('star field expands, contracts and keeps animating late', (
+  testWidgets('star field contracts gently, then grows outward again', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(360, 640);
@@ -304,20 +304,33 @@ void main() {
       }
     }))!;
 
-    ({int width, int lit}) extent(Uint8List frame) {
+    ({int width, int lit, int left, int right, int top, int bottom}) extent(
+      Uint8List frame,
+    ) {
       var left = 360;
       var right = 0;
+      var top = 640;
+      var bottom = 0;
       var lit = 0;
-      for (var y = 0; y < 392; y++) {
+      for (var y = 0; y < 640; y++) {
         for (var x = 0; x < 360; x++) {
           final i = (y * 360 + x) * 4;
           if (frame[i + 2] < 90) continue;
           if (x < left) left = x;
           if (x > right) right = x;
+          if (y < top) top = y;
+          if (y > bottom) bottom = y;
           lit++;
         }
       }
-      return (width: right - left, lit: lit);
+      return (
+        width: right - left,
+        lit: lit,
+        left: left,
+        right: right,
+        top: top,
+        bottom: bottom,
+      );
     }
 
     await tester.pump();
@@ -330,21 +343,41 @@ void main() {
 
     await tester.pump(const Duration(milliseconds: 630));
     final compact = await pixels();
+    final compactExtent = extent(compact);
     final firstGeometry = compactGeometry();
-    expect(extent(compact).width, lessThan(spread.width * .65));
-    expect(extent(compact).lit, greaterThan(25));
-    await tester.pump(const Duration(milliseconds: 40));
-    final moving = await pixels();
-    // Both frames are still fully opaque.
-    var different = 0;
-    for (var i = 0; i < 360 * 392 * 4; i += 4) {
-      if ((compact[i + 2] - moving[i + 2]).abs() > 12) different++;
-    }
-    expect(different, greaterThan(25));
+    expect(compactExtent.width, greaterThan(spread.width * .60));
+    expect(compactExtent.width, lessThan(spread.width * .90));
 
-    await tester.pump(const Duration(milliseconds: 490));
+    await tester.pump(const Duration(milliseconds: 260));
+    final midGeometry = compactGeometry();
+    expect(midGeometry.dots, greaterThan(firstGeometry.dots + 10));
+    expect(midGeometry.edges, greaterThan(firstGeometry.edges + 10));
+
+    await tester.pump(const Duration(milliseconds: 390));
     final lateGeometry = compactGeometry();
-    expect(lateGeometry.dots, greaterThan(firstGeometry.dots + 10));
-    expect(lateGeometry.edges, greaterThan(firstGeometry.edges + 10));
+    expect(lateGeometry.dots, greaterThan(midGeometry.dots + 20));
+    expect(lateGeometry.edges, greaterThan(midGeometry.edges + 20));
+    final late = extent(await pixels());
+    expect(late.left, lessThan(compactExtent.left - 30));
+    expect(late.right, greaterThan(compactExtent.right + 30));
+    expect(late.top, lessThan(compactExtent.top - 35));
+    expect(late.bottom, greaterThan(compactExtent.bottom + 35));
+    expect(late.lit, greaterThan(compactExtent.lit * 1.5));
+
+    // New stars must still appear during the final fade, not just pulse.
+    await tester.pump(const Duration(milliseconds: 125)); // 2875 ms
+    final fadeStart = compactGeometry();
+    await tester.pump(const Duration(milliseconds: 75)); // 2950 ms
+    final fadeLate = compactGeometry();
+    expect(fadeLate.dots, greaterThan(fadeStart.dots));
+    await tester.pump(const Duration(milliseconds: 35)); // 2985 ms
+    final lastFrame = compactGeometry();
+    expect(lastFrame.dots, greaterThan(fadeLate.dots));
+    expect(
+      tester.widget<Opacity>(find.byKey(curtain)).opacity,
+      greaterThan(.2),
+    );
+    await tester.pump(const Duration(milliseconds: 31));
+    expect(find.byKey(curtain), findsNothing);
   });
 }

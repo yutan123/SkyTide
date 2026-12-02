@@ -336,7 +336,7 @@ extension _TelegramChat on _ChatRoomPageState {
                         child: Material(
                           color: telegramGreen,
                           shape: const CircleBorder(),
-                          child: InkWell(
+                          child: TideInkButton(
                             customBorder: const CircleBorder(),
                             onTap: hasContent
                                 ? (_loading ? null : _sendFromComposer)
@@ -498,7 +498,7 @@ extension _TelegramChat on _ChatRoomPageState {
                             itemCount: _stickers.length,
                             itemBuilder: (_, i) {
                               final sticker = _stickers[i];
-                              return InkWell(
+                              return TideInkButton(
                                 onTap: () => _selectSticker(sticker),
                                 child: Padding(
                                   padding: const EdgeInsets.all(6),
@@ -524,7 +524,7 @@ extension _TelegramChat on _ChatRoomPageState {
                       itemCount: entries.length,
                       itemBuilder: (_, i) {
                         final emoji = entries[i];
-                        return InkWell(
+                        return TideInkButton(
                           onTap: () => _insertWechatEmoji(emoji),
                           child: Padding(
                             padding: const EdgeInsets.all(5),

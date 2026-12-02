@@ -2,114 +2,36 @@ import 'tide_appearance_surface.dart';
 import 'dart:io';
 import 'dart:math';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'theme.dart';
 import 'tide_liquid_glass.dart';
+import 'tide_button_feedback.dart';
 
-// ========== 全局弹性点击包装器 ==========
-class TideHaptics {
-  TideHaptics._();
-  static bool _enabled = true;
-  static bool _loaded = false;
+export 'tide_haptics.dart';
 
-  static Future<void> load() async {
-    if (_loaded) return;
-    _enabled =
-        (await SharedPreferences.getInstance()).getBool(
-          'tide_haptics_enabled',
-        ) ??
-        true;
-    _loaded = true;
-  }
-
-  static Future<void> setEnabled(bool value) async {
-    _enabled = value;
-    _loaded = true;
-    await (await SharedPreferences.getInstance()).setBool(
-      'tide_haptics_enabled',
-      value,
-    );
-  }
-
-  static const MethodChannel _channel = MethodChannel('skytide.native.channel');
-
-  static void _impact(int duration, int amplitude, Future<void> fallback) {
-    if (!_enabled) return;
-    _channel
-        .invokeMethod<bool>('vibrate', {
-          'duration': duration,
-          'amplitude': amplitude,
-        })
-        .catchError((_) => false);
-    fallback.catchError((_) => HapticFeedback.vibrate());
-  }
-
-  static void tap() => _impact(18, 105, HapticFeedback.selectionClick());
-  static void selection() => _impact(16, 90, HapticFeedback.selectionClick());
-  static void confirm() => _impact(30, 145, HapticFeedback.lightImpact());
-  static void warning() => _impact(44, 175, HapticFeedback.mediumImpact());
-  static void error() => _impact(70, 220, HapticFeedback.heavyImpact());
-  static void longPress() => _impact(38, 155, HapticFeedback.mediumImpact());
-}
-
-class BouncyTap extends StatefulWidget {
-  final Widget child;
-  final VoidCallback? onTap;
-  final double scaleAmount;
+/// A surface that owns its action; keep the hit region stable as it moves.
+class BouncyTap extends StatelessWidget {
   const BouncyTap({
     super.key,
     required this.child,
     this.onTap,
-    this.scaleAmount = 0.05,
+    this.scaleAmount = .05,
   });
-  @override
-  State<BouncyTap> createState() => _BouncyTapState();
-}
 
-class _BouncyTapState extends State<BouncyTap>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _c;
-  late Animation<double> _scale;
-  @override
-  void initState() {
-    super.initState();
-    _c = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 120),
-    );
-    _scale = Tween<double>(
-      begin: 1.0,
-      end: 1.0 - widget.scaleAmount,
-    ).animate(CurvedAnimation(parent: _c, curve: Curves.easeOutCubic));
-    _c.addStatusListener((s) {
-      if (s == AnimationStatus.completed) _c.reverse();
-    });
-  }
-
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
+  final Widget child;
+  final VoidCallback? onTap;
+  final double scaleAmount;
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTapDown: (_) {
-        _c.forward();
-        TideHaptics.tap();
-      },
-      onTapUp: (_) {
-        _c.reverse();
-        widget.onTap?.call();
-      },
-      onTapCancel: () => _c.reverse(),
-      child: AnimatedBuilder(
-        animation: _scale,
-        builder: (c, child) =>
-            Transform.scale(scale: _scale.value, child: child),
-        child: widget.child,
+    if (onTap == null) return child;
+    return Material(
+      type: MaterialType.transparency,
+      child: TideInkButton(
+        onTap: onTap,
+        haptic: true,
+        scaleAmount: scaleAmount,
+        repaintGlass: true,
+        child: child,
       ),
     );
   }
@@ -775,7 +697,7 @@ class GlassCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
-    final content = GestureDetector(
+    final content = TideTapGesture(
       onTap: onTap,
       onLongPress: onLongPress,
       child: tideAppearanceSurface(
@@ -807,7 +729,7 @@ class GlassCard extends StatelessWidget {
     if (!liquid || !TideTheme.of(context).useLiquidGlass) return content;
     return TideLiquidGlass(
       radius: radius,
-      child: GestureDetector(
+      child: TideTapGesture(
         onTap: onTap,
         onLongPress: onLongPress,
         child: tideAppearanceSurface(
@@ -832,7 +754,6 @@ class FrostCard extends StatelessWidget {
   final VoidCallback? onLongPress;
   final bool liquid;
   final bool transparent;
-  final bool premiumGlass;
   const FrostCard({
     super.key,
     required this.child,
@@ -844,7 +765,6 @@ class FrostCard extends StatelessWidget {
     this.onLongPress,
     this.liquid = false,
     this.transparent = false,
-    this.premiumGlass = true,
   });
   @override
   Widget build(BuildContext context) {
@@ -853,7 +773,7 @@ class FrostCard extends StatelessWidget {
     final content = Material(type: MaterialType.transparency, child: child);
     final card = Padding(
       padding: margin,
-      child: GestureDetector(
+      child: TideTapGesture(
         onTap: onTap,
         onLongPress: onLongPress,
         child: tideAppearanceSurface(
@@ -895,8 +815,7 @@ class FrostCard extends StatelessWidget {
       padding: margin,
       child: TideLiquidGlass(
         radius: radius,
-        premium: premiumGlass,
-        child: GestureDetector(
+        child: TideTapGesture(
           onTap: onTap,
           onLongPress: onLongPress,
           child: tideAppearanceSurface(

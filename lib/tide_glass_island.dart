@@ -5,6 +5,7 @@ import 'package:flutter/scheduler.dart';
 
 import 'glass_motion_repaint.dart';
 import 'theme.dart';
+import 'tide_button_feedback.dart';
 import 'tide_liquid_glass.dart';
 
 /// SkyTide 的独立玻璃浮岛。静态内容与可交互动作共享同一套表面。
@@ -16,6 +17,7 @@ class TideGlassIsland extends StatelessWidget {
     this.tooltip,
     this.accent,
     this.circular = false,
+    this.recoil,
   });
 
   static const double size = 48;
@@ -26,6 +28,7 @@ class TideGlassIsland extends StatelessWidget {
   final String? tooltip;
   final Color? accent;
   final bool circular;
+  final TideButtonRecoil? recoil;
 
   @override
   Widget build(BuildContext context) {
@@ -41,8 +44,8 @@ class TideGlassIsland extends StatelessWidget {
         color: tint == null
             ? (theme.useLiquidGlass
                   ? Colors.transparent
-                  : theme.surface.withValues(alpha: theme.isDark ? .64 : .62))
-            : tint.withValues(alpha: theme.isDark ? .23 : .17),
+                  : theme.surface.withValues(alpha: theme.isDark ? .36 : .34))
+            : tint.withValues(alpha: theme.isDark ? .15 : .12),
         borderRadius: radius,
         border: Border.all(
           color:
@@ -58,11 +61,15 @@ class TideGlassIsland extends StatelessWidget {
       child: Center(widthFactor: 1, heightFactor: 1, child: child),
     );
     final glass = theme.useLiquidGlass
-        ? TideLiquidGlass(radius: size / 2, premium: true, child: content)
+        ? TideLiquidGlass(
+            radius: size / 2,
+            preset: TideGlassPreset.island,
+            child: content,
+          )
         : ClipRRect(
             borderRadius: radius,
             child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+              filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
               child: content,
             ),
           );
@@ -72,7 +79,7 @@ class TideGlassIsland extends StatelessWidget {
         boxShadow: [
           BoxShadow(
             color: (tint ?? Colors.black).withValues(
-              alpha: theme.isDark ? .23 : .11,
+              alpha: theme.isDark ? .15 : .07,
             ),
             blurRadius: 10,
             offset: const Offset(0, 3),
@@ -83,93 +90,23 @@ class TideGlassIsland extends StatelessWidget {
     );
     final action = onPressed;
     if (action == null) return surface;
-    final button = _IslandButton(
-      onPressed: action,
-      radius: radius,
-      repaintGlass: theme.useLiquidGlass,
-      child: surface,
-    );
-    final label = tooltip;
-    return label == null ? button : Tooltip(message: label, child: button);
-  }
-}
-
-class _IslandButton extends StatefulWidget {
-  const _IslandButton({
-    required this.onPressed,
-    required this.radius,
-    required this.repaintGlass,
-    required this.child,
-  });
-
-  final VoidCallback onPressed;
-  final BorderRadius radius;
-  final bool repaintGlass;
-  final Widget child;
-
-  @override
-  State<_IslandButton> createState() => _IslandButtonState();
-}
-
-class _IslandButtonState extends State<_IslandButton>
-    with SingleTickerProviderStateMixin {
-  late final _motion = AnimationController(vsync: this, value: 1);
-  Animatable<double> _scale = ConstantTween(1.0);
-
-  void _highlight(bool pressed) {
-    if (MediaQuery.disableAnimationsOf(context)) return;
-    final from = _scale.evaluate(_motion);
-    _scale = Tween<double>(begin: from, end: pressed ? .91 : 1).chain(
-      CurveTween(curve: pressed ? Curves.easeOutCubic : Curves.elasticOut),
-    );
-    _motion.duration = Duration(milliseconds: pressed ? 95 : 380);
-    _motion.forward(from: 0);
-  }
-
-  void _activate() {
-    // A quick tap (or keyboard activation) can arrive before the first
-    // pressed frame. Give it a small impulse so it still rebounds.
-    if (!MediaQuery.disableAnimationsOf(context) &&
-        _scale.evaluate(_motion) > .985) {
-      _scale = ConstantTween(.96);
-      _highlight(false);
-    }
-    widget.onPressed();
-  }
-
-  @override
-  void dispose() {
-    _motion.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final reduceMotion = MediaQuery.disableAnimationsOf(context);
-    return Semantics(
+    final button = Semantics(
       button: true,
       child: Material(
         type: MaterialType.transparency,
-        child: InkWell(
-          borderRadius: widget.radius,
-          onTap: _activate,
-          onHighlightChanged: _highlight,
-          highlightColor: Colors.transparent,
-          splashFactory: NoSplash.splashFactory,
-          child: AnimatedBuilder(
-            animation: _motion,
-            child: widget.repaintGlass
-                ? GlassMotionRepaint(motion: _motion, child: widget.child)
-                : widget.child,
-            builder: (_, child) => Transform.scale(
-              scale: reduceMotion ? 1 : _scale.evaluate(_motion),
-              transformHitTests: false,
-              child: child,
-            ),
-          ),
+        child: TideInkButton(
+          onTap: action,
+          borderRadius: radius,
+          haptic: true,
+          scaleAmount: .09,
+          recoil: recoil,
+          repaintGlass: theme.useLiquidGlass,
+          child: surface,
         ),
       ),
     );
+    final label = tooltip;
+    return label == null ? button : Tooltip(message: label, child: button);
   }
 }
 

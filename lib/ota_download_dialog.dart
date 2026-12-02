@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+
+import 'tide_button_feedback.dart';
 import 'package:flutter/services.dart';
 
 import 'ota_release.dart';
@@ -336,9 +338,12 @@ class _OtaDownloadDialogState extends State<OtaDownloadDialog> {
                           child: Text(_label(i)),
                         ),
                     ],
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      child: Text('${_label(_index)} ▾'),
+                    child: TidePressTarget(
+                      enabled: !starting && !_acting,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        child: Text('${_label(_index)} ▾'),
+                      ),
                     ),
                   ),
                 const Spacer(),
