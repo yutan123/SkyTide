@@ -9,6 +9,7 @@ import 'package:skytide/db.dart';
 import 'package:skytide/interface_theme_page.dart';
 import 'package:skytide/link_preview_cards.dart';
 import 'package:skytide/theme.dart';
+import 'package:skytide/tide_glass_island.dart';
 import 'package:skytide/tide_liquid_glass.dart';
 import 'package:skytide/ui_components.dart';
 
@@ -281,6 +282,25 @@ void main() {
       expect(find.text('是啊，和你一样。'), findsOneWidget);
       expect(find.textContaining('实时预览'), findsNothing);
       expect(find.byType(ChoiceChip), findsNothing);
+      final back = find.widgetWithIcon(
+        TideGlassIsland,
+        Icons.arrow_back_ios_new_rounded,
+      );
+      final reset = find.ancestor(
+        of: find.text('恢复默认'),
+        matching: find.byType(TideGlassIsland),
+      );
+      final preview = find.byKey(const ValueKey('chat-look-preview'));
+      expect(tester.getCenter(reset).dy, tester.getCenter(back).dy);
+      expect(
+        tester.getCenter(reset).dx,
+        greaterThan(tester.getCenter(back).dx),
+      );
+      expect(
+        tester.getTopLeft(preview).dy - tester.getBottomLeft(back).dy,
+        inInclusiveRange(0, 16),
+      );
+      expect(tester.widget<TideGlassIsland>(reset).onPressed, isNull);
       final radius = find.byKey(const ValueKey(ChatLookMetric.bubbleRadius));
       final slider = tester.widget<Slider>(radius);
       slider.onChanged!(30);
@@ -293,9 +313,11 @@ void main() {
         30,
       );
       expect(theme.chatLook.isDefault, isTrue);
+      expect(tester.widget<TideGlassIsland>(reset).onPressed, isNotNull);
       await tester.tap(find.text('恢复默认'));
       await tester.pumpAndSettle();
       expect(tester.widget<Slider>(radius).value, 16);
+      expect(tester.widget<TideGlassIsland>(reset).onPressed, isNull);
 
       for (final part in ChatLookPart.values.skip(1)) {
         final chip = find.byKey(ValueKey(part));

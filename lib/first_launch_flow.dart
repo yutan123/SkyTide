@@ -24,8 +24,9 @@ Future<TidePluginPackage?> _resolveLaunch() async {
 const _agreementKey = 'legal_agreement_accepted';
 const _ageKey = 'legal_age_confirmed';
 const _animationDateKey = 'launch_animation_moon_v1_date';
-// Temporary visual-tuning switch. Turn off to restore one play per day.
-const _previewLaunchEveryOpen = true;
+// Temporary visual-tuning switch for fresh launches only. Turn off to
+// restore one play per day.
+const _previewEveryLaunch = true;
 
 typedef _StartupSettings = ({
   bool accepted,
@@ -154,7 +155,7 @@ class _FirstLaunchFlowState extends State<FirstLaunchFlow> {
       lastPlayedDate: settings.animationDate,
       savePlayedDate: settings.saveAnimationDate,
       force: !_accepted,
-      playEveryOpen: _previewLaunchEveryOpen,
+      playEveryLaunch: _previewEveryLaunch,
       child: destination,
     );
   }

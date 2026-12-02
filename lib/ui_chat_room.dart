@@ -3451,74 +3451,66 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                   ),
                 ),
                 const SizedBox(height: 12),
-                Flexible(
-                  child: SingleChildScrollView(
-                    child: Column(
-                      children: [
-                        _mLabel('聊天模型'),
-                        _modelPicker(ctx, providers, curChat, (v) async {
-                          await saveBotSetting(
-                            'chat_model',
-                            v,
-                            () => curChat = v,
-                          );
-                        }),
-                        if (jarvisOn) ...[
-                          _mLabel('AI军师辅助模型'),
-                          _modelPicker(
-                            ctx,
-                            providers,
-                            curJarvis.isEmpty ? curChat : curJarvis,
-                            (v) async {
-                              curJarvis = v;
-                              await pickModel('jarvis_model_$botId', v);
-                            },
-                          ),
-                        ],
-                        _mLabel('备用模型'),
-                        _modelPicker(ctx, providers, curBak, (v) async {
-                          curBak = v;
-                          await pickModel('backup_model_$botId', v);
-                        }),
-                        _mLabel('识图模型'),
-                        _modelPicker(ctx, providers, curVision, (v) async {
-                          curVision = v;
-                          await pickModel('vision_model_$botId', v);
-                        }, includePrimaryVision: true),
-                        _mLabel('生图模型'),
-                        _modelPicker(ctx, providers, curImageGen, (v) async {
-                          curImageGen = v;
-                          await pickModel('image_gen_model_$botId', v);
-                        }),
-                        // TTS 模型独立：从 tts_provider_list 读取，额外展示音色字段（可选，不配置则纯文字回复）
-                        _mLabel('STT模型'),
-                        _modelPicker(ctx, sttProviders, curStt, (v) async {
-                          await saveBotSetting('stt_model', v, () => curStt = v);
-                        }, includePrimaryStt: true),
-                        _mLabel('视频解析模型'),
-                        _modelPicker(ctx, providers, curVideo, (v) async {
-                          await saveBotSetting(
-                            'video_model',
-                            v,
-                            () => curVideo = v,
-                          );
-                        }, includePrimaryVideo: true),
-                        _mLabel('TTS模型'),
-                        _modelPicker(ctx, ttsProviders, curTts, (v) async {
-                          await saveBotSetting('tts_model', v, () => curTts = v);
-                        }),
-                        _mLabel('最大上下文Token'),
-                        _tokenField(ctx, curTok, (v) async {
-                          await saveBotSetting(
-                            'max_tokens',
-                            v,
-                            () => curTok = v,
-                          );
-                        }),
-                      ],
-                    ),
+                _mLabel('聊天模型'),
+                _modelPicker(ctx, providers, curChat, (v) async {
+                  await saveBotSetting(
+                    'chat_model',
+                    v,
+                    () => curChat = v,
+                  );
+                }),
+                if (jarvisOn) ...[
+                  _mLabel('AI军师辅助模型'),
+                  _modelPicker(
+                    ctx,
+                    providers,
+                    curJarvis.isEmpty ? curChat : curJarvis,
+                    (v) async {
+                      curJarvis = v;
+                      await pickModel('jarvis_model_$botId', v);
+                    },
                   ),
-                ),
+                ],
+                _mLabel('备用模型'),
+                _modelPicker(ctx, providers, curBak, (v) async {
+                  curBak = v;
+                  await pickModel('backup_model_$botId', v);
+                }),
+                _mLabel('识图模型'),
+                _modelPicker(ctx, providers, curVision, (v) async {
+                  curVision = v;
+                  await pickModel('vision_model_$botId', v);
+                }, includePrimaryVision: true),
+                _mLabel('生图模型'),
+                _modelPicker(ctx, providers, curImageGen, (v) async {
+                  curImageGen = v;
+                  await pickModel('image_gen_model_$botId', v);
+                }),
+                // TTS 模型独立：从 tts_provider_list 读取，额外展示音色字段（可选，不配置则纯文字回复）
+                _mLabel('STT模型'),
+                _modelPicker(ctx, sttProviders, curStt, (v) async {
+                  await saveBotSetting('stt_model', v, () => curStt = v);
+                }, includePrimaryStt: true),
+                _mLabel('视频解析模型'),
+                _modelPicker(ctx, providers, curVideo, (v) async {
+                  await saveBotSetting(
+                    'video_model',
+                    v,
+                    () => curVideo = v,
+                  );
+                }, includePrimaryVideo: true),
+                _mLabel('TTS模型'),
+                _modelPicker(ctx, ttsProviders, curTts, (v) async {
+                  await saveBotSetting('tts_model', v, () => curTts = v);
+                }),
+                _mLabel('最大上下文Token'),
+                _tokenField(ctx, curTok, (v) async {
+                  await saveBotSetting(
+                    'max_tokens',
+                    v,
+                    () => curTok = v,
+                  );
+                }),
                 const SizedBox(height: 12),
                 TideDialogs.glassButton('确定', onTap: () => Navigator.pop(ctx)),
               ],
@@ -3546,15 +3538,18 @@ class _ChatRoomPageState extends State<ChatRoomPage>
         showTideSheet(
           context: parentCtx,
           height: 260,
-          child: Column(
+          child: ListView(
+            padding: EdgeInsets.zero,
             children: [
               const SizedBox(height: 10),
-              const Text(
-                '最大上下文',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  fontFamily: 'TideFont',
+              const Center(
+                child: Text(
+                  '最大上下文',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    fontFamily: 'TideFont',
+                  ),
                 ),
               ),
               const SizedBox(height: 8),

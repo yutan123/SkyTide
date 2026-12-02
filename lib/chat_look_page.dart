@@ -79,13 +79,36 @@ class _ChatLookPageState extends State<ChatLookPage> {
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
     final look = _draft ?? theme.savedChatLook;
+    final reset = _saving || look.isDefault
+        ? null
+        : () => _edit(ChatLook.defaults);
     _previewTheme.configureChatLookPreview(theme, look);
     return PopScope(
       canPop: !_saving,
       child: TideBackground(
         child: TideIslandScaffold(
           resizeToAvoidBottomInset: false,
-          header: tidePageHeader(context, title: '自定义聊天室'),
+          header: tidePageHeader(
+            context,
+            title: '自定义聊天室',
+            actions: [TextButton(onPressed: reset, child: const Text('恢复默认'))],
+            islandAction: TideGlassIsland(
+              onPressed: reset,
+              child: Text(
+                '恢复默认',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textScaler: MediaQuery.textScalerOf(
+                  context,
+                ).clamp(maxScaleFactor: 1.5),
+                style: TextStyle(
+                  color: reset == null ? theme.textFaint : theme.textStrong,
+                  fontFamily: 'TideFont',
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
           body: (topInset) => SafeArea(
             top: false,
             bottom: false,
@@ -98,23 +121,12 @@ class _ChatLookPageState extends State<ChatLookPage> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
-                        child: Align(
-                          alignment: Alignment.centerRight,
-                          child: TextButton(
-                            onPressed: _saving || look.isDefault
-                                ? null
-                                : () => _edit(ChatLook.defaults),
-                            child: const Text('恢复默认'),
-                          ),
-                        ),
-                      ),
-                      Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 16),
                         child: SkyTideThemeProvider(
                           theme: _previewTheme,
                           revision: ++_previewRevision,
                           child: SizedBox(
+                            key: const ValueKey('chat-look-preview'),
                             height: (constraints.maxHeight * .43).clamp(
                               76.0,
                               280.0,

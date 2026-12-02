@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -9,10 +8,11 @@ import 'package:flutter/services.dart';
 class DailyLaunchAnimation extends StatefulWidget {
   final Widget child;
   final bool force;
-  final bool playEveryOpen;
+
+  /// Ignores the daily limit on a fresh mount, not on foreground resumes.
+  final bool playEveryLaunch;
   final String? lastPlayedDate;
   final Future<void> Function(String) savePlayedDate;
-  final VoidCallback? _onDismissed;
 
   const DailyLaunchAnimation({
     super.key,
@@ -20,17 +20,8 @@ class DailyLaunchAnimation extends StatefulWidget {
     required this.lastPlayedDate,
     required this.savePlayedDate,
     this.force = false,
-    this.playEveryOpen = false,
-  }) : _onDismissed = null;
-
-  const DailyLaunchAnimation._foreground({
-    required this.lastPlayedDate,
-    required this.savePlayedDate,
-    required VoidCallback onDismissed,
-  }) : child = const SizedBox.expand(),
-       force = true,
-       playEveryOpen = false,
-       _onDismissed = onDismissed;
+    this.playEveryLaunch = false,
+  });
 
   static const background = Colors.black;
   static const duration = Duration(seconds: 3);
@@ -50,9 +41,6 @@ class _DailyLaunchAnimationState extends State<DailyLaunchAnimation>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final AnimationController _controller;
   late bool _visible;
-  late String? _recordedDate;
-  bool _wasInBackground = false;
-  OverlayEntry? _foregroundCurtain;
 
   String get _today {
     final now = DateTime.now();
@@ -63,8 +51,10 @@ class _DailyLaunchAnimationState extends State<DailyLaunchAnimation>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _recordedDate = widget.lastPlayedDate;
-    _visible = widget.playEveryOpen || widget.force || _recordedDate != _today;
+    _visible =
+        widget.playEveryLaunch ||
+        widget.force ||
+        widget.lastPlayedDate != _today;
     _controller =
         AnimationController(
           vsync: this,
@@ -91,65 +81,29 @@ class _DailyLaunchAnimationState extends State<DailyLaunchAnimation>
     _controller.stop();
     setState(() => _visible = false);
     final date = _today;
-    if (date != _recordedDate) unawaited(_saveDate(date));
-    widget._onDismissed?.call();
+    if (date != widget.lastPlayedDate) unawaited(_saveDate(date));
   }
 
   Future<void> _saveDate(String date) async {
     try {
       await widget.savePlayedDate(date);
-      _recordedDate = date;
     } catch (_) {
       // A failed date write should only cause the animation to play again.
     }
-  }
-
-  void _showForegroundCurtain() {
-    final overlay = Overlay.maybeOf(context, rootOverlay: true);
-    if (overlay != null) {
-      // Returning to the app can land on a chat or settings route. Paint above
-      // the navigator so the original home route doesn't cover/mute playback.
-      final entry = OverlayEntry(
-        builder: (_) => DailyLaunchAnimation._foreground(
-          lastPlayedDate: _recordedDate,
-          savePlayedDate: _saveDate,
-          onDismissed: _removeForegroundCurtain,
-        ),
-      );
-      _foregroundCurtain = entry;
-      overlay.insert(entry);
-      return;
-    }
-    _controller.reset();
-    setState(() => _visible = true);
-    _startAfterFrame();
-  }
-
-  void _removeForegroundCurtain() {
-    final entry = _foregroundCurtain;
-    _foregroundCurtain = null;
-    if (entry == null) return;
-    entry.remove();
-    entry.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.hidden ||
         state == AppLifecycleState.paused) {
-      _wasInBackground = true;
-      _removeForegroundCurtain();
+      // If the app leaves during its opening, don't cover the resumed page.
       _dismiss();
-    } else if (state == AppLifecycleState.resumed && _wasInBackground) {
-      _wasInBackground = false;
-      if (widget.playEveryOpen) _showForegroundCurtain();
     }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _removeForegroundCurtain();
     _controller.dispose();
     super.dispose();
   }
@@ -220,31 +174,27 @@ class _ConstellationPainter extends CustomPainter {
   static const _violet = Color(0xFFADADFF);
   static const _white = Color(0xFFF1F8FF);
   static final _network = _makeNetwork();
-  static final _brand = TextPainter(
-    text: const TextSpan(
-      text: 'SkyTide',
-      style: TextStyle(
-        color: _white,
-        fontSize: 22,
-        fontWeight: FontWeight.w600,
-        letterSpacing: 5,
-      ),
-    ),
-    textDirection: TextDirection.ltr,
-  )..layout();
+  static const _shrinkStart = .50;
+  static const _shrinkEnd = .70;
 
   static ({List<_Star> stars, List<_Link> links}) _makeNetwork() {
-    const count = 58;
+    const count = 84;
     final random = math.Random(77231);
     final stars = <_Star>[];
     final links = <_Link>[];
     for (var i = 0; i < count; i++) {
-      final fraction = i / (count - 1);
-      final birth = .015 + .75 * (1 - math.pow(1 - fraction, 2.5));
+      // Build the first constellation, then seed faster waves during and
+      // after the shrink so the compact shape keeps gaining actual edges.
+      final birth = switch (i) {
+        < 30 => .015 + .48 * (1 - math.pow(1 - i / 30, 1.35)),
+        < 52 => .50 + .20 * (i - 30) / 22,
+        _ => .70 + .245 * (i - 52) / (count - 52),
+      };
       final angle = i * 2.399963 + (random.nextDouble() - .5) * .68;
       final radius = i == 0
           ? 0.0
-          : math.sqrt(fraction) * (.77 + random.nextDouble() * .23);
+          : math.sqrt(i < 30 ? i / 29 : random.nextDouble()) *
+                (.77 + random.nextDouble() * .23);
       final point = Offset(math.cos(angle), math.sin(angle)) * radius;
       if (i > 0) {
         final neighbors = List<int>.generate(i, (j) => j)
@@ -256,7 +206,7 @@ class _ConstellationPainter extends CustomPainter {
         links.add((
           from: neighbors.first,
           to: i,
-          birth: birth - .027,
+          birth: birth - (i < 30 ? .027 : .010),
           cross: false,
         ));
         if (i > 7 && (i % 3 != 0)) {
@@ -264,7 +214,7 @@ class _ConstellationPainter extends CustomPainter {
           links.add((
             from: i.isEven ? i : other,
             to: i.isEven ? other : i,
-            birth: birth + .012 + random.nextDouble() * .043,
+            birth: birth + .008 + random.nextDouble() * (i < 30 ? .045 : .020),
             cross: true,
           ));
         }
@@ -282,13 +232,14 @@ class _ConstellationPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
-    final t = reduced ? .91 : progress.value;
-    final compact = _phase(t, .69, .88);
-    final brand = _phase(t, .73, .90);
-    final center = size.center(Offset(0, -size.shortestSide * .065 * compact));
+    final t = reduced ? 1.0 : progress.value;
+    final compact = _phase(t, _shrinkStart, _shrinkEnd);
+    final center = size.center(Offset.zero);
     final spread = size.shortestSide;
-    final scale = ui.lerpDouble(1, .31, compact)!;
-    final origin = size.center(Offset.zero);
+    final scale = 1 - .69 * compact;
+    final acceleration = math.max(0.0, t - .43);
+    // Continuous clock: no pulse jumps as speed builds up.
+    final motion = t + 3.6 * acceleration * acceleration;
 
     canvas.save();
     canvas.translate(center.dx, center.dy);
@@ -297,9 +248,9 @@ class _ConstellationPainter extends CustomPainter {
       for (final star in _network.stars)
         Offset(
           star.point.dx * spread * .47 +
-              (reduced ? 0 : 3.0 * math.sin(star.phase + t * 7.2)),
+              (reduced ? 0 : 3.0 * math.sin(star.phase + motion * 7.2)),
           star.point.dy * math.min(size.height * .42, spread * .75) +
-              (reduced ? 0 : 3.0 * math.cos(star.phase + t * 6.4)),
+              (reduced ? 0 : 3.0 * math.cos(star.phase + motion * 6.4)),
         ),
     ];
     final line = Paint()..strokeCap = StrokeCap.round;
@@ -308,10 +259,10 @@ class _ConstellationPainter extends CustomPainter {
     for (var i = 0; i < _network.links.length; i++) {
       final link = _network.links[i];
       if (t <= link.birth) continue;
-      final age = ((t - link.birth) / (link.cross ? .095 : .128)).clamp(
-        0.0,
-        1.0,
-      );
+      final growTime = link.birth >= _shrinkStart - .015
+          ? (link.cross ? .034 : .044)
+          : (link.cross ? .095 : .128);
+      final age = ((t - link.birth) / growTime).clamp(0.0, 1.0);
       final a = points[link.from];
       final b = points[link.to];
       final head = Offset.lerp(a, b, Curves.easeOutCubic.transform(age))!;
@@ -321,7 +272,7 @@ class _ConstellationPainter extends CustomPainter {
         ..color = ink.withValues(
           alpha:
               (link.cross ? .27 : .48) *
-              (.72 + .28 * math.sin(i * 1.7 + t * 13)),
+              (.72 + .28 * math.sin(i * 1.7 + motion * 13)),
         );
       canvas.drawLine(a, head, line);
       if (reduced) continue;
@@ -330,7 +281,7 @@ class _ConstellationPainter extends CustomPainter {
       // while the entire network is contracting into its final mark.
       final travel = age < 1
           ? age
-          : ((t - link.birth) * (2.0 + .23 * (i % 6)) + i * .133) % 1;
+          : ((motion - link.birth) * (2.0 + .23 * (i % 6)) + i * .133) % 1;
       if (age == 1 && travel > .48) continue;
       final fraction = age < 1
           ? Curves.easeOutCubic.transform(age)
@@ -348,11 +299,15 @@ class _ConstellationPainter extends CustomPainter {
 
     for (var i = 0; i < points.length; i++) {
       final star = _network.stars[i];
-      final fade = _phase(t, star.birth, star.birth + .12);
+      final fade = _phase(
+        t,
+        star.birth,
+        star.birth + (star.birth < _shrinkStart ? .12 : .042),
+      );
       if (fade == 0) continue;
       final twinkle = reduced
           ? .9
-          : .78 + .22 * math.sin(star.phase + t * (12 + i % 8));
+          : .78 + .22 * math.sin(star.phase + motion * (12 + i % 8));
       final alpha = fade * twinkle;
       final r = (star.weight + compact * .95) * (.72 + twinkle * .40);
       dot.color = _ice.withValues(alpha: alpha * .13);
@@ -363,20 +318,6 @@ class _ConstellationPainter extends CustomPainter {
       canvas.drawCircle(points[i], r, dot);
     }
     canvas.restore();
-
-    if (brand > 0) {
-      final location = Offset(
-        origin.dx - _brand.width / 2,
-        origin.dy + spread * .23 + 10 * (1 - brand),
-      );
-      final bounds = location & _brand.size;
-      canvas.saveLayer(
-        bounds.inflate(2),
-        Paint()..color = Colors.white.withValues(alpha: brand),
-      );
-      _brand.paint(canvas, location);
-      canvas.restore();
-    }
   }
 
   @override

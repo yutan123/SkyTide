@@ -132,7 +132,7 @@ void main() {
   });
 
   testWidgets(
-    'tuning mode plays on same-day launch and real foreground returns',
+    'tuning mode plays on same-day fresh launches but not on resume',
     (tester) async {
       final binding = tester.binding;
       binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
@@ -141,18 +141,17 @@ void main() {
       );
       final today = DateTime.now();
       var saved = 0;
-      await tester.pumpWidget(
-        MaterialApp(
-          home: DailyLaunchAnimation(
-            lastPlayedDate: '${today.year}-${today.month}-${today.day}',
-            savePlayedDate: (_) async {
-              saved++;
-            },
-            playEveryOpen: true,
-            child: const Center(child: Text('首页')),
-          ),
+      Widget launch() => MaterialApp(
+        home: DailyLaunchAnimation(
+          lastPlayedDate: '${today.year}-${today.month}-${today.day}',
+          savePlayedDate: (_) async {
+            saved++;
+          },
+          playEveryLaunch: true,
+          child: const Center(child: Text('首页')),
         ),
       );
+      await tester.pumpWidget(launch());
       final overlay = find.byKey(curtain);
       final home = tester.element(find.text('首页'));
       expect(overlay, findsOneWidget);
@@ -166,10 +165,6 @@ void main() {
 
       binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pump();
-      expect(tester.widget<Opacity>(overlay).opacity, 1);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 3010));
-      await tester.pump();
       expect(overlay, findsNothing);
       expect(tester.element(find.text('首页')), same(home));
       expect(saved, 0);
@@ -178,10 +173,20 @@ void main() {
       binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pump();
       expect(overlay, findsNothing);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(launch());
+      expect(overlay, findsOneWidget);
+      expect(tester.element(find.text('首页')), isNot(same(home)));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 3010));
+      await tester.pump();
+      expect(overlay, findsNothing);
+      expect(saved, 0);
     },
   );
 
-  testWidgets('foreground playback covers an open subpage and preserves it', (
+  testWidgets('resuming leaves the existing subpage visible and tappable', (
     tester,
   ) async {
     final binding = tester.binding;
@@ -195,7 +200,7 @@ void main() {
         home: DailyLaunchAnimation(
           lastPlayedDate: null,
           savePlayedDate: (_) async {},
-          playEveryOpen: true,
+          playEveryLaunch: true,
           child: Builder(
             builder: (context) => Center(
               child: TextButton(
@@ -229,10 +234,6 @@ void main() {
     binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
     binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pump();
-    expect(find.byKey(curtain), findsOneWidget);
-    await tester.tapAt(tester.getCenter(button));
-    await tester.pumpAndSettle();
-    expect(presses, 0);
     expect(find.byKey(curtain), findsNothing);
     expect(tester.element(button), same(item));
     await tester.tap(button);
@@ -258,6 +259,39 @@ void main() {
     final boundary = tester.renderObject<RenderRepaintBoundary>(
       find.byKey(stars),
     );
+
+    ({int dots, int edges}) compactGeometry() {
+      final paint = tester.widget<CustomPaint>(
+        find.descendant(
+          of: find.byKey(stars),
+          matching: find.byType(CustomPaint),
+        ),
+      );
+      final canvas = TestRecordingCanvas();
+      paint.painter!.paint(canvas, boundary.size);
+      final calls = canvas.invocations
+          .map((entry) => entry.invocation)
+          .toList();
+      expect(calls.any((call) => call.memberName == #drawParagraph), isFalse);
+      final lastLine = calls.lastIndexWhere(
+        (call) => call.memberName == #drawLine,
+      );
+      final circles = calls
+          .skip(lastLine + 1)
+          .where((call) => call.memberName == #drawCircle)
+          .length;
+      final trailingPulse =
+          lastLine > 0 &&
+          (calls[lastLine].positionalArguments[2] as Paint).strokeWidth > 2.5;
+      final edges = calls
+          .where(
+            (call) =>
+                call.memberName == #drawLine &&
+                (call.positionalArguments[2] as Paint).strokeWidth < 2.5,
+          )
+          .length;
+      return (dots: (circles - (trailingPulse ? 1 : 0)) ~/ 3, edges: edges);
+    }
 
     Future<Uint8List> pixels() async => (await tester.runAsync(() async {
       final image = await boundary.toImage();
@@ -289,22 +323,28 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 360));
     final early = extent(await pixels());
-    await tester.pump(const Duration(milliseconds: 1560));
+    await tester.pump(const Duration(milliseconds: 1110));
     final spread = extent(await pixels());
     expect(spread.lit, greaterThan(early.lit));
     expect(spread.width, greaterThan(early.width + 90));
 
-    await tester.pump(const Duration(milliseconds: 735));
+    await tester.pump(const Duration(milliseconds: 630));
     final compact = await pixels();
+    final firstGeometry = compactGeometry();
     expect(extent(compact).width, lessThan(spread.width * .65));
     expect(extent(compact).lit, greaterThan(25));
     await tester.pump(const Duration(milliseconds: 40));
     final moving = await pixels();
-    // Compare only the constellation area, not the title or curtain fade.
+    // Both frames are still fully opaque.
     var different = 0;
     for (var i = 0; i < 360 * 392 * 4; i += 4) {
       if ((compact[i + 2] - moving[i + 2]).abs() > 12) different++;
     }
     expect(different, greaterThan(25));
+
+    await tester.pump(const Duration(milliseconds: 490));
+    final lateGeometry = compactGeometry();
+    expect(lateGeometry.dots, greaterThan(firstGeometry.dots + 10));
+    expect(lateGeometry.edges, greaterThan(firstGeometry.edges + 10));
   });
 }

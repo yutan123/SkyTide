@@ -224,64 +224,42 @@ class _FailureDetailPageState extends State<_FailureDetailPage> {
       fontWeight: FontWeight.w700,
       color: theme.textStrong,
     );
-    return Scaffold(
-      backgroundColor: theme.pageBackground,
-      body: TideEdgeBackGesture(
-        child: SafeArea(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-                child: Row(
-                  children: [
-                    TideGlassIsland(
-                      circular: true,
-                      tooltip: '返回日志列表',
-                      onPressed: () => Navigator.of(context).pop(),
-                      child: const BackButtonIcon(),
-                    ),
-                    const SizedBox(width: 10),
-                    TideGlassIsland(child: Text('异常详情', style: heading)),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: FutureBuilder<PluginFailure?>(
-                  future: _detail,
-                  builder: (context, snapshot) {
-                    if (snapshot.hasError) {
-                      return const Center(child: Text('读取异常详情失败'));
-                    }
-                    if (snapshot.connectionState != ConnectionState.done) {
-                      return const Center(child: CircularProgressIndicator());
-                    }
-                    final record = snapshot.data;
-                    if (record == null) {
-                      return const Center(child: Text('此记录已删除'));
-                    }
-                    return ListView(
-                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-                      children: [
-                        Text(widget.pluginName, style: heading),
-                        Text(_formatTime(record.time)),
-                        const SizedBox(height: 24),
-                        Text('完整报错', style: heading),
-                        const SizedBox(height: 8),
-                        SelectableText(record.reason),
-                        const SizedBox(height: 24),
-                        Text('异常前日志', style: heading),
-                        const SizedBox(height: 8),
-                        if (record.logs.isEmpty)
-                          const Text('异常发生前没有可用的插件日志')
-                        else
-                          SelectableText(record.logs),
-                      ],
-                    );
-                  },
-                ),
-              ),
-            ],
+    return TideBackground(
+      child: TideEdgeBackGesture(
+        child: TideIslandScaffold(
+          header: tidePageHeader(context, title: '异常详情'),
+          body: (topInset) => FutureBuilder<PluginFailure?>(
+            future: _detail,
+            builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return const Center(child: Text('读取异常详情失败'));
+              }
+              if (snapshot.connectionState != ConnectionState.done) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              final record = snapshot.data;
+              if (record == null) {
+                return const Center(child: Text('此记录已删除'));
+              }
+              return ListView(
+                padding: EdgeInsets.fromLTRB(20, topInset + 12, 20, 24),
+                children: [
+                  Text(widget.pluginName, style: heading),
+                  Text(_formatTime(record.time)),
+                  const SizedBox(height: 24),
+                  Text('完整报错', style: heading),
+                  const SizedBox(height: 8),
+                  SelectableText(record.reason),
+                  const SizedBox(height: 24),
+                  Text('异常前日志', style: heading),
+                  const SizedBox(height: 8),
+                  if (record.logs.isEmpty)
+                    const Text('异常发生前没有可用的插件日志')
+                  else
+                    SelectableText(record.logs),
+                ],
+              );
+            },
           ),
         ),
       ),

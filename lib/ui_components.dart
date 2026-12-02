@@ -296,6 +296,27 @@ class TideDialogBody extends StatelessWidget {
   );
 }
 
+/// Constrains a custom overlay to the area above the keyboard. Consume the
+/// inset once so a nested dialog surface doesn't add the same space again.
+class TideKeyboardInset extends StatelessWidget {
+  const TideKeyboardInset({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final bottom = MediaQuery.viewInsetsOf(context).bottom;
+    return Padding(
+      padding: EdgeInsets.only(bottom: bottom),
+      child: MediaQuery.removeViewInsets(
+        context: context,
+        removeBottom: true,
+        child: child,
+      ),
+    );
+  }
+}
+
 class TideDialogSurface extends StatelessWidget {
   final TideDialogKind? kind;
   final Widget? child;
@@ -371,21 +392,23 @@ class TideDialogSurface extends StatelessWidget {
       ),
     );
     final heightFactor = maxHeightFactor;
-    return SafeArea(
-      child: Align(
-        alignment: alignment,
-        child: Padding(
-          padding: margin,
-          child: heightFactor == null
-              ? material
-              : LayoutBuilder(
-                  builder: (_, constraints) => ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxHeight: constraints.maxHeight * heightFactor,
+    return TideKeyboardInset(
+      child: SafeArea(
+        child: Align(
+          alignment: alignment,
+          child: Padding(
+            padding: margin,
+            child: heightFactor == null
+                ? material
+                : LayoutBuilder(
+                    builder: (_, constraints) => ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxHeight: constraints.maxHeight * heightFactor,
+                      ),
+                      child: material,
                     ),
-                    child: material,
                   ),
-                ),
+          ),
         ),
       ),
     );
@@ -435,9 +458,10 @@ class TideDialogs {
     required BuildContext context,
     required WidgetBuilder builder,
     bool barrierDismissible = true,
-  }) => Navigator.of(context, rootNavigator: true).push(
-    route<T>(builder: builder, barrierDismissible: barrierDismissible),
-  );
+  }) => Navigator.of(
+    context,
+    rootNavigator: true,
+  ).push(route<T>(builder: builder, barrierDismissible: barrierDismissible));
 
   /// Exposes the same SkyTide dialog route for flows that own cancellation.
   static RawDialogRoute<T> route<T>({
@@ -542,66 +566,60 @@ Future<T?> showTideSheet<T>({
     backgroundColor: Colors.transparent,
     barrierColor: Colors.black.withValues(alpha: 0.35),
     builder: (ctx) {
-      final keyboardInset = MediaQuery.viewInsetsOf(ctx).bottom;
-      final availableHeight = screenH - keyboardInset;
-      final effectiveHeight = height == null
-          ? screenH * 0.55
-          : sheetH.clamp(0.0, availableHeight);
-      return GestureDetector(
-        onTap: () => Navigator.pop(ctx),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          curve: Curves.easeOutCubic,
-          height: availableHeight,
-          color: Colors.transparent,
-          alignment: Alignment.bottomCenter,
-          child: GestureDetector(
-            onTap: () {},
-            child: Builder(
-              builder: (sheetContext) {
-                final theme = TideTheme.of(sheetContext);
-                final sheet = Container(
-                  height: effectiveHeight,
-                  width: double.infinity,
-                  decoration: BoxDecoration(
-                    color: theme.surface.withValues(
-                      alpha: theme.useLiquidGlass ? 0.97 : 0.96,
-                    ),
-                    borderRadius: const BorderRadius.vertical(
-                      top: Radius.circular(24),
-                    ),
-                    border: Border.all(color: theme.border, width: 0.5),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.28),
-                        blurRadius: 28,
-                        offset: const Offset(0, -6),
+      return TideKeyboardInset(
+        child: GestureDetector(
+          onTap: () => Navigator.pop(ctx),
+          child: Container(
+            color: Colors.transparent,
+            alignment: Alignment.bottomCenter,
+            child: GestureDetector(
+              onTap: () {},
+              child: Builder(
+                builder: (sheetContext) {
+                  final theme = TideTheme.of(sheetContext);
+                  final sheet = Container(
+                    height: sheetH,
+                    width: double.infinity,
+                    decoration: BoxDecoration(
+                      color: theme.surface.withValues(
+                        alpha: theme.useLiquidGlass ? 0.97 : 0.96,
                       ),
-                    ],
-                  ),
-                  child: Column(
-                    children: [
-                      const SizedBox(height: 8),
-                      Container(
-                        width: 40,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: theme.useLiquidGlass
-                              ? Colors.white.withValues(alpha: 0.55)
-                              : Colors.grey.shade300,
-                          borderRadius: BorderRadius.circular(2),
+                      borderRadius: const BorderRadius.vertical(
+                        top: Radius.circular(24),
+                      ),
+                      border: Border.all(color: theme.border, width: 0.5),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.28),
+                          blurRadius: 28,
+                          offset: const Offset(0, -6),
                         ),
-                      ),
-                      Expanded(child: child),
-                    ],
-                  ),
-                );
-                return tideAppearanceSurface(
-                  sheetContext,
-                  'dialog.sheet',
-                  sheet,
-                );
-              },
+                      ],
+                    ),
+                    child: Column(
+                      children: [
+                        const SizedBox(height: 8),
+                        Container(
+                          width: 40,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: theme.useLiquidGlass
+                                ? Colors.white.withValues(alpha: 0.55)
+                                : Colors.grey.shade300,
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                        Expanded(child: child),
+                      ],
+                    ),
+                  );
+                  return tideAppearanceSurface(
+                    sheetContext,
+                    'dialog.sheet',
+                    sheet,
+                  );
+                },
+              ),
             ),
           ),
         ),

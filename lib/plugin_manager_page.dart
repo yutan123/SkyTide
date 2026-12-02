@@ -38,6 +38,8 @@ class PluginManagerPage extends StatefulWidget {
 
 class _PluginManagerPageState extends State<PluginManagerPage> {
   var _tab = 0;
+  var _tabsCollapsed = false;
+  var _upwardDrag = 0.0;
   var _loading = true;
   var _busy = false;
   PluginOperation? _operation;
@@ -159,7 +161,31 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
     setState(() {
       if (index == 1) _resetMarketPages(reshuffle: true);
       _tab = index;
+      _upwardDrag = 0;
     });
+  }
+
+  bool _onTabScroll(ScrollNotification notice) {
+    if (_tabsCollapsed ||
+        notice.depth != 0 ||
+        notice.metrics.axis != Axis.vertical) {
+      return false;
+    }
+    if (notice is ScrollStartNotification || notice is ScrollEndNotification) {
+      _upwardDrag = 0;
+    }
+    // Include upward overscroll for short lists, but ignore fling and search
+    // resets so a freshly opened switcher stays open until another gesture.
+    final delta = switch (notice) {
+      ScrollUpdateNotification(:final dragDetails) => dragDetails?.primaryDelta,
+      OverscrollNotification(:final dragDetails) => dragDetails?.primaryDelta,
+      _ => null,
+    };
+    if (delta != null) {
+      _upwardDrag = (_upwardDrag - delta).clamp(0.0, 24.0);
+      if (_upwardDrag == 24) setState(() => _tabsCollapsed = true);
+    }
+    return false;
   }
 
   void _checkMarketScroll() {
@@ -1821,65 +1847,163 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
   @override
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
-    final tabs = PreferredSize(
-      preferredSize: const Size.fromHeight(64),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 2, 20, 14),
+    return TideBackground(
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(end: _tabsCollapsed ? 1.0 : 0.0),
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 200),
+        curve: Curves.easeOutCubic,
         child: _tabs(),
+        builder: (_, collapse, tabs) => _buildPage(theme, collapse, tabs!),
       ),
     );
+  }
+
+  Widget _buildPage(TideTheme theme, double collapse, Widget expandedTabs) {
+    final tabHeight = 64 * (1 - collapse);
+    final tabs = collapse == 1
+        ? null
+        : PreferredSize(
+            preferredSize: Size.fromHeight(tabHeight),
+            child: SizedBox(
+              height: tabHeight,
+              child: ClipRect(
+                child: OverflowBox(
+                  alignment: Alignment.topCenter,
+                  minHeight: 64,
+                  maxHeight: 64,
+                  child: IgnorePointer(
+                    ignoring: _tabsCollapsed,
+                    child: ExcludeFocus(
+                      excluding: _tabsCollapsed,
+                      child: ExcludeSemantics(
+                        excluding: _tabsCollapsed,
+                        child: Opacity(
+                          opacity: 1 - collapse,
+                          child: Transform.scale(
+                            alignment: AlignmentDirectional.centerEnd,
+                            scaleX: 1 - .70 * collapse,
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(20, 2, 20, 14),
+                              child: expandedTabs,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+    final Widget? compact = collapse == 0
+        ? null
+        : IgnorePointer(
+            ignoring: !_tabsCollapsed,
+            child: ExcludeFocus(
+              excluding: !_tabsCollapsed,
+              child: Opacity(
+                opacity: collapse,
+                child: Semantics(
+                  value: _tab == 0 ? '插件列表' : '插件市场',
+                  child: TideGlassIsland(
+                    circular: true,
+                    tooltip: '展开插件切换',
+                    onPressed: () => setState(() {
+                      _upwardDrag = 0;
+                      _tabsCollapsed = false;
+                    }),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (var i = 0; i < 2; i++) ...[
+                          if (i != 0) const SizedBox(width: 5),
+                          Container(
+                            key: ValueKey('plugin-tab-dot-$i'),
+                            width: 7,
+                            height: 7,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: _tab == i
+                                  ? theme.primary
+                                  : Colors.grey.shade500,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
     final floating = !theme.usesMessagingLayout;
-    final page = TideIslandScaffold(
+    return TideIslandScaffold(
       scrollIdentity: _tab,
       header: floating
           ? TideGlassIslandHeader(
               title: '插件',
               toolbarHeight: kToolbarHeight,
               onBack: () => Navigator.maybePop(context),
+              trailing: compact,
+              pinTrailing: true,
               bottom: tabs,
             )
           : AppBar(
               title: const Text('插件'),
               backgroundColor: Colors.transparent,
               scrolledUnderElevation: 0,
+              actions: compact == null
+                  ? null
+                  : [
+                      Padding(
+                        padding: const EdgeInsets.only(right: 16),
+                        child: compact,
+                      ),
+                    ],
               bottom: tabs,
             ),
-      body: (topInset) => SizedBox.expand(
-        child: _tab == 1
-            ? _marketBody(topInset)
-            : _loading
-            ? const Center(child: CircularProgressIndicator())
-            : _error != null
-            ? Center(
-                child: TextButton(
-                  onPressed: _reload,
-                  child: Text('加载失败，点击重试：$_error'),
-                ),
-              )
-            : Column(
-                children: [
-                  Expanded(
-                    child: _plugins.isEmpty
-                        ? const Center(child: Text('暂无已安装插件'))
-                        : RefreshIndicator(
-                            onRefresh: _refreshAll,
-                            child: ListView.separated(
-                              physics: const AlwaysScrollableScrollPhysics(),
-                              padding: EdgeInsets.fromLTRB(
-                                16,
-                                topInset + 12,
-                                16,
-                                96,
-                              ),
-                              itemCount: _plugins.length,
-                              separatorBuilder: (_, __) =>
-                                  const SizedBox(height: 12),
-                              itemBuilder: (_, index) => _card(_plugins[index]),
-                            ),
-                          ),
+      body: (topInset) => NotificationListener<ScrollNotification>(
+        onNotification: _onTabScroll,
+        child: SizedBox.expand(
+          child: _tab == 1
+              ? _marketBody(topInset)
+              : _loading
+              ? const Center(child: CircularProgressIndicator())
+              : _error != null
+              ? Center(
+                  child: TextButton(
+                    onPressed: _reload,
+                    child: Text('加载失败，点击重试：$_error'),
                   ),
-                ],
-              ),
+                )
+              : Column(
+                  children: [
+                    Expanded(
+                      child: _plugins.isEmpty
+                          ? const Center(child: Text('暂无已安装插件'))
+                          : RefreshIndicator(
+                              onRefresh: _refreshAll,
+                              child: ListView.separated(
+                                physics: const AlwaysScrollableScrollPhysics(),
+                                padding: EdgeInsets.fromLTRB(
+                                  16,
+                                  topInset + 12,
+                                  16,
+                                  96,
+                                ),
+                                itemCount: _plugins.length,
+                                separatorBuilder: (_, __) =>
+                                    const SizedBox(height: 12),
+                                itemBuilder: (_, index) =>
+                                    _card(_plugins[index]),
+                              ),
+                            ),
+                    ),
+                  ],
+                ),
+        ),
       ),
       floatingActionButton: _tab == 0
           ? FloatingActionButton(
@@ -1892,7 +2016,6 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
             )
           : null,
     );
-    return TideBackground(child: page);
   }
 }
 

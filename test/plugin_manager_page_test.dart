@@ -36,6 +36,123 @@ Future<void> _installFixture(String id, bool enabled) async {
 }
 
 void main() {
+  testWidgets(
+    'both plugin tabs collapse into the right island on upward drag',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(360, 640));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      SharedPreferences.setMockInitialValues({});
+      final theme = TideTheme();
+      addTearDown(theme.dispose);
+      final market = PluginMarket.instance;
+      final sqlite = SqliteBridge();
+      await tester.runAsync(() async {
+        await sqlite.open();
+        addTearDown(sqlite.close);
+        for (var i = 0; i < 8; i++) {
+          await _installFixture('test.tab-$i', false);
+        }
+        await DBManager().setKV(
+          'plugin_market_index',
+          jsonEncode({
+            'plugins': [
+              for (var i = 0; i < 12; i++)
+                {
+                  'id': 'skytide-tab-$i',
+                  'name': 'Market entry $i',
+                  'author': 'Fixture',
+                  'description': 'Fixture',
+                  'repository': 'https://github.com/example/plugin',
+                  'version': '1.0.0',
+                  'commit': 'a' * 40,
+                },
+            ],
+          }),
+        );
+        final previousPlugins = market.plugins;
+        final previousIndex = market.hasIndex;
+        final previousError = market.error;
+        market.hasIndex = false;
+        addTearDown(() {
+          market.plugins = previousPlugins;
+          market.hasIndex = previousIndex;
+          market.error = previousError;
+        });
+        await tester.pumpWidget(
+          SkyTideThemeProvider(
+            theme: theme,
+            child: const MaterialApp(home: PluginManagerPage()),
+          ),
+        );
+        await market.refresh();
+      });
+      final list = find.byType(ListView);
+      for (var i = 0; i < 100 && list.evaluate().isEmpty; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 15)),
+        );
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await tester.pumpAndSettle();
+      final toggle = find.byTooltip('展开插件切换');
+      final installedLabel = find.text('插件列表');
+      final marketLabel = find.text('插件市场');
+
+      Color? dotColor(int index) =>
+          (tester
+                      .widget<Container>(
+                        find.byKey(ValueKey('plugin-tab-dot-$index')),
+                      )
+                      .decoration
+                  as BoxDecoration)
+              .color;
+      Future<void> swipeUp() async {
+        await tester.drag(list, const Offset(0, -145));
+        await tester.pumpAndSettle();
+      }
+
+      expect(installedLabel.hitTestable(), findsOneWidget);
+      await tester.drag(list, const Offset(0, 35));
+      await tester.pumpAndSettle();
+      expect(toggle, findsNothing);
+
+      await swipeUp();
+      expect(toggle, findsOneWidget);
+      expect(tester.getCenter(toggle).dx, greaterThan(310));
+      expect(installedLabel, findsNothing);
+      expect(dotColor(0), theme.primary);
+      expect(dotColor(1), Colors.grey.shade500);
+      final position = tester
+          .state<ScrollableState>(find.byType(Scrollable))
+          .position;
+      final offset = position.pixels;
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(position.pixels, offset);
+      expect(installedLabel.hitTestable(), findsOneWidget);
+
+      await tester.tap(marketLabel);
+      await tester.pumpAndSettle();
+      final search = find.byType(TextField);
+      final expandedSearchY = tester.getCenter(search).dy;
+      await swipeUp();
+      expect(toggle, findsOneWidget);
+      expect(marketLabel, findsNothing);
+      expect(dotColor(0), Colors.grey.shade500);
+      expect(dotColor(1), theme.primary);
+      expect(tester.getCenter(search).dy, closeTo(expandedSearchY - 64, 1));
+
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(marketLabel.hitTestable(), findsOneWidget);
+      await swipeUp();
+      expect(toggle, findsOneWidget);
+      expect(dotColor(1), theme.primary);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   testWidgets('wallpaper shows through the plugin tabs and both bodies', (
     tester,
   ) async {
@@ -198,7 +315,20 @@ void main() {
       await tester.runAsync(() => tester.pump());
       await waitFor(find.text('complete error text'));
       expect(find.textContaining('last plugin operation'), findsOneWidget);
-      await tester.tap(find.byTooltip('返回日志列表'));
+      final detail = find.ancestor(
+        of: find.text('异常详情'),
+        matching: find.byType(TideIslandScaffold),
+      );
+      expect(detail, findsOneWidget);
+      await tester.tap(
+        find.descendant(
+          of: detail,
+          matching: find.widgetWithIcon(
+            TideGlassIsland,
+            Icons.arrow_back_ios_new_rounded,
+          ),
+        ),
+      );
       await tester.pumpAndSettle();
 
       await tester.runAsync(() => tester.tap(removeOne.first));

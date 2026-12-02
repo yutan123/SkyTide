@@ -109,10 +109,7 @@ class _EditorSurface extends StatelessWidget {
     );
     return Theme(
       data: material.copyWith(colorScheme: scheme),
-      child: Padding(
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.viewInsetsOf(context).bottom,
-        ),
+      child: TideKeyboardInset(
         child: LayoutBuilder(
           builder: (context, constraints) {
             final compact = constraints.maxHeight < 420;

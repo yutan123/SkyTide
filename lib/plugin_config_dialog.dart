@@ -109,101 +109,89 @@ class _PluginConfigDialogState extends State<PluginConfigDialog> {
           onSurface: theme.textStrong,
         ),
       ),
-      child: AnimatedPadding(
-        duration: const Duration(milliseconds: 180),
-        curve: Curves.easeOutCubic,
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.viewInsetsOf(context).bottom,
+      child: TideDialogSurface(
+        kind: TideDialogKind.form,
+        title: Text(
+          widget.title,
+          style: TextStyle(
+            color: theme.textStrong,
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+            fontFamily: 'TideFont',
+          ),
         ),
-        child: TideDialogSurface(
-          kind: TideDialogKind.form,
-          title: Text(
-            widget.title,
-            style: TextStyle(
-              color: theme.textStrong,
-              fontSize: 18,
-              fontWeight: FontWeight.w700,
-              fontFamily: 'TideFont',
+        content: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.only(top: 12),
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                AbsorbPointer(
+                  absorbing: _testing || _saving || _picking,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: _formFields(),
+                  ),
+                ),
+                if (_testMessage != null)
+                  Text(_testMessage!, style: TextStyle(color: theme.textWeak)),
+                if (_error != null)
+                  Text(
+                    _error!,
+                    style: TextStyle(color: materialTheme.colorScheme.error),
+                  ),
+              ],
             ),
           ),
-          content: SizedBox(
-            width: double.maxFinite,
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.only(top: 12),
-              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  AbsorbPointer(
-                    absorbing: _testing || _saving || _picking,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: _formFields(),
+        ),
+        actions: [
+          Flexible(
+            child: Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                if (widget.onTest != null)
+                  TextButton(
+                    onPressed: _testing || _saving || _picking ? null : _test,
+                    child: Text(
+                      _testing
+                          ? '测试中…'
+                          : PluginConfigUi.ui(widget.schema)['testLabel']
+                                    as String? ??
+                                '测试连接',
+                      textAlign: TextAlign.center,
                     ),
                   ),
-                  if (_testMessage != null)
-                    Text(
-                      _testMessage!,
-                      style: TextStyle(color: theme.textWeak),
-                    ),
-                  if (_error != null)
-                    Text(
-                      _error!,
-                      style: TextStyle(color: materialTheme.colorScheme.error),
-                    ),
-                ],
-              ),
-            ),
-          ),
-          actions: [
-            Flexible(
-              child: Wrap(
-                alignment: WrapAlignment.end,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 8,
-                runSpacing: 4,
-                children: [
-                  if (widget.onTest != null)
+                Wrap(
+                  alignment: WrapAlignment.end,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  children: [
                     TextButton(
-                      onPressed: _testing || _saving || _picking ? null : _test,
-                      child: Text(
-                        _testing
-                            ? '测试中…'
-                            : PluginConfigUi.ui(widget.schema)['testLabel']
-                                      as String? ??
-                                  '测试连接',
-                        textAlign: TextAlign.center,
-                      ),
+                      onPressed: () => Navigator.pop(context),
+                      child: const Text('取消'),
                     ),
-                  Wrap(
-                    alignment: WrapAlignment.end,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 8,
-                    children: [
-                      TextButton(
-                        onPressed: () => Navigator.pop(context),
-                        child: const Text('取消'),
-                      ),
-                      FilledButton(
-                        onPressed: _testing || _saving || _picking
-                            ? null
-                            : _save,
-                        style: FilledButton.styleFrom(
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
+                    FilledButton(
+                      onPressed: _testing || _saving || _picking ? null : _save,
+                      style: FilledButton.styleFrom(
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
                         ),
-                        child: const Text('保存'),
                       ),
-                    ],
-                  ),
-                ],
-              ),
+                      child: const Text('保存'),
+                    ),
+                  ],
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
