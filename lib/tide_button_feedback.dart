@@ -1,5 +1,6 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 
 import 'glass_motion_repaint.dart';
 import 'tide_haptics.dart';
@@ -13,7 +14,33 @@ abstract final class TidePressScale {
 
 /// A return-to-anchor animation is visual only, not another activation.
 class TideButtonRecoil extends ChangeNotifier {
+  bool _returnPlayed = false;
+  bool _disposed = false;
+  int _returnGeneration = 0;
+
   void play() => notifyListeners();
+
+  /// Start as the compact control becomes visible, not after the animation
+  /// has fully stopped. Defer a frame so newly built targets can subscribe.
+  void trackReturn(double progress, {required bool returning}) {
+    if (!returning) {
+      if (_returnPlayed) _returnGeneration++;
+      _returnPlayed = false;
+      return;
+    }
+    if (progress < .72 || _returnPlayed) return;
+    _returnPlayed = true;
+    final generation = ++_returnGeneration;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (!_disposed && generation == _returnGeneration) play();
+    });
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
 }
 
 final tideButtonOverlay = WidgetStateProperty.resolveWith<Color?>((states) {
@@ -360,14 +387,14 @@ class _TideJellyState extends State<_TideJelly>
             begin: _scale.evaluate(_clock),
             end: .94,
           ).chain(CurveTween(curve: Curves.easeOut)),
-          weight: 16,
+          weight: 12,
         ),
         TweenSequenceItem(
           tween: Tween(
             begin: .94,
             end: 1.065,
           ).chain(CurveTween(curve: Curves.easeInOut)),
-          weight: 28,
+          weight: 26,
         ),
         TweenSequenceItem(
           tween: Tween(
@@ -381,17 +408,17 @@ class _TideJellyState extends State<_TideJelly>
             begin: .975,
             end: 1.028,
           ).chain(CurveTween(curve: Curves.easeInOut)),
-          weight: 16,
+          weight: 19,
         ),
         TweenSequenceItem(
           tween: Tween(
             begin: 1.028,
             end: 1.0,
           ).chain(CurveTween(curve: Curves.easeOut)),
-          weight: 18,
+          weight: 21,
         ),
       ]),
-      355,
+      235,
     );
   }
 

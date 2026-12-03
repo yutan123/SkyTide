@@ -1,3 +1,4 @@
+import 'bot_state.dart';
 import 'chat_look.dart';
 import 'reply_display_metadata.dart';
 import 'plugin_backup_data.dart';
@@ -12,6 +13,7 @@ import 'media_storage_service.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -2331,6 +2333,32 @@ class DBManager {
     });
   }
 
+  Future<bool> saveDailyQuote(String botId, String date, String text, {required String lease}) async {
+    final db = await database;
+    return db.transaction((txn) async {
+      if (!await _canPublishGeneration(txn, 'quote_$botId:$date', lease,
+          'daily_quote_generation_enabled', botId)) return false;
+      final previous = await txn.query('kv_store',
+          columns: ['value'], where: 'key = ?', whereArgs: ['quote_date_$botId']);
+      final parts = previous.firstOrNull?['value']?.toString().split('-');
+      if (parts != null && parts.length == 3) {
+        final normalized = parts.map((part) => part.padLeft(2, '0')).join('-');
+        if (normalized.compareTo(date) > 0) return false;
+      }
+      for (final entry in {
+        'quote_date_$botId': date,
+        'quote_text_$botId': text,
+        'quote_text_${botId}_$date': text,
+      }.entries) {
+        await txn.insert('kv_store', {
+          'key': entry.key,
+          'value': entry.value,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+      return true;
+    });
+  }
+
   Future<Map<String, String>> readPlainSettings(List<String> keys) async {
     if (keys.isEmpty) return const {};
     if (keys.any(ModelCredentials.handles)) {
@@ -3245,6 +3273,30 @@ class DBManager {
     );
   }
 
+  Future<bool> saveGeneratedDiary({
+    required String botId,
+    required String dateKey,
+    required String content,
+    required String lease,
+  }) async {
+    final db = await database;
+    return db.transaction((txn) async {
+      if (!await _canPublishGeneration(txn, 'diary_${botId}_$dateKey', lease,
+          'diary_generation_enabled', botId)) return false;
+      final now = DateTime.now().millisecondsSinceEpoch;
+      // Automatic backfill must not overwrite a diary written meanwhile.
+      await txn.insert('bot_diaries', {
+        'id': 'diary_${botId}_$dateKey',
+        'bot_id': botId,
+        'date_key': dateKey,
+        'content': content.trim(),
+        'created_at': now,
+        'updated_at': now,
+      }, conflictAlgorithm: ConflictAlgorithm.ignore);
+      return true;
+    });
+  }
+
   Future<void> upsertDiary({
     required String botId,
     required String dateKey,
@@ -3370,7 +3422,22 @@ class DBManager {
     );
   }
 
-  Future<bool> claimBackgroundJob(
+  Future<bool> _canPublishGeneration(
+    Transaction txn, String key, String token, String enabledKey, String botId,
+  ) async {
+    final rows = await txn.query('kv_store',
+        where: 'key IN (?, ?)', whereArgs: ['job_lease_$key', enabledKey]);
+    final values = {for (final row in rows) row['key']: row['value']};
+    final until = int.tryParse(token.split(':').first) ?? 0;
+    if (values['job_lease_$key'] != token ||
+        until <= DateTime.now().millisecondsSinceEpoch ||
+        values[enabledKey] == 'false') return false;
+    final bots = await txn.query('bots', columns: ['is_disabled'],
+        where: 'id = ?', whereArgs: [botId]);
+    return bots.isNotEmpty && !isBotDisabled(bots.first['is_disabled']);
+  }
+
+  Future<String?> claimBackgroundJob(
     String key, {
     Duration lease = const Duration(minutes: 30),
   }) async {
@@ -3384,18 +3451,29 @@ class DBManager {
       );
       final until = rows.isEmpty
           ? 0
-          : int.tryParse(rows.first['value']?.toString() ?? '') ?? 0;
-      if (until > now) return false;
+          : int.tryParse(rows.first['value'].toString().split(':').first) ?? 0;
+      if (until > now) return null;
+      final token = '${now + lease.inMilliseconds}:$now:${Random.secure().nextInt(1 << 32)}';
       await txn.insert('kv_store', {
         'key': 'job_lease_$key',
-        'value': '${now + lease.inMilliseconds}',
+        'value': token,
       }, conflictAlgorithm: ConflictAlgorithm.replace);
-      return true;
+      return token;
     });
   }
 
-  Future<void> releaseBackgroundJob(String key) async {
-    await setKV('job_lease_$key', '0');
+  Future<void> releaseBackgroundJob(
+    String key,
+    String token, {
+    Duration? cooldown,
+  }) async {
+    final db = await database;
+    await db.update(
+      'kv_store',
+      {'value': cooldown == null ? '0' : '${DateTime.now().add(cooldown).millisecondsSinceEpoch}'},
+      where: 'key = ? AND value = ?',
+      whereArgs: ['job_lease_$key', token],
+    );
   }
 
   Future<List<String>> memoryCategories() async {

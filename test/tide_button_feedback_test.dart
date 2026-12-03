@@ -295,61 +295,64 @@ void main() {
     expect(nativeCalls, hasLength(1));
   });
 
-  testWidgets('popover trigger recoils twice only after the route closes', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      _app(
-        TidePopoverAnchor(
-          builder: (context) => TextButton(
-            onPressed: () => showTidePopover<void>(
-              context: context,
-              duration: const Duration(milliseconds: 200),
-              builder: (_) => const TidePopoverItem<void>(
-                icon: Icons.close,
-                label: '收起',
-                value: null,
+  testWidgets(
+    'popover trigger starts recoiling while the menu is still closing',
+    (tester) async {
+      await tester.pumpWidget(
+        _app(
+          TidePopoverAnchor(
+            builder: (context) => TextButton(
+              onPressed: () => showTidePopover<void>(
+                context: context,
+                duration: const Duration(milliseconds: 200),
+                builder: (_) => const TidePopoverItem<void>(
+                  icon: Icons.close,
+                  label: '收起',
+                  value: null,
+                ),
               ),
+              child: const Text('打开'),
             ),
-            child: const Text('打开'),
           ),
         ),
-      ),
-    );
-    final recoil = find
-        .descendant(
-          of: find.byType(TideRecoilSurface),
-          matching: find.byType(Transform),
-        )
-        .first;
-    double scale() => tester.widget<Transform>(recoil).transform.entry(0, 0);
+      );
+      final recoil = find
+          .descendant(
+            of: find.byType(TideRecoilSurface),
+            matching: find.byType(Transform),
+          )
+          .first;
+      double scale() => tester.widget<Transform>(recoil).transform.entry(0, 0);
 
-    await tester.tap(find.text('打开'));
-    await tester.pumpAndSettle();
-    expect(scale(), 1);
-    await tester.tapAt(const Offset(12, 12));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 120));
-    expect(scale(), 1);
-    await tester.pump(const Duration(milliseconds: 90));
-    await tester.pump();
+      await tester.tap(find.text('打开'));
+      await tester.pumpAndSettle();
+      expect(scale(), 1);
+      await tester.tapAt(const Offset(12, 12));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 45));
+      expect(scale(), 1);
+      await tester.pump(const Duration(milliseconds: 35));
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(find.text('收起'), findsOneWidget);
+      expect(scale(), lessThan(.99));
 
-    final samples = <double>[scale()];
-    for (var i = 0; i < 40; i++) {
-      await tester.pump(const Duration(milliseconds: 10));
-      samples.add(scale());
-    }
-    final peaks = [
-      for (var i = 1; i < samples.length - 1; i++)
-        if (samples[i] > 1.01 &&
-            samples[i] > samples[i - 1] &&
-            samples[i] > samples[i + 1])
-          samples[i],
-    ];
-    expect(peaks, hasLength(2));
-    expect(scale(), 1);
-    expect(nativeCalls, isEmpty);
-  });
+      final samples = <double>[scale()];
+      for (var i = 0; i < 26; i++) {
+        await tester.pump(const Duration(milliseconds: 10));
+        samples.add(scale());
+      }
+      final peaks = [
+        for (var i = 1; i < samples.length - 1; i++)
+          if (samples[i] > 1.01 &&
+              samples[i] > samples[i - 1] &&
+              samples[i] > samples[i + 1])
+            samples[i],
+      ];
+      expect(peaks, hasLength(2));
+      expect(scale(), 1);
+      expect(nativeCalls, isEmpty);
+    },
+  );
 
   testWidgets('reduced motion skips tap and recoil transforms', (tester) async {
     final recoil = TideButtonRecoil();

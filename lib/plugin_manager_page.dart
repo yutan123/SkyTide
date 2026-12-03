@@ -2,9 +2,11 @@ import 'plugin_market.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollDirection;
 
 import 'tide_button_feedback.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
@@ -14,6 +16,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'plugin_market_version.dart';
 
 import 'db.dart';
+import 'glass_motion_repaint.dart';
 import 'plugin_contract.dart';
 import 'plugin_conflicts.dart';
 import 'plugin_package_files.dart';
@@ -64,6 +67,8 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
     PluginMarket.instance.removeListener(_marketChanged);
     _marketScrollController.dispose();
     _marketSearchController.dispose();
+    _marketSearchFocus.dispose();
+    _marketSearchRecoil.dispose();
     _operation?.cancel();
     _cleanTemp();
     super.dispose();
@@ -121,8 +126,14 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
 
   String _query = '';
   static const _marketPageSize = 20;
+  static const _searchPageSize = 10;
+  bool get _searching => _query.trim().isNotEmpty;
+  var _searchPage = 0;
+  var _marketSearchCollapsed = false;
   final _marketScrollController = ScrollController(keepScrollOffset: false);
   final _marketSearchController = TextEditingController();
+  final _marketSearchFocus = FocusNode();
+  final _marketSearchRecoil = TideButtonRecoil();
   final _marketOrder = <String>[];
   int _marketVisibleCount = _marketPageSize;
   int _marketGeneration = 0;
@@ -138,23 +149,78 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
     final known = _marketOrder.toSet();
     final added = ids.where((id) => !known.contains(id)).toList()..shuffle();
     _marketOrder.addAll(added);
+    if (added.isNotEmpty || reshuffle) {
+      PluginMarket.instance.warmIcons(_filteredMarketEntries, limit: 24);
+    }
   }
 
   List<MarketPlugin> get _filteredMarketEntries {
-    final byId = {for (final p in PluginMarket.instance.plugins) p.id: p};
+    final plugins = PluginMarket.instance.plugins;
     final query = _query.trim().toLowerCase();
+    if (query.isNotEmpty) {
+      // The published index defines the stable order for search results.
+      return plugins
+          .where(
+            (plugin) => '${plugin.name} ${plugin.author} ${plugin.description}'
+                .toLowerCase()
+                .contains(query),
+          )
+          .toList();
+    }
+    final byId = {for (final plugin in plugins) plugin.id: plugin};
     return [
       for (final id in _marketOrder)
-        if (byId[id] case final plugin?)
-          if ('${plugin.name} ${plugin.author} ${plugin.description}'
-              .toLowerCase()
-              .contains(query))
-            plugin,
+        if (byId[id] case final plugin?) plugin,
     ];
+  }
+
+  int _searchPageCount(int count) =>
+      (count + _searchPageSize - 1) ~/ _searchPageSize;
+
+  void _showSearchPage(int page) {
+    if (page == _searchPage) return;
+    _marketSearchFocus.unfocus();
+    setState(() {
+      _searchPage = page;
+      PluginMarket.instance.warmIcons(
+        _filteredMarketEntries.skip((page + 1) * _searchPageSize),
+        limit: _searchPageSize,
+      );
+      _marketSearchCollapsed = false;
+      if (_marketScrollController.hasClients) {
+        _marketScrollController.jumpTo(0);
+      }
+    });
+  }
+
+  bool _onMarketSearchScroll(ScrollUpdateNotification notice) {
+    if (notice.depth != 0 ||
+        notice.metrics.axisDirection != AxisDirection.down ||
+        notice.metrics.outOfRange ||
+        SchedulerBinding.instance.schedulerPhase ==
+            SchedulerPhase.persistentCallbacks) {
+      return false;
+    }
+    final delta = notice.scrollDelta ?? 0;
+    final atTop = notice.metrics.extentBefore <= 1;
+    final userScrolling =
+        _marketScrollController.hasClients &&
+        _marketScrollController.position.userScrollDirection !=
+            ScrollDirection.idle;
+    // Ignore programmatic jumps (typing and pagination), and don't change
+    // direction when an overscroll bounce crosses back into the list.
+    if (!atTop && (delta == 0 || !userScrolling)) return false;
+    final collapsed = !atTop && delta > 0;
+    if (collapsed != _marketSearchCollapsed) {
+      if (collapsed) _marketSearchFocus.unfocus();
+      setState(() => _marketSearchCollapsed = collapsed);
+    }
+    return false;
   }
 
   void _resetMarketPages({bool reshuffle = false}) {
     _marketGeneration++;
+    _searchPage = 0;
     _marketLoadingMore = false;
     _marketVisibleCount = _marketPageSize;
     _syncMarketOrder(reshuffle: reshuffle);
@@ -170,6 +236,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
       if (index == 1) _resetMarketPages(reshuffle: true);
       _tab = index;
       _tabsCollapsed = false;
+      _marketSearchCollapsed = false;
       _tabsOpenedManually = false;
       _pendingTabsCollapsed = null;
     });
@@ -221,11 +288,16 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
   void _checkMarketScroll() {
     if (!mounted ||
         _tab != 1 ||
+        _searching ||
         _marketLoadingMore ||
         !_marketScrollController.hasClients ||
         _marketScrollController.position.extentAfter > 240 ||
         _marketVisibleCount >= _filteredMarketEntries.length)
       return;
+    PluginMarket.instance.warmIcons(
+      _filteredMarketEntries.skip(_marketVisibleCount),
+      limit: _marketPageSize,
+    );
     final generation = _marketGeneration;
     setState(() => _marketLoadingMore = true);
     // Render the loading footer before revealing the next local index batch.
@@ -254,7 +326,14 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
   int _downloaded = 0, _downloadTotal = 0;
 
   void _marketChanged() {
-    if (mounted) setState(_syncMarketOrder);
+    if (!mounted) return;
+    setState(() {
+      _syncMarketOrder();
+      if (_searching) {
+        final pages = _searchPageCount(_filteredMarketEntries.length);
+        _searchPage = pages == 0 ? 0 : _searchPage.clamp(0, pages - 1);
+      }
+    });
   }
 
   MarketPlugin? _marketUpdate(Map<String, dynamic> row) {
@@ -1120,11 +1199,18 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
     );
   }
 
-  Widget _marketIcon(MarketPlugin plugin, Color color) => _MarketIcon(
-    key: ValueKey(plugin.iconUrl),
-    routes: PluginMarket.iconRoutes(plugin),
-    color: color,
-  );
+  Widget _marketIcon(MarketPlugin plugin, Color color) {
+    final url = plugin.iconUrl;
+    if (url == null) {
+      return Icon(Icons.extension_rounded, color: color, size: 21);
+    }
+    return _MarketIcon(
+      key: ValueKey(url),
+      url: url,
+      routes: PluginMarket.iconRoutes(plugin),
+      color: color,
+    );
+  }
 
   Future<void> _marketDetails(
     MarketPlugin plugin, {
@@ -1549,59 +1635,229 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
     icon: const Icon(Icons.system_update_alt_rounded, size: 19),
   );
 
+  Widget _marketSearch(TideTheme theme, PluginMarket market) {
+    final expanded = TideGlassIsland(
+      child: Row(
+        children: [
+          Icon(Icons.search_rounded, size: 21, color: theme.textWeak),
+          const SizedBox(width: 10),
+          Expanded(
+            child: TextField(
+              key: const ValueKey('plugin-market-search'),
+              controller: _marketSearchController,
+              focusNode: _marketSearchFocus,
+              textInputAction: TextInputAction.search,
+              style: TextStyle(fontSize: 14, color: theme.textStrong),
+              onChanged: (value) => setState(() {
+                _query = value;
+                _resetMarketPages();
+              }),
+              decoration: InputDecoration(
+                hintText: '搜索插件、作者',
+                hintStyle: TextStyle(color: theme.textWeak),
+                isDense: true,
+                filled: false,
+                contentPadding: const EdgeInsets.symmetric(vertical: 8),
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+              ),
+            ),
+          ),
+          if (_query.isNotEmpty)
+            IconButton(
+              tooltip: '清空搜索',
+              onPressed: () => setState(() {
+                _marketSearchController.clear();
+                _query = '';
+                _resetMarketPages();
+              }),
+              icon: const Icon(Icons.close_rounded, size: 18),
+            ),
+          IconButton(
+            tooltip: '刷新插件市场',
+            onPressed: market.loading ? null : _refreshAll,
+            icon: const Icon(Icons.refresh_rounded, size: 20),
+          ),
+        ],
+      ),
+    );
+    final compact = TideGlassIsland(
+      circular: true,
+      recoil: _marketSearchRecoil,
+      tooltip: '展开插件搜索',
+      onPressed: () => setState(() => _marketSearchCollapsed = false),
+      child: Icon(
+        Icons.search_rounded,
+        size: 22,
+        color: _searching ? theme.primary : theme.textStrong,
+      ),
+    );
+    return TweenAnimationBuilder<double>(
+      tween: Tween(end: _marketSearchCollapsed ? 1.0 : 0.0),
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 200),
+      curve: Curves.easeOutCubic,
+      builder: (_, collapse, _) {
+        _marketSearchRecoil.trackReturn(
+          collapse,
+          returning: _marketSearchCollapsed,
+        );
+        return SizedBox(
+          height: TideGlassIsland.size,
+          child: Stack(
+            alignment: AlignmentDirectional.centerEnd,
+            children: [
+              if (collapse < 1)
+                IgnorePointer(
+                  ignoring: _marketSearchCollapsed,
+                  child: ExcludeFocus(
+                    excluding: _marketSearchCollapsed,
+                    child: ExcludeSemantics(
+                      excluding: _marketSearchCollapsed,
+                      child: Opacity(
+                        opacity: 1 - collapse,
+                        child: Transform.scale(
+                          alignment: AlignmentDirectional.centerEnd,
+                          scaleX: 1 - .8 * collapse,
+                          child: expanded,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              if (collapse > 0)
+                IgnorePointer(
+                  ignoring: !_marketSearchCollapsed,
+                  child: ExcludeFocus(
+                    excluding: !_marketSearchCollapsed,
+                    child: ExcludeSemantics(
+                      excluding: !_marketSearchCollapsed,
+                      child: Opacity(opacity: collapse, child: compact),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _marketPagination(TideTheme theme, int pages) => SafeArea(
+    top: false,
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+      child: Center(
+        child: SizedBox(
+          key: const ValueKey('plugin-market-pagination'),
+          width: pages * 48.0,
+          height: 48,
+          child: ListView.builder(
+            scrollDirection: Axis.horizontal,
+            itemExtent: 48,
+            itemCount: pages,
+            itemBuilder: (_, index) {
+              final selected = index == _searchPage;
+              return Semantics(
+                selected: selected,
+                child: Tooltip(
+                  message: '第 ${index + 1} 页',
+                  child: Padding(
+                    padding: const EdgeInsets.all(3),
+                    child: TideGlassIsland(
+                      circular: true,
+                      accent: selected ? theme.primary : null,
+                      onPressed: () => _showSearchPage(index),
+                      child: Text(
+                        '${index + 1}',
+                        style: TextStyle(
+                          color: selected ? theme.primary : theme.textStrong,
+                          fontWeight: selected
+                              ? FontWeight.bold
+                              : FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    ),
+  );
+
   Widget _marketBody(double topInset) {
     final market = PluginMarket.instance;
     final theme = TideTheme.of(context);
     final allEntries = _filteredMarketEntries;
-    final entries = allEntries.take(_marketVisibleCount).toList();
-    final hasMore = entries.length < allEntries.length;
-    _queueMarketScrollCheck();
-    return Column(
+    final pages = _searching ? _searchPageCount(allEntries.length) : 0;
+    final entries =
+        (_searching
+                ? allEntries
+                      .skip(_searchPage * _searchPageSize)
+                      .take(_searchPageSize)
+                : allEntries.take(_marketVisibleCount))
+            .toList();
+    final hasMore = !_searching && entries.length < allEntries.length;
+    if (!_searching) _queueMarketScrollCheck();
+    final search = _marketSearch(theme, market);
+    return Stack(
+      fit: StackFit.expand,
       children: [
-        Padding(
-          padding: EdgeInsets.fromLTRB(16, topInset + 8, 16, 8),
-          child: TextField(
-            controller: _marketSearchController,
-            onChanged: (v) => setState(() {
-              _query = v;
-              _resetMarketPages();
-            }),
-            decoration: InputDecoration(
-              hintText: '搜索插件、作者',
-              isDense: true,
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 12,
-                vertical: 9,
-              ),
-              prefixIconConstraints: const BoxConstraints(
-                minWidth: 40,
-                minHeight: 40,
-              ),
-              suffixIconConstraints: const BoxConstraints(
-                minWidth: 40,
-                minHeight: 40,
-              ),
-              prefixIcon: const Icon(Icons.search_rounded),
-              suffixIcon: IconButton(
-                onPressed: market.loading ? null : _refreshAll,
-                icon: const Icon(Icons.refresh_rounded),
-              ),
-              filled: true,
-              fillColor: theme.surface,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(16),
-                borderSide: BorderSide.none,
-              ),
-            ),
+        NotificationListener<ScrollUpdateNotification>(
+          onNotification: _onMarketSearchScroll,
+          child: _marketResults(
+            theme,
+            market,
+            topInset,
+            entries,
+            hasMore,
+            pages,
           ),
         ),
+        PositionedDirectional(
+          top: topInset + 8,
+          start: 16,
+          end: 16,
+          child: theme.useLiquidGlass
+              ? GlassMotionRepaint(
+                  motion: _marketScrollController,
+                  child: search,
+                )
+              : search,
+        ),
+      ],
+    );
+  }
+
+  Widget _marketResults(
+    TideTheme theme,
+    PluginMarket market,
+    double topInset,
+    List<MarketPlugin> entries,
+    bool hasMore,
+    int pages,
+  ) {
+    return Column(
+      children: [
         Expanded(
           child: RefreshIndicator(
+            edgeOffset: topInset + TideGlassIsland.size + 16,
             onRefresh: _refreshAll,
             child: ListView.separated(
+              key: const ValueKey('plugin-market-results'),
               controller: _marketScrollController,
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+              padding: EdgeInsets.fromLTRB(
+                16,
+                topInset + TideGlassIsland.size + 24,
+                16,
+                28,
+              ),
               itemCount: entries.isEmpty
                   ? 1
                   : entries.length + (hasMore ? 1 : 0),
@@ -1624,7 +1880,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                                 ? '正在加载插件市场…'
                                 : market.error != null && !market.hasIndex
                                 ? '暂时无法获取插件市场'
-                                : _query.isNotEmpty
+                                : _searching
                                 ? '没有找到匹配的插件'
                                 : '暂无上架插件',
                             style: TextStyle(color: theme.textWeak),
@@ -1779,6 +2035,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
             ),
           ),
         ),
+        if (pages > 1) _marketPagination(theme, pages),
       ],
     );
   }
@@ -1905,14 +2162,11 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
             ? Duration.zero
             : const Duration(milliseconds: 200),
         curve: Curves.easeOutCubic,
-        onEnd: () {
-          if (!_tabsCollapsed) return;
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted && _tabsCollapsed) _tabRecoil.play();
-          });
-        },
         child: _tabs(),
-        builder: (_, collapse, tabs) => _buildPage(theme, collapse, tabs!),
+        builder: (_, collapse, tabs) {
+          _tabRecoil.trackReturn(collapse, returning: _tabsCollapsed);
+          return _buildPage(theme, collapse, tabs!);
+        },
       ),
     );
   }
@@ -1920,7 +2174,10 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
   Widget _buildPage(TideTheme theme, double collapse, Widget expandedTabs) {
     final tabHeight = 64 * (1 - collapse);
     final tabs = collapse == 1
-        ? null
+        ? const PreferredSize(
+            preferredSize: Size.zero,
+            child: SizedBox.shrink(),
+          )
         : PreferredSize(
             preferredSize: Size.fromHeight(tabHeight),
             child: SizedBox(
@@ -2085,8 +2342,14 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
 }
 
 class _MarketIcon extends StatefulWidget {
-  const _MarketIcon({super.key, required this.routes, required this.color});
+  const _MarketIcon({
+    super.key,
+    required this.url,
+    required this.routes,
+    required this.color,
+  });
 
+  final Uri url;
   final List<Uri> routes;
   final Color color;
 
@@ -2095,14 +2358,59 @@ class _MarketIcon extends StatefulWidget {
 }
 
 class _MarketIconState extends State<_MarketIcon> {
-  late final _download = PluginMarket.loadIcon(widget.routes);
+  final _cache = PluginMarket.instance.icons;
+  late Future<Uint8List?> _download;
+  Timer? _retry;
+  int _attempt = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  void _load() {
+    final future = _cache.get(widget.url, widget.routes);
+    _download = future;
+    future.then((bytes) {
+      if (!mounted ||
+          !identical(_download, future) ||
+          bytes != null ||
+          _attempt >= 3)
+        return;
+      _attempt++;
+      _retry = Timer(Duration(seconds: 11 * _attempt), () {
+        if (mounted) setState(_load);
+      });
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant _MarketIcon oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.url != widget.url) {
+      _retry?.cancel();
+      _attempt = 0;
+      _load();
+    }
+  }
+
+  @override
+  void dispose() {
+    _retry?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final fallback = Icon(Icons.extension_rounded, color: widget.color, size: 21);
-    if (widget.routes.isEmpty) return fallback;
+    final fallback = Icon(
+      Icons.extension_rounded,
+      color: widget.color,
+      size: 21,
+    );
     return FutureBuilder(
       future: _download,
+      initialData: _cache.peek(widget.url),
       builder: (context, snapshot) {
         final bytes = snapshot.data;
         if (bytes == null) return fallback;

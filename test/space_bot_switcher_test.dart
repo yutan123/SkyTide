@@ -51,6 +51,9 @@ void main() {
       // Avoid running unrelated AI/media lease timers in this UI test.
       await DBManager().setKV(BuiltinGenerationSettings.dailyQuote, 'false');
       await addBots(1, 1);
+      await DBManager().updateBot('bot-1', {'daily_quote': '旧字段。'});
+      await DBManager().setKV('quote_text_bot-1', '甲今天的一言。');
+      await DBManager().setKV('quote_text_bot-2', '乙今天的一言。');
       await tester.pumpWidget(
         SkyTideThemeProvider(
           theme: TideTheme(),
@@ -78,7 +81,7 @@ void main() {
       await tester.runAsync(tester.pump);
     }
 
-    await until(() => find.text('甲').evaluate().isNotEmpty);
+    await until(() => find.text('甲今天的一言。').evaluate().isNotEmpty);
     expect(find.byType(AppBar), findsNothing);
     expect(find.byType(TideGlassIsland), findsNothing);
     final systemBars = find.ancestor(
@@ -106,6 +109,8 @@ void main() {
     await tester.runAsync(() => addBots(2, 2));
     await reenter();
     await until(() => trigger.evaluate().isNotEmpty);
+    expect(find.text('甲今天的一言。'), findsOneWidget);
+    expect(find.text('旧字段。'), findsNothing);
 
     Future<void> open() async {
       await tester.tap(trigger);
@@ -142,6 +147,8 @@ void main() {
           .evaluate()
           .isNotEmpty,
     );
+    await until(() => find.text('乙今天的一言。').evaluate().isNotEmpty);
+    expect(find.text('甲今天的一言。'), findsNothing);
     expect(
       await tester.runAsync(() => DBManager().getKV('space_selected_bot_id')),
       'bot-2',
@@ -150,11 +157,16 @@ void main() {
 
     await tester.runAsync(() async {
       await addBots(3, 4);
-      await DBManager().updateBot('bot-2', {'name': '伙伴二'});
+      await DBManager().updateBot('bot-2', {
+        'name': '伙伴二',
+        'daily_quote': '乙的旧字段。',
+      });
       await DBManager().updateBot('bot-3', {'name': 'ABCDEabcde'});
     });
     await reenter();
     await until(() => find.text('伙伴二').evaluate().isNotEmpty);
+    expect(find.text('乙今天的一言。'), findsOneWidget);
+    expect(find.text('乙的旧字段。'), findsNothing);
     await open();
     expect(popover, findsOneWidget);
     expect(find.byType(ListTile), findsNWidgets(4));

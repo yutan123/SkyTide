@@ -13,13 +13,130 @@ import 'platform_media_parser.dart';
 class LinkPreviewService {
   static final LinkPreviewService _instance = LinkPreviewService._();
   static LinkPreviewService get instance => _instance;
-  LinkPreviewService._() : _client = http.Client();
-  LinkPreviewService.withClient(this._client, {this.cacheDirectory});
+  LinkPreviewService._() : _client = http.Client(), _now = DateTime.now;
+  LinkPreviewService.withClient(
+    this._client, {
+    this.cacheDirectory,
+    DateTime Function()? now,
+  }) : _now = now ?? DateTime.now;
 
   Future<Directory> Function()? cacheDirectory;
 
   final http.Client _client;
-  final Map<String, LinkPreviewData> _cache = {};
+  final DateTime Function() _now;
+  static const _thumbnailTtl = Duration(days: 7);
+  static const _diskSweepInterval = Duration(hours: 1);
+  DateTime? _lastSweep;
+  Future<void>? _sweep;
+  int _writesSinceSweep = 0;
+
+  /// Only manage files owned by the link preview cache, not other app data.
+  Future<void> pruneDiskCache() async {
+    final running = _sweep;
+    if (running != null) return running;
+    final now = _now();
+    final previous = _lastSweep;
+    if (previous != null &&
+        now.difference(previous) >= Duration.zero &&
+        now.difference(previous) < _diskSweepInterval &&
+        _writesSinceSweep < 16)
+      return;
+    final scan = _pruneDisk(now);
+    _sweep = scan;
+    try {
+      await scan;
+      _lastSweep = now;
+    } finally {
+      _sweep = null;
+    }
+  }
+
+  Future<void> _pruneDisk(DateTime now) async {
+    _writesSinceSweep = 0;
+    try {
+      final root = await cacheDirectory?.call();
+      if (root == null) return;
+      for (final (group, extension, maxEntries, maxBytes) in [
+        ('metadata', 'json', 256, 4 * 1024 * 1024),
+        ('thumbnails', 'bin', 128, 32 * 1024 * 1024),
+      ]) {
+        final directory = Directory('${root.path}/link_previews/$group');
+        if (!await directory.exists()) continue;
+        final pattern = RegExp(r'^[0-9a-f]{64}\.' + extension + r'$');
+        final survivors = <(File, FileStat)>[];
+        await for (final file in directory.list(followLinks: false)) {
+          if (file is! File || !pattern.hasMatch(file.uri.pathSegments.last))
+            continue;
+          try {
+            final stat = await file.stat();
+            final age = now.difference(stat.modified);
+            var ttl = group == 'thumbnails'
+                ? _thumbnailTtl
+                : const Duration(days: 1);
+            if (group == 'metadata' &&
+                age >= const Duration(hours: 12) &&
+                age < ttl) {
+              if (stat.size > maxBytes) {
+                await _deleteUnchanged(file, stat);
+                continue;
+              }
+              try {
+                final data = jsonDecode(await file.readAsString());
+                final type = LinkType.values.byName(data['type'] as String);
+                ttl = _metadataTtl(type);
+              } catch (_) {
+                ttl = Duration.zero;
+              }
+            }
+            if (age >= ttl || stat.size > maxBytes) {
+              await _deleteUnchanged(file, stat);
+            } else {
+              survivors.add((file, stat));
+            }
+          } on FileSystemException {
+            // A different request may already have replaced this cache entry.
+          }
+        }
+        survivors.sort((a, b) => b.$2.modified.compareTo(a.$2.modified));
+        var size = 0;
+        var count = 0;
+        for (final (file, stat) in survivors) {
+          if (count >= maxEntries || size + stat.size > maxBytes) {
+            await _deleteUnchanged(file, stat);
+          } else {
+            size += stat.size;
+            count++;
+          }
+        }
+      }
+    } catch (_) {
+      // Cache maintenance must not prevent a preview from loading.
+    }
+  }
+
+  Future<void> _deleteUnchanged(File file, FileStat scanned) async {
+    try {
+      final current = await file.stat();
+      if (current.modified == scanned.modified &&
+          current.size == scanned.size) {
+        await file.delete();
+      }
+    } on FileSystemException {
+      // An absent or temporarily locked file can be left for the next sweep.
+    }
+  }
+
+  Duration _metadataTtl(LinkType type) => type == LinkType.web
+      ? const Duration(days: 1)
+      : const Duration(hours: 12);
+
+  void _remember(String url, LinkPreviewData preview, DateTime storedAt) {
+    _cache.remove(url);
+    _cache[url] = (preview, storedAt);
+    if (_cache.length > 256) _cache.remove(_cache.keys.first);
+  }
+
+  final Map<String, (LinkPreviewData, DateTime)> _cache = {};
   final Map<String, Future<LinkPreviewData>> _pending = {};
   final Map<String, Future<Uint8List?>> _pendingThumbnails = {};
 
@@ -46,8 +163,13 @@ class LinkPreviewService {
     final file = await _cacheFile('thumbnails', uri.toString(), 'bin');
     if (file != null) {
       try {
-        final bytes = await file.readAsBytes();
-        if (bytes.isNotEmpty) return bytes;
+        final stat = await file.stat();
+        if (stat.size > 0 &&
+            stat.size <= 512 * 1024 &&
+            _now().difference(stat.modified) < _thumbnailTtl) {
+          final bytes = await file.readAsBytes();
+          if (bytes.isNotEmpty) return bytes;
+        }
       } on FileSystemException {
         // Cache miss.
       }
@@ -123,7 +245,12 @@ class LinkPreviewService {
   }
 
   Future<LinkPreviewData> fetchPreview(String url) {
-    if (_cache.containsKey(url)) return Future.value(_cache[url]);
+    final cached = _cache[url];
+    if (cached != null &&
+        _now().difference(cached.$2) < _metadataTtl(cached.$1.type)) {
+      return Future.value(cached.$1);
+    }
+    _cache.remove(url);
     return _pending.putIfAbsent(
       url,
       () => _loadPreview(url).whenComplete(() {
@@ -139,10 +266,9 @@ class LinkPreviewService {
         final stored =
             jsonDecode(await file.readAsString()) as Map<String, dynamic>;
         final type = LinkType.values.byName(stored['type'] as String);
-        // Platform media URLs may expire. Keep ordinary webpage metadata indefinitely.
-        if (type == LinkType.web ||
-            DateTime.now().difference(await file.lastModified()) <
-                const Duration(hours: 12)) {
+        // Keep the original age when promoting a disk hit to memory.
+        final modified = await file.lastModified();
+        if (_now().difference(modified) < _metadataTtl(type)) {
           final preview = LinkPreviewData(
             url: stored['url'] as String,
             title: stored['title'] as String,
@@ -152,7 +278,7 @@ class LinkPreviewService {
             imageHeaders: _headers(type),
             type: type,
           );
-          _cache[url] = preview;
+          _remember(url, preview, modified);
           return preview;
         }
       } catch (_) {
@@ -164,7 +290,7 @@ class LinkPreviewService {
     if (!preview.isAvailable) return preview;
     if (preview.type != LinkType.web && preview.imageUrl == null)
       return preview;
-    _cache[url] = preview;
+    _remember(url, preview, _now());
     if (file != null) {
       try {
         await _writeAtomically(
@@ -191,6 +317,7 @@ class LinkPreviewService {
     try {
       final root = await cacheDirectory?.call();
       if (root == null) return null;
+      unawaited(pruneDiskCache());
       final digest = sha256.convert(utf8.encode(key));
       return File('${root.path}/link_previews/$group/$digest.$extension');
     } catch (_) {
@@ -205,6 +332,8 @@ class LinkPreviewService {
       final pending = File('${staging.path}/entry');
       await pending.writeAsBytes(bytes, flush: true);
       await pending.rename(file.path);
+      _writesSinceSweep++;
+      if (_writesSinceSweep >= 16) unawaited(pruneDiskCache());
     } finally {
       await staging.delete(recursive: true);
     }
@@ -456,7 +585,7 @@ class LinkPreviewService {
   // Media resolution already fetched the platform page; reuse its actual cover.
   void rememberPreview(String originalUrl, LinkPreviewData preview) {
     if (preview.isAvailable && preview.imageUrl?.isNotEmpty == true)
-      _cache[originalUrl] = preview;
+      _remember(originalUrl, preview, _now());
   }
 
   void clearCache() => _cache.clear();

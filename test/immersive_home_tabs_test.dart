@@ -6,6 +6,7 @@ import 'package:skytide/db.dart';
 import 'package:skytide/theme.dart';
 import 'package:skytide/tide_glass_island.dart';
 import 'package:skytide/ui_chat_list.dart';
+import 'package:skytide/ui_profile.dart';
 import 'package:skytide/ui_space_square.dart';
 
 import 'support/sqlite_bridge.dart';
@@ -82,6 +83,39 @@ void main() {
       expect(tester.getTopLeft(title).dy, closeTo(firstY - 48, 1));
     },
   );
+
+  testWidgets('profile scrolls behind the status bar without islands', (
+    tester,
+  ) async {
+    setStatusBar(tester);
+    tester.view.physicalSize = const Size(390, 640);
+    addTearDown(tester.view.resetPhysicalSize);
+    final sqlite = SqliteBridge();
+    await tester.runAsync(() async {
+      await sqlite.open();
+      addTearDown(sqlite.close);
+      await DBManager().insertKV('user_name', '小天');
+      await tester.pumpWidget(
+        SkyTideThemeProvider(
+          theme: TideTheme(),
+          child: const MaterialApp(home: Scaffold(body: ProfilePage())),
+        ),
+      );
+    });
+
+    final avatar = find.byType(CircleAvatar);
+    await waitFor(tester, find.text('小天'));
+    final scroll = find.byType(Scrollable);
+    expectImmersive(tester, scroll);
+    expect(find.byType(TideGlassIsland), findsNothing);
+    final firstY = tester.getTopLeft(avatar).dy;
+    expect(firstY, greaterThanOrEqualTo(top));
+    final position = tester.state<ScrollableState>(scroll).position;
+    expect(position.maxScrollExtent, greaterThan(firstY));
+    position.jumpTo(firstY);
+    await tester.pump();
+    expect(tester.getTopLeft(avatar).dy, closeTo(0, 1));
+  });
 
   testWidgets('feed scrolls behind the pinned games island', (tester) async {
     setStatusBar(tester);

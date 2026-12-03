@@ -6,18 +6,82 @@ import 'package:flutter/material.dart';
 import 'chat_look.dart';
 import 'theme.dart';
 import 'tide_liquid_glass.dart';
+import 'ui_components.dart' show SkyTideAvatar;
 
 double chatLookMessageWidth(
   ChatLook look,
   double width, {
   double reserved = 0,
+  double avatarSideWidth = 0,
 }) => math.max(
   0.0,
   math.min(
-    width * look.size(ChatLookMetric.bubbleWidth) / 100,
+    width * look.size(ChatLookMetric.bubbleWidth) / 100 + avatarSideWidth,
     width - 2 * look.size(ChatLookMetric.sideInset) - reserved,
   ),
 );
+
+double chatLookAvatarSideWidth(ChatLook look) => look.avatarPosition.isBeside
+    ? look.size(ChatLookMetric.avatarSize) + look.size(ChatLookMetric.avatarGap)
+    : 0;
+
+class SkyTideChatMessageAvatar extends StatelessWidget {
+  const SkyTideChatMessageAvatar({
+    super.key,
+    required this.name,
+    required this.outgoing,
+    required this.child,
+    this.path,
+    this.image,
+  });
+
+  final String name;
+  final bool outgoing;
+  final String? path;
+  final ImageProvider? image;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = TideTheme.of(context).chatLook;
+    final size = look.size(ChatLookMetric.avatarSize);
+    final gap = look.size(ChatLookMetric.avatarGap);
+    final avatar = SkyTideAvatar(
+      name: name,
+      size: size,
+      radius: size * look.size(ChatLookMetric.avatarRoundness) / 200,
+      path: path,
+      image: image,
+    );
+    if (look.avatarPosition == ChatAvatarPosition.above) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: outgoing
+            ? CrossAxisAlignment.end
+            : CrossAxisAlignment.start,
+        textDirection: TextDirection.ltr,
+        children: [
+          avatar,
+          SizedBox(height: gap),
+          child,
+        ],
+      );
+    }
+    final message = Flexible(child: child);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      textDirection: TextDirection.ltr,
+      crossAxisAlignment: switch (look.avatarPosition) {
+        ChatAvatarPosition.besideCenter => CrossAxisAlignment.center,
+        ChatAvatarPosition.besideBottom => CrossAxisAlignment.end,
+        _ => CrossAxisAlignment.start,
+      },
+      children: outgoing
+          ? [message, SizedBox(width: gap), avatar]
+          : [avatar, SizedBox(width: gap), message],
+    );
+  }
+}
 
 const chatLookLegacyTextHeight = TextHeightBehavior(
   applyHeightToFirstAscent: false,

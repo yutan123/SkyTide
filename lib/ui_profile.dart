@@ -14,6 +14,7 @@ import 'bot_reference_images_page.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'tide_button_feedback.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -152,57 +153,78 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   @override
-  Widget build(BuildContext context) => TideBackground(
-    child: SafeArea(
-      child: SingleChildScrollView(
-        physics: TideTheme.of(context).isTelegram
-            ? const BouncingScrollPhysics(
-                parent: AlwaysScrollableScrollPhysics(),
-              )
-            : const BouncingScrollPhysics(),
-        padding: TideTheme.of(context).isWechat
-            ? const EdgeInsets.only(bottom: 24)
-            : const EdgeInsets.fromLTRB(16, 16, 16, 92),
-        child: Column(
-          children: [
-            _buildProfileCard(),
-            SizedBox(
-              height: TideTheme.of(context).isTelegram
-                  ? 8
-                  : (TideTheme.of(context).isWechat ? 12 : 24),
-            ),
-            if (TideTheme.of(context).isTelegram)
-              Container(
-                decoration: BoxDecoration(
-                  color: TideTheme.of(context).surface,
-                  borderRadius: BorderRadius.circular(24),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: Column(
-                  children: [
-                    for (final s in _settings)
-                      TideInkButton(
-                        scaleAmount: TidePressScale.row,
-                        onTap: () => _onSetting(s),
-                        child: _buildSettingItem(s),
-                      ),
-                  ],
-                ),
-              )
-            else
-              ..._settings.map(
-                (s) => BouncyTap(
-                  scaleAmount: TidePressScale.row,
-                  onTap: () => _onSetting(s),
-                  child: _buildSettingItem(s),
-                ),
+  Widget build(BuildContext context) {
+    final theme = TideTheme.of(context);
+    final statusBarInset = MediaQuery.paddingOf(context).top;
+    final scrollPadding = theme.isWechat
+        ? const EdgeInsets.only(bottom: 24)
+        : const EdgeInsets.fromLTRB(16, 16, 16, 92);
+    final page = TideBackground(
+      child: SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          physics: theme.isTelegram
+              ? const BouncingScrollPhysics(
+                  parent: AlwaysScrollableScrollPhysics(),
+                )
+              : const BouncingScrollPhysics(),
+          // Keep the initial clearance inside the scrollable, not above it.
+          padding: scrollPadding.copyWith(
+            top: scrollPadding.top + statusBarInset,
+          ),
+          child: Column(
+            children: [
+              _buildProfileCard(),
+              SizedBox(
+                height: theme.isTelegram
+                    ? 8
+                    : (theme.isWechat ? 12 : 24),
               ),
-            const SizedBox(height: 20),
-          ],
+              if (theme.isTelegram)
+                Container(
+                  decoration: BoxDecoration(
+                    color: TideTheme.of(context).surface,
+                    borderRadius: BorderRadius.circular(24),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: Column(
+                    children: [
+                      for (final s in _settings)
+                        TideInkButton(
+                          scaleAmount: TidePressScale.row,
+                          onTap: () => _onSetting(s),
+                          child: _buildSettingItem(s),
+                        ),
+                    ],
+                  ),
+                )
+              else
+                ..._settings.map(
+                  (s) => BouncyTap(
+                    scaleAmount: TidePressScale.row,
+                    onTap: () => _onSetting(s),
+                    child: _buildSettingItem(s),
+                  ),
+                ),
+              const SizedBox(height: 20),
+            ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        systemStatusBarContrastEnforced: false,
+        statusBarIconBrightness: theme.isDark
+            ? Brightness.light
+            : Brightness.dark,
+        statusBarBrightness: theme.isDark ? Brightness.dark : Brightness.light,
+      ),
+      child: page,
+    );
+  }
+
   Widget _buildProfileCard() {
     final theme = TideTheme.of(context);
     final content = Row(

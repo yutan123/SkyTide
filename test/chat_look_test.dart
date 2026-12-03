@@ -371,9 +371,15 @@ void main() {
   });
 
   testWidgets(
-    'editor is reachable, draft is local, and preview has all ten categories',
+    'editor is reachable, draft is local, and preview has all categories',
     (tester) async {
       final theme = TideTheme();
+      final sqlite = SqliteBridge();
+      await tester.runAsync(() async {
+        await sqlite.open();
+        addTearDown(sqlite.close);
+        await DBManager().setKV('user_avatar', '');
+      });
       await tester.pumpWidget(_app(theme, const InterfaceThemePage()));
       await tester.ensureVisible(find.text('自定义'));
       await tester.tap(find.text('自定义'));
@@ -448,10 +454,13 @@ void main() {
             const AssetImage('assets/images/logo.png'),
           );
         }
-        if (part.isMedia || part == ChatLookPart.text) {
-          expect(find.text('材质'), findsNothing);
-        } else {
-          expect(find.text('材质'), findsOneWidget);
+        expect(
+          find.text('材质'),
+          part.supportsMaterial ? findsOneWidget : findsNothing,
+        );
+        if (part == ChatLookPart.avatar) {
+          expect(find.byType(SkyTideChatMessageAvatar), findsNWidgets(2));
+          expect(find.text('头像位置'), findsOneWidget);
         }
         if ([
           ChatLookPart.thought,
@@ -464,6 +473,7 @@ void main() {
         if (part == ChatLookPart.video)
           expect(find.byType(ChatVideoThumbnail), findsOneWidget);
       }
+      await tester.runAsync(() => DBManager().getKV('user_avatar'));
       await tester.pageBack();
       await tester.pumpAndSettle();
       expect(theme.savedChatLook.isDefault, isTrue);

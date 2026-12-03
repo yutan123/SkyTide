@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,10 +13,15 @@ import 'package:skytide/voice_call_detail_page.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const channel = MethodChannel('com.tekartik.sqflite');
+  const paths = MethodChannel('plugins.flutter.io/path_provider');
+  late Directory directory;
   var summary = '';
   var failRead = false;
 
-  setUp(() {
+  setUp(() async {
+    directory = await Directory.systemTemp.createTemp('voice-detail-test-');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(paths, (_) async => directory.path);
     summary = '';
     failRead = false;
     databaseFactory = databaseFactorySqflitePlugin;
@@ -65,6 +72,9 @@ void main() {
     await DBManager().close();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, null);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(paths, null);
+    await directory.delete(recursive: true);
   });
 
   Widget app(Widget child) => SkyTideThemeProvider(
@@ -74,6 +84,7 @@ void main() {
 
   testWidgets('transcript is available before summary and stays after update',
       (tester) async {
+    await tester.runAsync(() async { await DBManager().database; });
     await tester.pumpWidget(app(const VoiceCallDetailPage(
       callId: 'call_test',
       botName: '测试机器人',
@@ -99,6 +110,7 @@ void main() {
   testWidgets('read failures offer retry instead of reporting a missing record',
       (tester) async {
     failRead = true;
+    await tester.runAsync(() async { await DBManager().database; });
     await tester.pumpWidget(app(const VoiceCallDetailPage(
       callId: 'call_test',
       botName: '测试机器人',

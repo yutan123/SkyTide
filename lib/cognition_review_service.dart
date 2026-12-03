@@ -34,9 +34,11 @@ class CognitionReviewService {
               await db.getKV(key),
               retryAt: await db.getKV('${key}_retry_at'),
               now: now,
-            ) ||
-            !await db.claimBackgroundJob(key))
+            )) {
           continue;
+        }
+        final lease = await db.claimBackgroundJob(key);
+        if (lease == null) continue;
         try {
           if (!isCognitionReviewDue(
             await db.getKV(key),
@@ -87,7 +89,7 @@ class CognitionReviewService {
           );
           AppLogService.instance.add('COGNITION', '$id 每日认知复核失败，将补写：$error');
         } finally {
-          await db.releaseBackgroundJob(key);
+          await db.releaseBackgroundJob(key, lease);
         }
       }
     } catch (error) {

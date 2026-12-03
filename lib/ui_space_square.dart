@@ -55,6 +55,8 @@ class _SpacePageState extends State<SpacePage> {
   String _botId = '';
   String _botName = '';
   String _dailyQuote = '';
+  final _quotes = <String, String>{};
+  final _quoteLoads = <String, Future<void>>{};
   int _daysSince = 0;
   List<Map<String, dynamic>> _memories = [];
   Map<String, dynamic>? _vitalSigns;
@@ -150,6 +152,25 @@ class _SpacePageState extends State<SpacePage> {
     _startDiaryAutoScroll();
   }
 
+  String _quoteFor(Map<String, dynamic> bot) =>
+      _quotes[bot['id']] ?? bot['daily_quote'] as String? ?? '';
+
+  Future<void> _refreshQuote(String botId) =>
+      _quoteLoads.putIfAbsent(botId, () async {
+        try {
+          final quote = await DailyQuoteService.instance.get(botId);
+          if (!mounted || quote.trim().isEmpty) return;
+          _quotes[botId] = quote;
+          if (_botId == botId && _dailyQuote != quote) {
+            setState(() => _dailyQuote = quote);
+          }
+        } catch (_) {
+          // Keep the last visible quote if the refresh cannot complete.
+        } finally {
+          _quoteLoads.remove(botId);
+        }
+      });
+
   Future<void> _loadData() async {
     final generation = ++_spaceLoadGeneration;
     bool isCurrent() => mounted && generation == _spaceLoadGeneration;
@@ -181,28 +202,21 @@ class _SpacePageState extends State<SpacePage> {
       final encounterDays = botEncounterDays(bot['created_at'], DateTime.now());
       setState(() {
         _bots = bots;
-        if (_botId != botId) {
+        final changedBot = _botId != botId;
+        if (changedBot) {
           _memories = [];
           _vitalSigns = null;
         }
         _botId = botId;
         _botName = bot['name'] as String? ?? '';
-        _dailyQuote = bot['daily_quote'] as String? ?? '';
+        if (_dailyQuote.isEmpty || changedBot) _dailyQuote = _quoteFor(bot);
         _daysSince = encounterDays;
         _loading = false;
       });
       if (botId.isEmpty) return;
       _startVitalCarousel();
       unawaited(_refreshVitals());
-      unawaited(
-        DailyQuoteService.instance
-            .get(botId)
-            .then((quote) {
-              if (!isCurrent() || quote.trim().isEmpty) return;
-              setState(() => _dailyQuote = quote);
-            })
-            .catchError((_) {}),
-      );
+      unawaited(_refreshQuote(botId));
       final memories = await Future.wait([
         db.queryMemories(botId, type: 'short', limit: 50),
         db.queryMemories(botId, type: 'long', limit: 50),
@@ -629,7 +643,7 @@ class _SpacePageState extends State<SpacePage> {
     setState(() {
       _botId = selectedId;
       _botName = bot['name'] as String? ?? '';
-      _dailyQuote = bot['daily_quote'] as String? ?? '';
+      _dailyQuote = _quoteFor(bot);
       _memories = [];
       _vitalSigns = null;
     });
@@ -658,7 +672,7 @@ class _SpacePageState extends State<SpacePage> {
         ),
         const SizedBox(height: 10),
         Text(
-          _dailyQuote.isNotEmpty ? _dailyQuote : '点击刷新今日一言',
+          _dailyQuote.isNotEmpty ? _dailyQuote : '今天也要认真照顾自己。',
           style: TextStyle(
             fontSize: 16,
             fontFamily: 'TideFont',

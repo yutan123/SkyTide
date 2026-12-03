@@ -541,8 +541,8 @@ ${BotVitalSignsService.instance.context(await BotVitalSignsService.instance.snap
           await db.setKV(eventKey, 'done');
           continue;
         }
-        if (!await db.claimBackgroundJob(eventKey,
-            lease: const Duration(minutes: 10))) continue;
+        if (await db.claimBackgroundJob(eventKey,
+            lease: const Duration(minutes: 10)) == null) continue;
         attempted = true;
         await db.setKV(eventKey, 'running');
         try {

@@ -3944,61 +3944,91 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
   }
 
   // 空间广场：今日一言生成逻辑
-  Future<String> getDailyQuote(String botId) async {
+  Future<String> getDailyQuote(String botId, {DateTime? now}) async {
     final db = DBManager();
-    final todayStr =
-        "${DateTime.now().year}-${DateTime.now().month}-${DateTime.now().day}";
-    final lastDate = await db.getKV('quote_date_$botId');
-    final lastQuote = await db.getKV('quote_text_$botId');
+    final day = now ?? DateTime.now();
+    final date = day.toIso8601String().split('T').first;
+    final todayStr = "${day.year}-${day.month}-${day.day}";
+    final stored = await db.readPlainSettings([
+      'quote_date_$botId',
+      'quote_text_$botId',
+    ]);
+    final lastDate = stored['quote_date_$botId'];
+    final lastQuote = stored['quote_text_$botId'];
     if (!await BuiltinGenerationSettings.enabled(
       BuiltinGenerationSettings.dailyQuote,
     )) {
       return lastQuote == null ? '今天也要开心度过哦。' : singleDailyQuote(lastQuote);
     }
 
-    if (lastDate == todayStr && lastQuote != null)
-      return singleDailyQuote(lastQuote);
+    if ((lastDate == todayStr ||
+            lastDate == date) &&
+        lastQuote?.trim().isNotEmpty == true)
+      return singleDailyQuote(lastQuote!);
 
-    final bot = await db.getBotById(botId);
-    if (bot == null || isBotDisabled(bot['is_disabled'])) {
-      return '今天也要开心度过哦。';
+    Future<String> currentQuote() async {
+      final latest = await db.getKV('quote_text_$botId');
+      return singleDailyQuote(latest ?? lastQuote ?? '');
     }
+    final job = 'quote_$botId:$date';
+    final lease = await db.claimBackgroundJob(job);
+    if (lease == null) return currentQuote();
+    try {
+      final refreshed = await db.readPlainSettings(['quote_date_$botId', 'quote_text_$botId']);
+      final refreshedDate = refreshed['quote_date_$botId'];
+      final refreshedQuote = refreshed['quote_text_$botId'];
+      if ((refreshedDate == date || refreshedDate == todayStr) &&
+          refreshedQuote?.trim().isNotEmpty == true) {
+        return singleDailyQuote(refreshedQuote!);
+      }
+      final bot = await db.getBotById(botId);
+      if (bot == null || isBotDisabled(bot['is_disabled'])) {
+        return currentQuote();
+      }
 
-    final recentQuotes = (await Future.wait(
-      List.generate(
-        3,
-        (i) async => await db.getKV(
-          'quote_text_${botId}_${DateTime.now().subtract(Duration(days: i + 1)).year}-${DateTime.now().subtract(Duration(days: i + 1)).month}-${DateTime.now().subtract(Duration(days: i + 1)).day}',
+      final recentQuotes = (await Future.wait(
+        List.generate(
+          3,
+          (i) async {
+            final previous = DateTime(day.year, day.month, day.day - i - 1);
+            final legacy = '${previous.year}-${previous.month}-${previous.day}';
+            final date = previous.toIso8601String().split('T').first;
+            final keys = {
+              'quote_text_${botId}_$date',
+              'quote_text_${botId}_$legacy',
+            };
+            final quotes = await db.readPlainSettings(keys.toList());
+            return keys.map((key) => quotes[key]).whereType<String>()
+                .firstWhere((quote) => quote.trim().isNotEmpty, orElse: () => '');
+          },
         ),
-      ),
-    )).whereType<String>().where((e) => e.isNotEmpty).join('｜');
-    final res = await sendMessage(
-      botId: botId,
-      priority: false,
-      task: AIRequestTask.dailyQuote,
-      text: '近三天已用文案：$recentQuotes。请换不同主题与角度，避免重复、高度近似或仅替换个别词语。',
-      persistResponse: false,
-      includeChatHistory: false,
-      enableAutoSummary: false,
-      allowTools: false,
-      allowStickers: false,
-      forceSingleReply: true,
-    );
-    if (!await BuiltinGenerationSettings.enabled(
-      BuiltinGenerationSettings.dailyQuote,
-    )) {
-      return lastQuote == null ? '今天也要开心度过哦。' : singleDailyQuote(lastQuote);
+      )).where((e) => e.isNotEmpty).join('｜');
+      final res = await sendMessage(
+        botId: botId,
+        priority: false,
+        task: AIRequestTask.dailyQuote,
+        text: '近三天已用文案：$recentQuotes。请换不同主题与角度，避免重复、高度近似或仅替换个别词语。',
+        persistResponse: false,
+        includeChatHistory: false,
+        enableAutoSummary: false,
+        allowTools: false,
+        allowStickers: false,
+        forceSingleReply: true,
+      );
+      if (!await BuiltinGenerationSettings.enabled(
+        BuiltinGenerationSettings.dailyQuote,
+      )) {
+        return currentQuote();
+      }
+      final normalized = parseDailyQuote(res['reply']?.toString() ?? '');
+      if (res['success'] == true && normalized != null) {
+        final saved = await db.saveDailyQuote(botId, date, normalized, lease: lease);
+        if (saved) return normalized;
+      }
+      return currentQuote();
+    } finally {
+      await db.releaseBackgroundJob(job, lease);
     }
-    if (res['success'] == true) {
-      final normalized = singleDailyQuote(res['reply']?.toString() ?? '');
-      await db.setKV('quote_date_$botId', todayStr);
-      await db.setKV('quote_text_$botId', normalized);
-      // 同时写入带日期后缀的 key，供“近三天去重”按日期查询命中，
-      // 避免上屏查询用带日期 key、而保存只写无日期 key 导致去重一直失效。
-      await db.setKV('quote_text_${botId}_$todayStr', normalized);
-      return normalized;
-    }
-    return "今天也要开心度过哦。";
   }
 
   // API 测速（返回 Map，兼容旧代码）

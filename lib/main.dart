@@ -54,6 +54,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'ota_update.dart';
 import 'ai.dart';
 import 'media_storage_service.dart';
+import 'message_delivery_service.dart';
 import 'life_schedule_service.dart';
 import 'device_capability_service.dart';
 import 'external_api_service.dart';
@@ -76,6 +77,7 @@ void main() {
   ChatEventBus.instance.foregroundOwner = true;
   WidgetsFlutterBinding.ensureInitialized();
   LinkPreviewService.instance.cacheDirectory = getApplicationSupportDirectory;
+  unawaited(LinkPreviewService.instance.pruneDiskCache());
   SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   runApp(const SkyTideApp());
@@ -110,6 +112,12 @@ Future<void> _startBackgroundServices() async {
     debugPrint('[startup] 外部 API 服务将在后台 isolate 中启动');
   }
   MediaStorageService.instance.startForeground();
+  unawaited(
+    _runStartupTask(
+      'plugin message recovery',
+      MessageDeliveryService.instance.recoverPending,
+    ),
+  );
   NativeBackgroundCoordinator.start();
   unawaited(
     AutoBackupService.config()
@@ -123,8 +131,15 @@ Future<void> _startBackgroundServices() async {
   );
   unawaited(CognitionReviewService.instance.runDue());
   Timer.periodic(const Duration(minutes: 1), (_) {
+    unawaited(LinkPreviewService.instance.pruneDiskCache());
     unawaited(AutoBackupService.runDue());
     unawaited(PluginService.instance.runDueTasks());
+    unawaited(
+      _runStartupTask(
+        'plugin message recovery',
+        MessageDeliveryService.instance.recoverPending,
+      ),
+    );
     unawaited(CognitionReviewService.instance.runDue());
   });
   Timer.periodic(const Duration(minutes: 2), (_) {
@@ -333,6 +348,12 @@ void onStart(ServiceInstance service) async {
       await db.setKV('persistent_service_last_tick_started_at', '$now');
       await db.setKV('persistent_service_heartbeat', '$now');
       unawaited(PluginService.instance.runDueTasks());
+      unawaited(
+        _runStartupTask(
+          'plugin message recovery',
+          MessageDeliveryService.instance.recoverPending,
+        ),
+      );
       final keepRunning =
           await db.getKV('persistent_notification') == 'true' ||
           await db.getKV('external_api_enabled') == 'true';

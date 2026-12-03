@@ -42,7 +42,7 @@ Future<void> _installFixture(
 
 void main() {
   testWidgets(
-    'both plugin tabs collapse away from the top and expand on return',
+    'plugin tabs and market search collapse, and search results paginate',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(360, 640));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -65,12 +65,12 @@ void main() {
           'plugin_market_index',
           jsonEncode({
             'plugins': [
-              for (var i = 0; i < 12; i++)
+              for (var i = 0; i < 23; i++)
                 {
                   'id': 'skytide-tab-$i',
                   'name': 'Market entry $i',
                   'author': 'Fixture',
-                  'description': 'Fixture',
+                  'description': i < 10 ? 'exact batch' : 'Fixture',
                   'repository': 'https://github.com/example/plugin',
                   'version': '1.0.0',
                   'commit': 'a' * 40,
@@ -151,7 +151,6 @@ void main() {
 
       await tester.drag(list, const Offset(0, -145));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 220));
       final dot = find.byKey(const ValueKey('plugin-tab-dot-0'));
       double compactScale() => tester
           .widget<Transform>(
@@ -160,18 +159,20 @@ void main() {
           .transform
           .entry(0, 0);
       final samples = <double>[];
-      for (var i = 0; i < 37; i++) {
+      for (var i = 0; i < 41; i++) {
         await tester.pump(const Duration(milliseconds: 10));
-        samples.add(compactScale());
+        samples.add(dot.evaluate().isEmpty ? 1 : compactScale());
       }
-      final peaks = [
-        for (var i = 1; i < samples.length - 1; i++)
-          if (samples[i] > 1.01 &&
-              samples[i] > samples[i - 1] &&
-              samples[i] > samples[i + 1])
-            samples[i],
+      expect(
+        samples.take(19).any((scale) => scale < .99),
+        isTrue,
+        reason: 'Recoil should begin before the 200ms collapse ends.',
+      );
+      final pulses = [
+        for (var i = 1; i < samples.length; i++)
+          if (samples[i - 1] <= 1.01 && samples[i] > 1.01) samples[i],
       ];
-      expect(peaks, hasLength(2));
+      expect(pulses, hasLength(2));
       await tester.pumpAndSettle();
       expect(toggle, findsOneWidget);
       expect(tester.getCenter(toggle).dx, greaterThan(310));
@@ -191,14 +192,33 @@ void main() {
 
       await tester.tap(marketLabel);
       await tester.pumpAndSettle();
-      final search = find.byType(TextField);
-      final expandedSearchY = tester.getCenter(search).dy;
+      final search = find.byKey(const ValueKey('plugin-market-search'));
+      final compactSearch = find.byTooltip('展开插件搜索');
+      expect(
+        find.ancestor(of: search, matching: find.byType(TideGlassIsland)),
+        findsOneWidget,
+      );
       await swipeUp();
       expect(toggle, findsOneWidget);
       expect(marketLabel, findsNothing);
       expect(dotColor(0), Colors.grey.shade500);
       expect(dotColor(1), theme.primary);
-      expect(tester.getCenter(search).dy, closeTo(expandedSearchY - 64, 1));
+      expect(search, findsNothing);
+      expect(compactSearch, findsOneWidget);
+      expect(tester.getCenter(compactSearch).dx, greaterThan(310));
+      final marketPosition = scrollPosition();
+      final marketOffset = marketPosition.pixels;
+      await tester.tap(compactSearch);
+      await tester.pumpAndSettle();
+      expect(search.hitTestable(), findsOneWidget);
+      expect(marketPosition.pixels, marketOffset);
+      await swipeUp();
+      expect(compactSearch, findsOneWidget);
+      final downStart = marketPosition.pixels;
+      await tester.drag(list, const Offset(0, 55));
+      await tester.pumpAndSettle();
+      expect(marketPosition.pixels, inExclusiveRange(0, downStart));
+      expect(search.hitTestable(), findsOneWidget);
 
       await tester.tap(toggle);
       await tester.pumpAndSettle();
@@ -208,6 +228,71 @@ void main() {
       expect(dotColor(1), theme.primary);
       await returnToTop(scrollPosition());
       expect(marketLabel.hitTestable(), findsOneWidget);
+      expect(search.hitTestable(), findsOneWidget);
+
+      final pagination = find.byKey(const ValueKey('plugin-market-pagination'));
+      final results = find.byKey(const ValueKey('plugin-market-results'));
+      int? sliverChildCount() =>
+          (tester.widget<ListView>(results).childrenDelegate
+                  as SliverChildBuilderDelegate)
+              .estimatedChildCount;
+      Future<void> searchFor(String query) async {
+        await tester.enterText(search, query);
+        await tester.pumpAndSettle();
+      }
+
+      expect(pagination, findsNothing);
+      await searchFor('  MARKET ENTRY  ');
+      expect(pagination, findsOneWidget);
+      expect(find.byTooltip('第 1 页'), findsOneWidget);
+      expect(find.byTooltip('第 2 页'), findsOneWidget);
+      expect(find.byTooltip('第 3 页'), findsOneWidget);
+      expect(find.byTooltip('第 4 页'), findsNothing);
+      expect(sliverChildCount(), 19); // 10 cards and 9 separators.
+      expect(find.text('Market entry 0').hitTestable(), findsOneWidget);
+
+      await tester.drag(results, const Offset(0, -200));
+      await tester.pumpAndSettle();
+      expect(compactSearch, findsOneWidget);
+      await tester.tap(find.byTooltip('第 2 页'));
+      await tester.pumpAndSettle();
+      final resultsScroll = find
+          .descendant(of: results, matching: find.byType(Scrollable))
+          .first;
+      expect(tester.state<ScrollableState>(resultsScroll).position.pixels, 0);
+      expect(find.text('Market entry 10').hitTestable(), findsOneWidget);
+      expect(find.text('Market entry 0'), findsNothing);
+      expect(sliverChildCount(), 19);
+
+      await tester.tap(find.byTooltip('第 3 页'));
+      await tester.pumpAndSettle();
+      expect(find.text('Market entry 20').hitTestable(), findsOneWidget);
+      expect(sliverChildCount(), 5);
+
+      await searchFor('exact batch');
+      expect(find.text('Market entry 0').hitTestable(), findsOneWidget);
+      expect(sliverChildCount(), 19);
+      expect(pagination, findsNothing);
+
+      await searchFor('Market entry 22');
+      expect(
+        find
+            .descendant(of: results, matching: find.text('Market entry 22'))
+            .hitTestable(),
+        findsOneWidget,
+      );
+      expect(sliverChildCount(), 1);
+      expect(pagination, findsNothing);
+
+      await searchFor('no matching plugin');
+      expect(find.text('没有找到匹配的插件'), findsOneWidget);
+      expect(pagination, findsNothing);
+
+      await tester.tap(find.byTooltip('清空搜索'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(search).controller!.text, isEmpty);
+      expect(pagination, findsNothing);
+      expect(sliverChildCount(), greaterThan(19));
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     },

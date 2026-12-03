@@ -13,6 +13,8 @@ import 'package:skytide/voice_call_state_service.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const channel = MethodChannel('com.tekartik.sqflite');
+  const paths = MethodChannel('plugins.flutter.io/path_provider');
+  late Directory directory;
   late Process sqlite;
   late StreamIterator<String> replies;
 
@@ -28,11 +30,15 @@ void main() {
   }
 
   setUp(() async {
-    sqlite = await Process.start('python3', [
+    directory = await Directory.systemTemp.createTemp('voice-storage-test-');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(paths, (_) async => directory.path);
+    sqlite = await Process.start(Platform.isWindows ? 'python' : 'python3', [
       '-u',
       '-c',
       r'''
 import sys, json, sqlite3
+sys.stdin.reconfigure(encoding="utf-8")
 con = sqlite3.connect(':memory:', isolation_level=None)
 con.row_factory = sqlite3.Row
 for line in sys.stdin:
@@ -47,6 +53,7 @@ for line in sys.stdin:
         print(json.dumps({'error': str(e)}), flush=True)
 '''
     ]);
+    sqlite.stdin.encoding = utf8;
     replies = StreamIterator(
         sqlite.stdout.transform(utf8.decoder).transform(const LineSplitter()));
     await sql('PRAGMA user_version = 34');
@@ -72,6 +79,9 @@ for line in sys.stdin:
           return sql(args['sql'] as String,
               List<Object?>.from(args['arguments'] as List? ?? []));
         case 'execute':
+          await sql(args['sql'] as String,
+              List<Object?>.from(args['arguments'] as List? ?? []));
+          return null;
         case 'insert':
         case 'update':
           final result = await sql(args['sql'] as String,
@@ -94,6 +104,9 @@ for line in sys.stdin:
     await sqlite.stdin.close();
     await replies.cancel();
     await sqlite.exitCode;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(paths, null);
+    await directory.delete(recursive: true);
   });
 
   Future<void> save(

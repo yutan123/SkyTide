@@ -110,8 +110,8 @@ String validateInternalTaskOutput(AIRequestTask task, String raw,
     throw const FormatException('内部任务未返回有效正文');
   }
   if (task == AIRequestTask.dailyQuote) {
-    final quote = singleDailyQuote(text);
-    if (quote.isEmpty) throw const FormatException('今日一言为空');
+    final quote = parseDailyQuote(text);
+    if (quote == null) throw const FormatException('今日一言为空');
     return quote;
   }
   if (task.structured || structuredPost) {

@@ -12,21 +12,24 @@ enum ChatLookPart {
   thought('内心独白', Icons.psychology_outlined),
   voice('语音', Icons.mic_none_rounded),
   file('文件', Icons.insert_drive_file_outlined),
-  composer('输入框浮岛', Icons.edit_outlined);
+  composer('输入框浮岛', Icons.edit_outlined),
+  avatar('头像', Icons.account_circle_outlined);
 
   const ChatLookPart(this.label, this.icon);
   final String label;
   final IconData icon;
 
   bool get isMedia => this == image || this == video;
-  bool get supportsMaterial => this != text && !isMedia;
+  bool get supportsMaterial => this != text && this != avatar && !isMedia;
 
-  List<ChatLookStyle> get styles => [
-    if (this != text) ChatLookStyle.inherit,
-    if (this != text && this != image) ChatLookStyle.flat,
-    if (this != text) ...[ChatLookStyle.outline, ChatLookStyle.raised],
-    if (isMedia) ...[ChatLookStyle.crop, ChatLookStyle.fit],
-  ];
+  List<ChatLookStyle> get styles => this == avatar
+      ? const []
+      : [
+          if (this != text) ChatLookStyle.inherit,
+          if (this != text && this != image) ChatLookStyle.flat,
+          if (this != text) ...[ChatLookStyle.outline, ChatLookStyle.raised],
+          if (isMedia) ...[ChatLookStyle.crop, ChatLookStyle.fit],
+        ];
 }
 
 enum ChatLookMetric {
@@ -64,7 +67,10 @@ enum ChatLookMetric {
   fileTextSize(ChatLookPart.file, '字号', 14, 10, 24),
   composerRadius(ChatLookPart.composer, '圆角', 27, 0, 36),
   composerPadding(ChatLookPart.composer, '内边距', 6, 2, 20),
-  composerTextSize(ChatLookPart.composer, '字号', 15, 10, 24);
+  composerTextSize(ChatLookPart.composer, '字号', 15, 10, 24),
+  avatarSize(ChatLookPart.avatar, '头像大小', 28, 18, 64),
+  avatarRoundness(ChatLookPart.avatar, '圆润度 (%)', 100, 0, 100),
+  avatarGap(ChatLookPart.avatar, '头像与消息间距', 4, 0, 20);
 
   const ChatLookMetric(
     this.part,
@@ -125,6 +131,32 @@ enum ChatLookStyle {
   final String label;
 }
 
+enum ChatAvatarPosition {
+  above('消息上方'),
+  besideTop('侧边靠上'),
+  besideCenter('侧边居中'),
+  besideBottom('侧边靠下');
+
+  const ChatAvatarPosition(this.label);
+  final String label;
+  bool get isBeside => this != above;
+}
+
+enum ChatAvatarVisibility {
+  inherit('跟随普通设置'),
+  show('显示头像'),
+  hide('隐藏头像');
+
+  const ChatAvatarVisibility(this.label);
+  final String label;
+
+  bool resolve(bool fallback) => switch (this) {
+    inherit => fallback,
+    show => true,
+    hide => false,
+  };
+}
+
 /// Sparse overrides: missing values always follow the shipped renderer.
 class ChatLook {
   const ChatLook._(this._values);
@@ -161,6 +193,15 @@ class ChatLook {
   );
   bool get bold => _values['text.bold'] == true;
   bool get voiceTranscriptBold => _values['voice.transcriptBold'] == true;
+
+  ChatAvatarPosition get avatarPosition => ChatAvatarPosition.values.byName(
+    _values['avatar.position'] as String? ?? ChatAvatarPosition.above.name,
+  );
+  ChatAvatarVisibility get avatarVisibility =>
+      ChatAvatarVisibility.values.byName(
+        _values['avatar.visibility'] as String? ??
+            ChatAvatarVisibility.inherit.name,
+      );
 
   double get voiceTranscriptTextSize =>
       metric(ChatLookMetric.voiceTranscriptTextSize) ??
@@ -199,6 +240,14 @@ class ChatLook {
   ChatLook withBold(bool value) => _with('text.bold', value ? true : null);
   ChatLook withVoiceTranscriptBold(bool value) =>
       _with('voice.transcriptBold', value ? true : null);
+  ChatLook withAvatarPosition(ChatAvatarPosition value) => _with(
+    'avatar.position',
+    value == ChatAvatarPosition.above ? null : value.name,
+  );
+  ChatLook withAvatarVisibility(ChatAvatarVisibility value) => _with(
+    'avatar.visibility',
+    value == ChatAvatarVisibility.inherit ? null : value.name,
+  );
   ChatLook resetPart(ChatLookPart part) => ChatLook._(
     Map.unmodifiable(
       Map<String, Object>.of(_values)
@@ -240,6 +289,16 @@ class ChatLook {
           if (style.name == data[_key(part, 'style')]) {
             result = result.withStyle(part, style);
           }
+        }
+      }
+      for (final position in ChatAvatarPosition.values) {
+        if (position.name == data['avatar.position']) {
+          result = result.withAvatarPosition(position);
+        }
+      }
+      for (final visibility in ChatAvatarVisibility.values) {
+        if (visibility.name == data['avatar.visibility']) {
+          result = result.withAvatarVisibility(visibility);
         }
       }
       return result;

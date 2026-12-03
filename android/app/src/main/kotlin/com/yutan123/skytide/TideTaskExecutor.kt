@@ -131,41 +131,38 @@ object TideTaskExecutor {
         val requestStarted = android.os.SystemClock.elapsedRealtime()
         val lateMs = (System.currentTimeMillis() - taskConfig.optLong("scheduled_time", System.currentTimeMillis())).coerceAtLeast(0)
         TideBackgroundLog.add(context, "主动回复到期请求：bot=$botId，execution=$executionId，延迟=${lateMs}ms，使用普通聊天请求链路", "PROACTIVE_REQUEST")
-        val result = runCatching {
-            TideProactiveReplyEngine.requireReply(context,
-                TideProactiveReplyEngine.generate(context, botId, generation, initialDue))
-        }.onFailure { if (it is CancellationException) throw it }
-
-        TideStore.open(context).use { db ->
-            TideStore.transaction(db) {
-                requireLease(db, executionId)
-                val currentUser = TideStore.rows(db, "SELECT id FROM chat_history WHERE bot_id=? AND role='user' ORDER BY timestamp DESC,id DESC LIMIT 1", botId).firstOrNull()?.optString("id")
-                val state = JSONObject(TideStore.kv(db, "bot_vitals_v1_$botId") ?: "{}")
-                val disabled = TideStore.rows(db, "SELECT is_disabled FROM bots WHERE id=?", botId).firstOrNull()?.optInt("is_disabled", 1) != 0
-                if (!TideProactiveRequestGate.allowed(db, botId, generation, initialDue) || disabled || currentUser != latestUser || (TideStore.kv(db, "proactive_unanswered_$botId")?.toIntOrNull() ?: 0) >= 3 || TideStore.kv(db, "proactive_due_at_$botId") != initialDue ||
-                    TideStore.kv(db, "proactive_reply") == "false" || state.optJSONObject("sleep") != null) {
-                    db.execSQL("UPDATE background_task_executions SET status='skipped',finished_at=?,error_message='Context changed during request' WHERE execution_id=?", arrayOf(System.currentTimeMillis(),executionId))
-                    TideBackgroundLog.add(context, "主动回复丢弃：bot=$botId，请求期间对话或设置已改变")
-                    return@transaction
+        TideProactiveReplyEngine.generate(context, botId, generation, initialDue) { result ->
+            TideStore.open(context).use { db ->
+                TideStore.transaction(db) {
+                    requireLease(db, executionId)
+                    val currentUser = TideStore.rows(db, "SELECT id FROM chat_history WHERE bot_id=? AND role='user' ORDER BY timestamp DESC,id DESC LIMIT 1", botId).firstOrNull()?.optString("id")
+                    val state = JSONObject(TideStore.kv(db, "bot_vitals_v1_$botId") ?: "{}")
+                    val disabled = TideStore.rows(db, "SELECT is_disabled FROM bots WHERE id=?", botId).firstOrNull()?.optInt("is_disabled", 1) != 0
+                    if (!TideProactiveRequestGate.allowed(db, botId, generation, initialDue) || disabled || currentUser != latestUser || (TideStore.kv(db, "proactive_unanswered_$botId")?.toIntOrNull() ?: 0) >= 3 || TideStore.kv(db, "proactive_due_at_$botId") != initialDue ||
+                        TideStore.kv(db, "proactive_reply") == "false" || state.optJSONObject("sleep") != null) {
+                        db.execSQL("UPDATE background_task_executions SET status='skipped',finished_at=?,error_message='Context changed during request' WHERE execution_id=?", arrayOf(System.currentTimeMillis(),executionId))
+                        TideBackgroundLog.add(context, "主动回复丢弃：bot=$botId，请求期间对话或设置已改变")
+                        return@transaction
+                    }
+                    val response = result.getOrNull()
+                    val sent = response != null && !response.optBoolean("silent") &&
+                        (response.optString("reply").isNotBlank() || response.optString("image_path").isNotBlank() ||
+                            response.optJSONObject("sticker") != null ||
+                            (response.optString("inner_thought").isNotBlank() && TideStore.kv(db, "inner_thought_enabled") == "true"))
+                    if (sent) {
+                        publishMessage(db, botId, taskConfig.getString("task_id"), response!!.optString("reply"), executionId, response)
+                        val count = TideStore.kv(db, "proactive_unanswered_$botId")?.toIntOrNull() ?: 0
+                        TideStore.put(db, "proactive_unanswered_$botId", (count + 1).toString())
+                    } else {
+                        db.execSQL("UPDATE background_task_executions SET status=?,finished_at=?,error_message=? WHERE execution_id=? AND status='running'",
+                            arrayOf(if (response != null) "success" else "failed", System.currentTimeMillis(), result.exceptionOrNull()?.message, executionId))
+                    }
+                    TideStore.put(db, "proactive_last_result_$botId", if (sent) "sent" else if (response != null) "model_silence" else "request_failed")
+                    TideBackgroundLog.add(context, "主动回复结束：bot=$botId，execution=$executionId，结果=${if (sent) "sent" else if (response != null) "model_silence" else "request_failed"}，耗时=${android.os.SystemClock.elapsedRealtime() - requestStarted}ms" +
+                        (if (TideBackgroundLog.enabled(context)) "\n响应：${response?.optString("reply").orEmpty()}\n错误：${result.exceptionOrNull()?.message.orEmpty()}" else ""),
+                        if (result.isFailure) "PROACTIVE_ERROR" else "PROACTIVE_NATIVE")
+                    TideStore.put(db, "proactive_due_at_$botId", TideProactiveTasks.nextDeadline(db, !sent).toString())
                 }
-                val response = result.getOrNull()
-                val sent = response != null && !response.optBoolean("silent") &&
-                    (response.optString("reply").isNotBlank() || response.optString("image_path").isNotBlank() ||
-                        response.optJSONObject("sticker") != null ||
-                        (response.optString("inner_thought").isNotBlank() && TideStore.kv(db, "inner_thought_enabled") == "true"))
-                if (sent) {
-                    publishMessage(db, botId, taskConfig.getString("task_id"), response!!.optString("reply"), executionId, response)
-                    val count = TideStore.kv(db, "proactive_unanswered_$botId")?.toIntOrNull() ?: 0
-                    TideStore.put(db, "proactive_unanswered_$botId", (count + 1).toString())
-                } else {
-                    db.execSQL("UPDATE background_task_executions SET status=?,finished_at=?,error_message=? WHERE execution_id=? AND status='running'",
-                        arrayOf(if (response != null) "success" else "failed", System.currentTimeMillis(), result.exceptionOrNull()?.message, executionId))
-                }
-                TideStore.put(db, "proactive_last_result_$botId", if (sent) "sent" else if (response != null) "model_silence" else "request_failed")
-                TideBackgroundLog.add(context, "主动回复结束：bot=$botId，execution=$executionId，结果=${if (sent) "sent" else if (response != null) "model_silence" else "request_failed"}，耗时=${android.os.SystemClock.elapsedRealtime() - requestStarted}ms" +
-                    (if (TideBackgroundLog.enabled(context)) "\n响应：${response?.optString("reply").orEmpty()}\n错误：${result.exceptionOrNull()?.message.orEmpty()}" else ""),
-                    if (result.isFailure) "PROACTIVE_ERROR" else "PROACTIVE_NATIVE")
-                TideStore.put(db, "proactive_due_at_$botId", TideProactiveTasks.nextDeadline(db, !sent).toString())
             }
         }
         TideProactiveTasks.reconcile(context)
@@ -186,41 +183,41 @@ object TideTaskExecutor {
             markExecutionFinished(context, executionId, "skipped", null, "Bot disabled or not found")
             return
         }
-        val response = TideProactiveReplyEngine.requireReply(context,
-            TideProactiveReplyEngine.generateVitals(context, id, reason, pending.toString()))
-        TideStore.open(context).use { db ->
-            TideStore.transaction(db) {
-                requireLease(db, executionId)
-                val lock = JSONObject(TideStore.kv(db, "vital_lock_$id") ?: "{}")
-                check(lock.optLong("until") <= System.currentTimeMillis()) { "Vital state is busy" }
-                val current = JSONObject(TideStore.kv(db, "bot_vitals_v1_$id") ?: "{}")
-                val enabled = TideStore.rows(db, "SELECT is_disabled FROM bots WHERE id=?", id).firstOrNull()?.optInt("is_disabled", 1) == 0
-                val queuedIds = current.optJSONArray("pending") ?: org.json.JSONArray()
-                val stillPending = (0 until queuedIds.length()).any { queuedIds.getJSONObject(it).optString("id") in pendingIds }
-                if (!enabled || !stillPending || current.optLong("answered_until") >= cutoff ||
-                    (reason == "natural" && current.optJSONObject("sleep") == null)) {
-                    db.execSQL("UPDATE background_task_executions SET status='skipped',finished_at=?,error_message='Vital context changed during request' WHERE execution_id=?",
-                        arrayOf(System.currentTimeMillis(), executionId))
-                    return@transaction
-                }
-                if (!response.optBoolean("silent")) {
-                    publishMessage(db,id,taskConfig.getString("task_id"),response.optString("reply"),executionId,response)
-                    val keep = org.json.JSONArray()
-                    val queued = current.optJSONArray("pending") ?: org.json.JSONArray()
-                    for (i in 0 until queued.length()) if (queued.getJSONObject(i).optString("id") !in pendingIds) keep.put(queued.getJSONObject(i))
-                    val repliedAt = System.currentTimeMillis()
-                    current.put("pending",keep).put("answered_until",cutoff).put("last_chat",repliedAt)
-                    current.optJSONObject("sleep")?.let { sleep ->
-                        val awake = sleep.optJSONArray("awake") ?: org.json.JSONArray()
-                        awake.put(JSONObject().put("start",repliedAt).put("end",minOf(sleep.optLong("planned_end"),repliedAt + kotlin.random.Random.nextInt(5,21)*60_000L)).put("reason","回复消息"))
-                        sleep.put("awake",awake)
+        TideProactiveReplyEngine.generateVitals(context, id, reason, pending.toString()) { response ->
+            TideStore.open(context).use { db ->
+                TideStore.transaction(db) {
+                    requireLease(db, executionId)
+                    val lock = JSONObject(TideStore.kv(db, "vital_lock_$id") ?: "{}")
+                    check(lock.optLong("until") <= System.currentTimeMillis()) { "Vital state is busy" }
+                    val current = JSONObject(TideStore.kv(db, "bot_vitals_v1_$id") ?: "{}")
+                    val enabled = TideStore.rows(db, "SELECT is_disabled FROM bots WHERE id=?", id).firstOrNull()?.optInt("is_disabled", 1) == 0
+                    val queuedIds = current.optJSONArray("pending") ?: org.json.JSONArray()
+                    val stillPending = (0 until queuedIds.length()).any { queuedIds.getJSONObject(it).optString("id") in pendingIds }
+                    if (!enabled || !stillPending || current.optLong("answered_until") >= cutoff ||
+                        (reason == "natural" && current.optJSONObject("sleep") == null)) {
+                        db.execSQL("UPDATE background_task_executions SET status='skipped',finished_at=?,error_message='Vital context changed during request' WHERE execution_id=?",
+                            arrayOf(System.currentTimeMillis(), executionId))
+                        return@transaction
                     }
-                } else {
-                    db.execSQL("UPDATE background_task_executions SET status='success',finished_at=? WHERE execution_id=? AND status='running'",arrayOf(System.currentTimeMillis(),executionId))
-                    current.put("retry_at",System.currentTimeMillis()+300_000)
+                    if (!response.optBoolean("silent")) {
+                        publishMessage(db,id,taskConfig.getString("task_id"),response.optString("reply"),executionId,response)
+                        val keep = org.json.JSONArray()
+                        val queued = current.optJSONArray("pending") ?: org.json.JSONArray()
+                        for (i in 0 until queued.length()) if (queued.getJSONObject(i).optString("id") !in pendingIds) keep.put(queued.getJSONObject(i))
+                        val repliedAt = System.currentTimeMillis()
+                        current.put("pending",keep).put("answered_until",cutoff).put("last_chat",repliedAt)
+                        current.optJSONObject("sleep")?.let { sleep ->
+                            val awake = sleep.optJSONArray("awake") ?: org.json.JSONArray()
+                            awake.put(JSONObject().put("start",repliedAt).put("end",minOf(sleep.optLong("planned_end"),repliedAt + kotlin.random.Random.nextInt(5,21)*60_000L)).put("reason","回复消息"))
+                            sleep.put("awake",awake)
+                        }
+                    } else {
+                        db.execSQL("UPDATE background_task_executions SET status='success',finished_at=? WHERE execution_id=? AND status='running'",arrayOf(System.currentTimeMillis(),executionId))
+                        current.put("retry_at",System.currentTimeMillis()+300_000)
+                    }
+                    current.remove("pending_reason")
+                    TideStore.put(db,"bot_vitals_v1_$id",current.toString())
                 }
-                current.remove("pending_reason")
-                TideStore.put(db,"bot_vitals_v1_$id",current.toString())
             }
         }
     }

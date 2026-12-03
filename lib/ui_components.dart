@@ -41,6 +41,7 @@ class BouncyTap extends StatelessWidget {
 class SkyTideAvatar extends StatelessWidget {
   final String name;
   final String? path;
+  final ImageProvider? image;
   final double size;
   final double? radius;
 
@@ -48,6 +49,7 @@ class SkyTideAvatar extends StatelessWidget {
     super.key,
     required this.name,
     this.path,
+    this.image,
     this.size = 52,
     this.radius,
   });
@@ -73,16 +75,17 @@ class SkyTideAvatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final file = path == null || path!.isEmpty ? null : File(path!);
-    final exists = file != null && file.existsSync();
+    final provider =
+        image ?? (file != null && file.existsSync() ? FileImage(file) : null);
 
     return SizedBox(
       width: size,
       height: size,
       child: ClipRRect(
         borderRadius: BorderRadius.circular(radius ?? size / 2),
-        child: exists
-            ? Image.file(
-                file,
+        child: provider != null
+            ? Image(
+                image: provider,
                 fit: BoxFit.cover,
                 errorBuilder: (_, __, ___) => _fallback(),
               )

@@ -8,6 +8,7 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:skytide/ai.dart';
 import 'package:skytide/db.dart';
+import 'package:skytide/message_delivery_service.dart';
 import 'package:skytide/proactive_reply_engine.dart';
 import 'package:skytide/proactive_request_gate.dart';
 import 'package:skytide/video_request.dart';
@@ -51,21 +52,28 @@ void main() {
   });
 
   tearDown(() async {
+    await MessageDeliveryService.instance.flushPluginMessages('bot');
     channel.setMethodCallHandler(null);
     messenger.setMockMethodCallHandler(channel, null);
     await sqlite.close();
   });
 
-  Future<Map> headless(Map<String, dynamic> args) async {
-    final payload = const StandardMethodCodec().encodeMethodCall(
-      MethodCall('generate', {'botId': 'bot', ...args}),
-    );
+  Future<Object?> callHeadless(MethodCall call) async {
+    final payload = const StandardMethodCodec().encodeMethodCall(call);
     final result = await messenger.handlePlatformMessage(
       channel.name,
       payload,
       (_) {},
     );
-    return const StandardMethodCodec().decodeEnvelope(result!) as Map;
+    return const StandardMethodCodec().decodeEnvelope(result!);
+  }
+
+  Future<Map> headless(Map<String, dynamic> args) async =>
+      await callHeadless(MethodCall('generate', {'botId': 'bot', ...args}))
+          as Map;
+
+  Future<void> finishDelivery() async {
+    await callHeadless(const MethodCall('finishDelivery', 'bot'));
   }
 
   test('foreground and every native reply use the same live model route', () async {
@@ -85,6 +93,16 @@ void main() {
           (await db.getKV(ProactiveRequestGate.key('bot')))!,
         )['generation'];
         final due = await db.getKV('proactive_due_at_bot');
+        await db.setKV('unread_notifications', 'false');
+        final delivery = MessageDeliveryService.instance;
+        Map<String, dynamic> message(String id) => {
+          'id': id,
+          'bot_id': 'bot',
+          'role': 'assistant',
+          'type': 'text',
+          'content': id,
+          'timestamp': 1,
+        };
         for (final args in [
           {'kind': 'proactive', 'generation': generation, 'due': due},
           {'kind': 'future', 'prompt': '定时任务测试'},
@@ -99,6 +117,15 @@ void main() {
           attempts.clear();
           final result = await headless(args);
           expect(result['reply'], '你好。', reason: '$result');
+          final kind = args['kind'];
+          await delivery.insertPluginMessage(message('plugin-$kind'));
+          await delivery.recoverPending();
+          expect(await db.getMessageById('plugin-$kind'), isNull);
+          await delivery.insert(message('native-$kind'));
+          await finishDelivery();
+          final native = (await db.getMessageById('native-$kind'))!;
+          final plugin = (await db.getMessageById('plugin-$kind'))!;
+          expect(plugin['timestamp'], greaterThan(native['timestamp'] as int));
           expect(
             attempts,
             ['primary:true', 'backup:true'].map(
@@ -117,6 +144,7 @@ void main() {
           isTrue,
         );
         expect(attempts, ['backup:false']);
+        await finishDelivery();
       },
       () => MockClient((request) async {
         final id = request.url.host.split('.').first;

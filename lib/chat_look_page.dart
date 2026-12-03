@@ -11,6 +11,7 @@ import 'chat_look_widgets.dart';
 import 'chat_room_components.dart';
 import 'chat_video.dart';
 import 'default_chat_background.dart';
+import 'db.dart';
 import 'link_preview_cards.dart';
 import 'link_preview_models.dart';
 import 'theme.dart';
@@ -31,6 +32,8 @@ class _ChatLookPageState extends State<ChatLookPage> {
   ChatLookPart _part = ChatLookPart.bubble;
   bool _saving = false;
   int _previewRevision = 0;
+  Future<String?>? _previewUserAvatar;
+  String? _userAvatarPath;
 
   @override
   void dispose() {
@@ -39,6 +42,20 @@ class _ChatLookPageState extends State<ChatLookPage> {
   }
 
   void _edit(ChatLook look) => setState(() => _draft = look);
+
+  Future<void> _selectPart(ChatLookPart part) async {
+    setState(() => _part = part);
+    if (part != ChatLookPart.avatar || _previewUserAvatar != null) return;
+    try {
+      final path = await (_previewUserAvatar = DBManager().getKV(
+        'user_avatar',
+      ));
+      if (mounted && path != null) setState(() => _userAvatarPath = path);
+    } catch (_) {
+      // The shared avatar falls back to the same default as in a chat.
+      _previewUserAvatar = null;
+    }
+  }
 
   Future<void> _persist(
     TideTheme theme,
@@ -134,7 +151,10 @@ class _ChatLookPageState extends State<ChatLookPage> {
                               76.0,
                               280.0,
                             ),
-                            child: _Preview(part: _part),
+                            child: _Preview(
+                              part: _part,
+                              userAvatarPath: _userAvatarPath,
+                            ),
                           ),
                         ),
                       ),
@@ -153,9 +173,7 @@ class _ChatLookPageState extends State<ChatLookPage> {
                               icon: part.icon,
                               label: part.label,
                               selected: _part == part,
-                              onTap: _saving
-                                  ? null
-                                  : () => setState(() => _part = part),
+                              onTap: _saving ? null : () => _selectPart(part),
                             );
                           },
                         ),
@@ -232,7 +250,40 @@ class _ChatLookPageState extends State<ChatLookPage> {
                                           onChanged: (value) =>
                                               _edit(look.withBold(value)),
                                         )
-                                      else ...[
+                                      else if (_part ==
+                                          ChatLookPart.avatar) ...[
+                                        _Choices(
+                                          title: '头像位置',
+                                          values: ChatAvatarPosition.values,
+                                          label: (v) => v.label,
+                                          selected: look.avatarPosition,
+                                          onChanged: (v) =>
+                                              _edit(look.withAvatarPosition(v)),
+                                        ),
+                                        _Choices(
+                                          title: '头像显示',
+                                          values: ChatAvatarVisibility.values,
+                                          label: (v) => v.label,
+                                          selected: look.avatarVisibility,
+                                          onChanged: (v) => _edit(
+                                            look.withAvatarVisibility(v),
+                                          ),
+                                        ),
+                                        if (look.avatarVisibility ==
+                                            ChatAvatarVisibility.inherit)
+                                          Padding(
+                                            padding: const EdgeInsets.only(
+                                              top: 6,
+                                            ),
+                                            child: Text(
+                                              '预览会展示头像，聊天室跟随普通设置。',
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                color: theme.textWeak,
+                                              ),
+                                            ),
+                                          ),
+                                      ] else ...[
                                         if (_part.supportsMaterial)
                                           _Choices(
                                             title: '材质',
@@ -690,9 +741,10 @@ class _ChatLookColorDialogState extends State<_ChatLookColorDialog> {
 }
 
 class _Preview extends StatelessWidget {
-  const _Preview({required this.part});
+  const _Preview({required this.part, this.userAvatarPath});
 
   final ChatLookPart part;
+  final String? userAvatarPath;
   static const _photo = AssetImage('assets/images/logo.png');
   static const _video = AssetImage('assets/images/launch_jellyfish.png');
 
@@ -765,18 +817,24 @@ class _Preview extends StatelessWidget {
                     Expanded(
                       child: LayoutBuilder(
                         builder: (context, constraints) {
-                          final width = math.min(
+                          final showAvatar =
+                              part == ChatLookPart.avatar &&
+                              look.avatarVisibility.resolve(true);
+                          double widthFor(double avatarSideWidth) => math.min(
                             chatLookMessageWidth(
                               look,
                               MediaQuery.sizeOf(context).width,
+                              avatarSideWidth: avatarSideWidth,
                             ),
                             math.max(0.0, constraints.maxWidth - 2 * inset),
                           );
+                          final width = widthFor(0);
                           Widget row(
                             Widget child, {
                             bool outgoing = false,
                             bool showWidth = false,
                             bool isMedia = false,
+                            double avatarSideWidth = 0,
                           }) => Align(
                             alignment: outgoing
                                 ? Alignment.centerRight
@@ -785,7 +843,7 @@ class _Preview extends StatelessWidget {
                               constraints: BoxConstraints(
                                 maxWidth: isMedia
                                     ? math.min(width, constraints.maxHeight)
-                                    : width,
+                                    : widthFor(avatarSideWidth),
                               ),
                               child: Padding(
                                 padding: EdgeInsets.only(
@@ -800,11 +858,8 @@ class _Preview extends StatelessWidget {
                               ),
                             ),
                           );
-                          Widget bubble(
-                            String text, {
-                            bool outgoing = false,
-                          }) => row(
-                            SkyTideChatBubble(
+                          Widget bubble(String text, {bool outgoing = false}) {
+                            final bubble = SkyTideChatBubble(
                               outgoing: outgoing,
                               child: Text(
                                 text,
@@ -815,13 +870,29 @@ class _Preview extends StatelessWidget {
                                     ? chatLookLegacyTextHeight
                                     : const TextHeightBehavior(),
                               ),
-                            ),
-                            outgoing: outgoing,
-                            showWidth:
-                                !outgoing &&
-                                part == ChatLookPart.bubble &&
-                                look.metric(ChatLookMetric.bubbleWidth) != null,
-                          );
+                            );
+                            return row(
+                              showAvatar
+                                  ? SkyTideChatMessageAvatar(
+                                      name: outgoing ? '我' : '小天',
+                                      outgoing: outgoing,
+                                      path: outgoing ? userAvatarPath : null,
+                                      image: outgoing ? null : _photo,
+                                      child: bubble,
+                                    )
+                                  : bubble,
+                              outgoing: outgoing,
+                              avatarSideWidth: showAvatar
+                                  ? chatLookAvatarSideWidth(look)
+                                  : 0,
+                              showWidth:
+                                  !outgoing &&
+                                  part == ChatLookPart.bubble &&
+                                  look.metric(ChatLookMetric.bubbleWidth) !=
+                                      null,
+                            );
+                          }
+
                           return SingleChildScrollView(
                             key: ValueKey(part),
                             padding: EdgeInsets.fromLTRB(inset, 8, inset, 8),

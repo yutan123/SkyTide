@@ -30,6 +30,22 @@ class _TidePopoverAnchorState extends State<TidePopoverAnchor> {
   );
 }
 
+class _TidePopoverRoute<T> extends RawDialogRoute<T> {
+  _TidePopoverRoute({
+    required super.pageBuilder,
+    required super.transitionDuration,
+    required super.barrierLabel,
+  }) : super(
+         barrierColor: Colors.transparent,
+         requestFocus: false,
+         transitionBuilder: (_, _, _, child) => child,
+       );
+
+  @override
+  Duration get reverseTransitionDuration =>
+      Duration(milliseconds: math.min(140, transitionDuration.inMilliseconds));
+}
+
 /// SkyTide compact popovers: solid surface, 24px corners, subtle outline,
 /// no dimming, 8px anchor gap, automatic safe-area/keyboard avoidance.
 /// Menus default to 164px wide and 50px rows. Use the trigger's own context.
@@ -51,15 +67,11 @@ Future<T?> showTidePopover<T>({
   final anchorState = context
       .findAncestorStateOfType<_TidePopoverAnchorState>();
   final originRoute = ModalRoute.of(context);
-  final route = RawDialogRoute<T>(
-    barrierDismissible: true,
-    requestFocus: false,
+  final route = _TidePopoverRoute<T>(
     barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
-    barrierColor: Colors.transparent,
     transitionDuration: MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
         : duration,
-    transitionBuilder: (context, animation, secondaryAnimation, child) => child,
     pageBuilder: (context, animation, secondaryAnimation) {
       final media = MediaQuery.of(context);
       final insets = EdgeInsets.fromLTRB(
@@ -76,7 +88,7 @@ Future<T?> showTidePopover<T>({
           final opening = animation.status != AnimationStatus.reverse;
           final t = opening
               ? const Cubic(0.2, 0.9, 0.3, 1.12).transform(animation.value)
-              : Curves.easeOutCubic.transform(animation.value);
+              : Curves.easeInCubic.transform(animation.value);
           return CustomSingleChildLayout(
             delegate: TidePopoverLayout(
               anchor: anchor,
@@ -87,7 +99,9 @@ Future<T?> showTidePopover<T>({
               progress: t,
             ),
             child: Opacity(
-              opacity: (animation.value / 0.18).clamp(0, 1),
+              opacity: opening
+                  ? (animation.value / .18).clamp(0, 1)
+                  : (animation.value / .55).clamp(0, 1),
               child: Transform.scale(
                 scale: 0.08 + 0.92 * t,
                 child: Material(
@@ -123,12 +137,28 @@ Future<T?> showTidePopover<T>({
     },
   );
   final result = navigator.push(route);
-  route.completed.then((_) {
+  final animation = route.animation!;
+  var recoiled = false;
+  void recoil() {
+    if (recoiled) return;
+    recoiled = true;
     if (context.mounted &&
         anchorState?.mounted == true &&
         (originRoute?.isCurrent ?? true)) {
       anchorState!._recoil.play();
     }
+  }
+
+  void onReturn() {
+    if (animation.status == AnimationStatus.reverse && animation.value <= .46) {
+      recoil();
+    }
+  }
+
+  animation.addListener(onReturn);
+  route.completed.then((_) {
+    animation.removeListener(onReturn);
+    recoil(); // Also handles an instant dismissal or an interrupted frame.
   });
   return result;
 }

@@ -2528,7 +2528,11 @@ class _ChatRoomPageState extends State<ChatRoomPage>
           }
         }
         // Flush deferred plugin messages before releasing the current send.
-        await MessageDeliveryService.instance.flushPluginMessages(botId);
+        try {
+          await MessageDeliveryService.instance.flushPluginMessages(botId);
+        } catch (error) {
+          AppLogService.instance.add('AI_TRACE', '插件消息将稍后恢复：$error');
+        }
         _loading = false;
         AppLogService.instance.add(
           'AI_TRACE',
@@ -5203,15 +5207,6 @@ class _ChatRoomPageState extends State<ChatRoomPage>
     );
   }
 
-  Widget _tideMessageAvatar(bool isUser) => Padding(
-    padding: const EdgeInsets.only(bottom: 4),
-    child: SkyTideAvatar(
-      name: isUser ? '我' : (_bot['name']?.toString() ?? 'SkyTide'),
-      path: isUser ? _userAvatar : _bot['avatar']?.toString(),
-      size: 28,
-    ),
-  );
-
   // Expansion belongs to this chat visit, never to the database or preferences.
   final Set<String> _expandedMediaGroups = {};
 
@@ -5459,7 +5454,17 @@ class _ChatRoomPageState extends State<ChatRoomPage>
     final startsSenderGroup =
         messageIndex == 0 || _msgs[messageIndex - 1]['role'] != m['role'];
     final showTideAvatar =
-        !theme.usesMessagingLayout && _showChatAvatar && startsSenderGroup;
+        !theme.usesMessagingLayout &&
+        look.avatarVisibility.resolve(_showChatAvatar) &&
+        startsSenderGroup;
+    Widget withTideAvatar(Widget child) => showTideAvatar
+        ? SkyTideChatMessageAvatar(
+            name: isUser ? '我' : (_bot['name']?.toString() ?? 'SkyTide'),
+            path: isUser ? _userAvatar : _bot['avatar']?.toString(),
+            outgoing: isUser,
+            child: child,
+          )
+        : child;
 
     // 内心独白单独处理
     if (type == 'inner_thought') {
@@ -5475,13 +5480,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
           mainAxisAlignment: MainAxisAlignment.start,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (showTideAvatar) _tideMessageAvatar(isUser),
-                _buildInnerThoughtBubble(theme, m),
-              ],
-            ),
+            Flexible(child: withTideAvatar(_buildInnerThoughtBubble(theme, m))),
           ],
         ),
       );
@@ -5604,6 +5603,25 @@ class _ChatRoomPageState extends State<ChatRoomPage>
     final hasRetryFailure =
         m['retry_status'] == 'failed' ||
         m['error_log']?.toString().isNotEmpty == true;
+    Widget presentMessage(Widget body) => withTideAvatar(
+      _telegramContent(
+        m,
+        hasVisibleContent,
+        body,
+        index: messageIndex,
+        voice: hasAudio,
+        attachment:
+            hasDocument ||
+            hasImg ||
+            hasVideo ||
+            hasAudio ||
+            isEmoji ||
+            mediaGroup != null,
+        inlineStamp: telegramInlineStamp,
+        photoText: separateTelegramPhotoText ? buildMessageText() : null,
+      ),
+    );
+
     return GestureDetector(
       key: theme.isTelegram
           ? null
@@ -5740,17 +5758,17 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                                     reserved: isUser && hasRetryFailure
                                         ? 28
                                         : 0,
+                                    avatarSideWidth: showTideAvatar
+                                        ? chatLookAvatarSideWidth(look)
+                                        : 0,
                                   ),
                           ),
-                          child: _telegramContent(
-                            m,
-                            hasVisibleContent,
+                          child: presentMessage(
                             Column(
                               crossAxisAlignment: isUser
                                   ? CrossAxisAlignment.end
                                   : CrossAxisAlignment.start,
                               children: [
-                                if (showTideAvatar) _tideMessageAvatar(isUser),
                                 if (mediaGroup != null)
                                   _buildMediaStack(mediaGroup),
                                 if (hasVideo && mediaGroup == null)
@@ -5941,19 +5959,6 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                                   ),
                               ],
                             ),
-                            index: _msgs.length - 1 - i,
-                            voice: hasAudio,
-                            attachment:
-                                hasDocument ||
-                                hasImg ||
-                                hasVideo ||
-                                hasAudio ||
-                                isEmoji ||
-                                mediaGroup != null,
-                            inlineStamp: telegramInlineStamp,
-                            photoText: separateTelegramPhotoText
-                                ? buildMessageText()
-                                : null,
                           ),
                         ),
                         if (theme.usesMessagingLayout &&

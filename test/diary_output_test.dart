@@ -4,6 +4,21 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:skytide/diary_output.dart';
 
 void main() {
+  test('diary transcript filters failed, in-flight and non-chat rows', () {
+    const message = {'role': 'user', 'type': 'text', 'content': '见面了。'};
+    expect(isDiaryConversationMessage(message), isTrue);
+    for (final invalid in [
+      {...message, 'retry_status': 'failed'},
+      {...message, 'retry_status': 'retrying'},
+      {...message, 'error_message': '网络错误'},
+      {...message, 'role': 'tool'},
+      {...message, 'type': 'inner_thought'},
+      {...message, 'content': ' '},
+    ]) {
+      expect(isDiaryConversationMessage(invalid), isFalse, reason: '$invalid');
+    }
+  });
+
   test('diary contract preserves character and separates chat requirements',
       () {
     final prompt = buildDiarySystemPrompt({

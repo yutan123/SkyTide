@@ -1,8 +1,11 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:skytide/chat_look.dart';
 import 'package:skytide/chat_look_page.dart';
+import 'package:skytide/chat_look_widgets.dart';
 import 'package:skytide/chat_room_components.dart';
 import 'package:skytide/db.dart';
 import 'package:skytide/theme.dart';
@@ -18,6 +21,238 @@ const _thought = '今天的天空真美。';
 const _filename = '旅行计划.pdf';
 
 void main() {
+  test(
+    'avatar settings round trip, reset independently and inherit defaults',
+    () {
+      final look = ChatLook.defaults
+          .withMetric(ChatLookMetric.bubbleRadius, 20)
+          .withMetric(ChatLookMetric.avatarSize, 100)
+          .withMetric(ChatLookMetric.avatarRoundness, 40)
+          .withMetric(ChatLookMetric.avatarGap, 9)
+          .withAvatarPosition(ChatAvatarPosition.besideBottom)
+          .withAvatarVisibility(ChatAvatarVisibility.hide);
+      final decoded = ChatLook.decode(look.encode());
+      expect(decoded.encode(), look.encode());
+      expect(decoded.size(ChatLookMetric.avatarSize), 64);
+      expect(decoded.avatarVisibility.resolve(true), isFalse);
+      final reset = decoded.resetPart(ChatLookPart.avatar);
+      expect(reset.affects(ChatLookPart.avatar), isFalse);
+      expect(reset.avatarPosition, ChatAvatarPosition.above);
+      expect(reset.avatarVisibility.resolve(false), isFalse);
+      expect(reset.avatarVisibility.resolve(true), isTrue);
+      expect(reset.size(ChatLookMetric.avatarSize), 28);
+      expect(reset.size(ChatLookMetric.bubbleRadius), 20);
+    },
+  );
+
+  testWidgets(
+    'avatar settings use the live layout and load the profile photo',
+    (tester) async {
+      tester.view.physicalSize = const Size(400, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      mockChatRoomAudioChannels();
+      SharedPreferences.setMockInitialValues({});
+      const logo = 'assets/images/logo.png';
+      final profilePath = File(logo).absolute.path;
+      const bot = <String, dynamic>{'id': 'avatar-layout-bot', 'name': '小天'};
+      final sqlite = SqliteBridge();
+      final theme = TideTheme();
+      addTearDown(theme.dispose);
+      await tester.runAsync(() async {
+        await sqlite.open();
+        addTearDown(sqlite.close);
+        await DBManager().insertBot(bot);
+        await DBManager().setKV('user_avatar', profilePath);
+        await DBManager().setKV('show_chat_avatar', 'false');
+        await DBManager().setKV('show_message_time', 'false');
+        final database = await DBManager().database;
+        for (final (i, role, text) in [
+          (0, 'assistant', '今天天气很好。天空很美！'),
+          (1, 'user', '是啊，和你一样。'),
+          (2, 'user', '出门走走吧。'),
+        ]) {
+          await database.insert('chat_history', {
+            'id': 'avatar-layout-$i',
+            'bot_id': bot['id'],
+            'role': role,
+            'type': 'text',
+            'content': text,
+            'timestamp': DateTime.now().millisecondsSinceEpoch + i,
+          });
+        }
+        await tester.pumpWidget(
+          SkyTideThemeProvider(
+            theme: theme,
+            child: const MaterialApp(home: ChatRoomPage(botData: bot)),
+          ),
+        );
+      });
+
+      Future<void> waitFor(Finder finder) async {
+        for (var i = 0; i < 100 && finder.evaluate().isEmpty; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 15)),
+          );
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        await tester.pumpAndSettle();
+        expect(finder, findsWidgets);
+      }
+
+      final live = find.byType(SkyTideChatMessageAvatar);
+      final preview = find.byKey(const ValueKey('chat-look-preview'));
+      final previewAvatars = find.descendant(of: preview, matching: live);
+      final roomContext = tester.element(find.byType(ChatRoomPage));
+      Future<void> openAvatarEditor() async {
+        Navigator.of(
+          roomContext,
+        ).push<void>(MaterialPageRoute(builder: (_) => const ChatLookPage()));
+        await tester.pumpAndSettle();
+        final categories = find.byKey(const ValueKey('chat-look-categories'));
+        final chip = find.byKey(const ValueKey(ChatLookPart.avatar));
+        final carousel = find.descendant(
+          of: categories,
+          matching: find.byType(Scrollable),
+        );
+        await tester.scrollUntilVisible(chip, 120, scrollable: carousel);
+        await tester.pumpAndSettle();
+        await tester.tap(chip);
+        await tester.pumpAndSettle();
+      }
+
+      Finder forSender(Finder scope, {required bool outgoing}) =>
+          find.descendant(
+            of: scope,
+            matching: find.byWidgetPredicate(
+              (widget) =>
+                  widget is SkyTideChatMessageAvatar &&
+                  widget.outgoing == outgoing,
+            ),
+          );
+      Finder face(Finder layout) =>
+          find.descendant(of: layout, matching: find.byType(SkyTideAvatar));
+      Finder textBubble(Finder layout) =>
+          find.descendant(of: layout, matching: find.byType(SkyTideChatBubble));
+      Map<String, Object> avatarLayout(Finder layout) {
+        final avatar = face(layout);
+        final imageRect = tester.getRect(avatar);
+        final bubbleRect = tester.getRect(textBubble(layout));
+        final outgoing = tester
+            .widget<SkyTideChatMessageAvatar>(layout)
+            .outgoing;
+        final clip = tester.widget<ClipRRect>(
+          find.descendant(of: avatar, matching: find.byType(ClipRRect)),
+        );
+        return {
+          'size': imageRect.size,
+          'roundness': clip.borderRadius,
+          'sideGap': outgoing
+              ? imageRect.left - bubbleRect.right
+              : bubbleRect.left - imageRect.right,
+          'centerOffset': imageRect.center.dy - bubbleRect.center.dy,
+        };
+      }
+
+      await waitFor(find.text('出门走走吧。', findRichText: true));
+      expect(live, findsNothing);
+      await openAvatarEditor();
+      final incomingPreview = forSender(preview, outgoing: false);
+      final outgoingPreview = forSender(preview, outgoing: true);
+      expect(
+        tester.widget<SkyTideAvatar>(face(incomingPreview)).image,
+        const AssetImage(logo),
+      );
+      final profileImage = find.descendant(
+        of: face(outgoingPreview),
+        matching: find.byWidgetPredicate(
+          (widget) => widget is Image && widget.image is FileImage,
+        ),
+      );
+      await waitFor(profileImage);
+      expect(
+        (tester.widget<Image>(profileImage).image as FileImage).file.path,
+        profilePath,
+      );
+      expect(
+        tester.getBottomLeft(face(incomingPreview)).dy,
+        lessThan(tester.getTopLeft(textBubble(incomingPreview)).dy),
+      );
+
+      for (final (metric, value) in [
+        (ChatLookMetric.avatarSize, 46.0),
+        (ChatLookMetric.avatarRoundness, 40.0),
+        (ChatLookMetric.avatarGap, 12.0),
+      ]) {
+        tester.widget<Slider>(find.byKey(ValueKey(metric))).onChanged!(value);
+        await tester.pump();
+      }
+      Future<void> tapOption(String label) async {
+        final option = find.text(label);
+        await tester.ensureVisible(option);
+        await tester.pumpAndSettle();
+        await tester.tap(option);
+        await tester.pumpAndSettle();
+      }
+
+      await tapOption('侧边居中');
+      await tapOption('隐藏头像');
+      expect(previewAvatars, findsNothing);
+      await tapOption('显示头像');
+      expect(previewAvatars, findsNWidgets(2));
+      final incomingLayout = avatarLayout(incomingPreview);
+      final outgoingLayout = avatarLayout(outgoingPreview);
+      for (final layout in [incomingLayout, outgoingLayout]) {
+        expect(layout['size'], const Size.square(46));
+        expect(layout['roundness'], BorderRadius.circular(9.2));
+        expect(layout['sideGap'], closeTo(12, .01));
+        expect(layout['centerOffset'], closeTo(0, .01));
+      }
+
+      await tester.runAsync(() async {
+        await tester.tap(find.text('应用到 SkyTide'));
+        for (
+          var i = 0;
+          i < 100 && !theme.chatLook.affects(ChatLookPart.avatar);
+          i++
+        ) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+        expect(
+          ChatLook.decode(
+            await DBManager().getKV(ChatLook.storageKey),
+          ).encode(),
+          theme.chatLook.encode(),
+        );
+      });
+      await tester.pumpAndSettle();
+      expect(
+        live,
+        findsNWidgets(2),
+      ); // Same-sender groups still share one avatar.
+      expect(
+        avatarLayout(forSender(find.byType(ChatRoomPage), outgoing: false)),
+        incomingLayout,
+      );
+      expect(
+        avatarLayout(forSender(find.byType(ChatRoomPage), outgoing: true)),
+        outgoingLayout,
+      );
+
+      await tester.runAsync(() => DBManager().setKV('user_avatar', ''));
+      await openAvatarEditor();
+      final fallback = find.descendant(
+        of: face(forSender(preview, outgoing: true)),
+        matching: find.text('我'),
+      );
+      await waitFor(fallback);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.runAsync(() => DBManager().getBotData(bot['id'] as String));
+    },
+  );
+
   testWidgets('reply footer renders once below the final segment', (
     tester,
   ) async {

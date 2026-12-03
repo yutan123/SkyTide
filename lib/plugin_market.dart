@@ -4,11 +4,14 @@ import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:archive/archive.dart';
 import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'db.dart';
 import 'plugin_archive.dart';
 import 'plugin_contract.dart';
 import 'plugin_operation.dart';
 import 'plugin_market_routes.dart';
+import 'plugin_market_icon_cache.dart';
 import 'plugin_market_version.dart';
 
 class MarketPlugin {
@@ -113,34 +116,59 @@ class PluginMarket extends ChangeNotifier {
     );
   }
 
+  final icons = PluginMarketIconCache(
+    directory: () async => Directory(
+      p.join((await getTemporaryDirectory()).path, 'plugin-market-icons-v1'),
+    ),
+    download: loadIcon,
+    validate: _validateIcon,
+  );
+
+  void warmIcons(Iterable<MarketPlugin> entries, {int limit = 32}) {
+    final iconsByUrl = <Uri>{};
+    for (final plugin in entries) {
+      final key = plugin.iconUrl;
+      if (key == null || !iconsByUrl.add(key)) continue;
+      unawaited(icons.get(key, iconRoutes(plugin), priority: false));
+      if (iconsByUrl.length >= limit) break;
+    }
+  }
+
   static Future<Uint8List> loadIcon(List<Uri> routes) => raceMarketRoutes(
     routes: routes,
     timeout: marketProbeTimeout,
     read: (response) async {
-      final bytes = await readMarketBytes(response, 1024 * 1024);
-      final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
-      try {
-        final descriptor = await ui.ImageDescriptor.encoded(buffer);
-        try {
-          if (descriptor.width > 2048 || descriptor.height > 2048) {
-            throw const FormatException('市场图标尺寸过大');
-          }
-          final codec = await descriptor.instantiateCodec(targetWidth: 128);
-          try {
-            final frame = await codec.getNextFrame();
-            frame.image.dispose();
-          } finally {
-            codec.dispose();
-          }
-        } finally {
-          descriptor.dispose();
-        }
-      } finally {
-        buffer.dispose();
-      }
+      final bytes = await readMarketBytes(
+        response,
+        PluginMarketIconCache.maxIconBytes,
+      );
+      await _validateIcon(bytes);
       return bytes;
     },
   );
+
+  static Future<void> _validateIcon(Uint8List bytes) async {
+    final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+    try {
+      final descriptor = await ui.ImageDescriptor.encoded(buffer);
+      try {
+        if (descriptor.width > 2048 || descriptor.height > 2048) {
+          throw const FormatException('市场图标尺寸过大');
+        }
+        final codec = await descriptor.instantiateCodec(targetWidth: 128);
+        try {
+          final frame = await codec.getNextFrame();
+          frame.image.dispose();
+        } finally {
+          codec.dispose();
+        }
+      } finally {
+        descriptor.dispose();
+      }
+    } finally {
+      buffer.dispose();
+    }
+  }
 
   List<MarketPlugin> plugins = [];
   bool hasIndex = false;
@@ -181,6 +209,7 @@ class PluginMarket extends ChangeNotifier {
           plugins = parsed.plugins;
           _revocations = parsed.revocations;
           hasIndex = true;
+          warmIcons(plugins);
           notifyListeners();
         } catch (_) {}
       }
@@ -199,6 +228,7 @@ class PluginMarket extends ChangeNotifier {
       plugins = result.parsed.plugins;
       _revocations = result.parsed.revocations;
       hasIndex = true;
+      warmIcons(plugins);
     } catch (e) {
       error = e.toString();
     } finally {

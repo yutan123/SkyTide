@@ -132,7 +132,7 @@ void main() {
                                           },
                                         ],
                                       }
-                                    : {'content': '正常回复。'},
+                                    : {'content': response},
                                 'finish_reason': null
                               }
                             ]
@@ -225,16 +225,17 @@ void main() {
     expect(messages.first, normalMessages.first);
     expect(messages.first['content'], contains('共同技能指引'));
     expect(proactive['tools'], normal['tools']);
-    final history = messages.where((m) => m['role'] != 'system').toList();
+    final turns = messages.where((m) => m['role'] != 'system').toList();
+    final trigger = turns.removeLast();
+    final history = turns;
     expect(history, hasLength(17));
     expect(history,
         normalMessages.where((m) => m['role'] != 'system').take(17).toList());
     expect(jsonEncode(history), contains('周五看海'));
-    expect(messages.last['role'], 'system');
-    expect(
-        messages
-            .where((m) => m['role'] == 'system' && m['content'] == '内部主动触发'),
-        hasLength(1));
+    expect(trigger['role'], 'user');
+    expect(trigger['content'], contains('不是用户发言'));
+    expect(trigger['content'], contains('内部主动触发'));
+    expect(jsonEncode(history), isNot(contains('内部主动触发')));
     expect(result['reply_segments'], ['想到周五就开心。', '一起去看海吧！']);
     await db.setKV('segmented_reply_enabled', 'false');
     final single = await send('内部主动触发',

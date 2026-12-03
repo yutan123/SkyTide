@@ -13,7 +13,7 @@ class AppPluginChatHost implements PluginChatHost {
       await DBManager().getBotData(botId) != null;
   @override
   Future<Map<String, dynamic>?> findMessage(String id, String botId) async {
-    final pending = MessageDeliveryService.instance.pendingPluginMessage(
+    final pending = await MessageDeliveryService.instance.pendingPluginMessage(
       id,
       botId,
     );

@@ -42,27 +42,27 @@ object TideFutureTasks {
             check(TideConfigReader.isBotEnabled(context, botId)) { "Bot is disabled or not found" }
             val prompt = task.optString("prompt").ifBlank { task.optString("note") }
             check(prompt.isNotBlank()) { "Empty task prompt" }
-            val response = TideProactiveReplyEngine.requireReply(context,
-                TideProactiveReplyEngine.generateFuture(context, botId, prompt))
-            TideStore.open(context).use { db ->
-                TideStore.transaction(db) {
-                    val lease = TideStore.rows(db, "SELECT locked_at,status FROM schedule_tasks WHERE id=?", taskId).firstOrNull()
-                    check(lease?.optString("status") == "running" && lease.optLong("locked_at") == now) { "Future task lease expired" }
-                    if (response.optBoolean("silent")) {
-                        db.execSQL("UPDATE background_task_executions SET status='success',finished_at=? WHERE execution_id=? AND status='running'",
-                            arrayOf(System.currentTimeMillis(), executionId))
-                    } else {
-                        TideTaskExecutor.publishMessage(db, botId, taskId, response.optString("reply"), executionId, response)
+            val response = TideProactiveReplyEngine.generateFuture(context, botId, prompt) { response ->
+                TideStore.open(context).use { db ->
+                    TideStore.transaction(db) {
+                        val lease = TideStore.rows(db, "SELECT locked_at,status FROM schedule_tasks WHERE id=?", taskId).firstOrNull()
+                        check(lease?.optString("status") == "running" && lease.optLong("locked_at") == now) { "Future task lease expired" }
+                        if (response.optBoolean("silent")) {
+                            db.execSQL("UPDATE background_task_executions SET status='success',finished_at=? WHERE execution_id=? AND status='running'",
+                                arrayOf(System.currentTimeMillis(), executionId))
+                        } else {
+                            TideTaskExecutor.publishMessage(db, botId, taskId, response.optString("reply"), executionId, response)
+                        }
+                        if (task.optString("frequency") == "daily") {
+                            val next = Calendar.getInstance().apply { timeInMillis = task.getLong("run_at") }
+                            do { next.add(Calendar.DAY_OF_MONTH, 1) } while (next.timeInMillis <= System.currentTimeMillis())
+                            db.execSQL("UPDATE schedule_tasks SET run_at=?,status='pending',attempts=0,last_error=NULL,retry_at=NULL,locked_at=NULL WHERE id=?",
+                                arrayOf(next.timeInMillis, taskId))
+                        } else {
+                            db.execSQL("DELETE FROM schedule_tasks WHERE id=?", arrayOf(taskId))
+                        }
+                        db.execSQL("UPDATE background_tasks SET enabled=0,updated_at=? WHERE task_id=?", arrayOf(System.currentTimeMillis(), taskId))
                     }
-                    if (task.optString("frequency") == "daily") {
-                        val next = Calendar.getInstance().apply { timeInMillis = task.getLong("run_at") }
-                        do { next.add(Calendar.DAY_OF_MONTH, 1) } while (next.timeInMillis <= System.currentTimeMillis())
-                        db.execSQL("UPDATE schedule_tasks SET run_at=?,status='pending',attempts=0,last_error=NULL,retry_at=NULL,locked_at=NULL WHERE id=?",
-                            arrayOf(next.timeInMillis, taskId))
-                    } else {
-                        db.execSQL("DELETE FROM schedule_tasks WHERE id=?", arrayOf(taskId))
-                    }
-                    db.execSQL("UPDATE background_tasks SET enabled=0,updated_at=? WHERE task_id=?", arrayOf(System.currentTimeMillis(), taskId))
                 }
             }
             runCatching { TideBackgroundLog.add(context,

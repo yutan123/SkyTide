@@ -15,42 +15,62 @@ class DailyQuoteService {
 
   Future<String> get(String botId, {DateTime? now}) async {
     if (botId.isEmpty) return _fallback;
-    if (!await BuiltinGenerationSettings.enabled(
-      BuiltinGenerationSettings.dailyQuote,
-    )) {
-      return _recentOrFallback(botId);
-    }
-    final key = '$botId:${_dateKey(now ?? DateTime.now())}';
+    final day = now ?? DateTime.now();
+    final key = '$botId:${_dateKey(day)}';
     return _inFlight.putIfAbsent(key, () async {
-      final db = DBManager();
-      if (!await db.claimBackgroundJob('quote_$key')) {
-        _inFlight.remove(key);
-        return _recentOrFallback(botId);
-      }
       try {
-        final value = await AIManager().getDailyQuote(botId);
-        return value.trim().isEmpty
-            ? await _recentOrFallback(botId)
-            : singleDailyQuote(value);
-      } catch (_) {
-        return _recentOrFallback(botId);
+        final db = DBManager();
+        final settings = await db.readPlainSettings([
+          BuiltinGenerationSettings.dailyQuote,
+          'quote_date_$botId',
+          'quote_text_$botId',
+        ]);
+        final recent = settings['quote_text_$botId'];
+        final date = settings['quote_date_$botId'];
+        final legacyDate = '${day.year}-${day.month}-${day.day}';
+        if (recent?.trim().isNotEmpty == true &&
+            (date == legacyDate || date == _dateKey(day))) {
+          return singleDailyQuote(recent!);
+        }
+        if (settings[BuiltinGenerationSettings.dailyQuote] == 'false') {
+          return _recentOrFallback(botId, day, recent: recent);
+        }
+        try {
+          final value = await AIManager().getDailyQuote(botId, now: day);
+          return value.trim().isEmpty
+              ? await _recentOrFallback(botId, day, recent: recent)
+              : singleDailyQuote(value);
+        } catch (_) {
+          return _recentOrFallback(botId, day, recent: recent);
+        }
       } finally {
-        await db.releaseBackgroundJob('quote_$key');
         _inFlight.remove(key);
       }
     });
   }
 
-  Future<String> _recentOrFallback(String botId) async {
-    final db = DBManager();
-    final current = await db.getKV('quote_text_$botId');
-    if (current?.trim().isNotEmpty == true) return singleDailyQuote(current!);
-    for (var offset = 1; offset <= 7; offset++) {
-      final day = DateTime.now().subtract(Duration(days: offset));
-      final value = await db.getKV('quote_text_${botId}_${_dateKey(day)}');
+  Future<String> _recentOrFallback(
+    String botId,
+    DateTime now, {
+    String? recent,
+  }) async {
+    if (recent?.trim().isNotEmpty == true) return singleDailyQuote(recent!);
+    final keys = [
+      for (var offset = 0; offset <= 7; offset++)
+        ..._historyKeys(botId, DateTime(now.year, now.month, now.day - offset)),
+    ];
+    final settings = await DBManager().readPlainSettings(keys);
+    for (final key in keys) {
+      final value = settings[key];
       if (value?.trim().isNotEmpty == true) return singleDailyQuote(value!);
     }
     return _fallback;
+  }
+
+  Iterable<String> _historyKeys(String id, DateTime day) sync* {
+    yield 'quote_text_${id}_${_dateKey(day)}';
+    final legacyDate = '${day.year}-${day.month}-${day.day}';
+    if (legacyDate != _dateKey(day)) yield 'quote_text_${id}_$legacyDate';
   }
 
   static const String _fallback = '今天也要认真照顾自己。';
