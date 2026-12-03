@@ -187,16 +187,24 @@ class _ConstellationPainter extends CustomPainter {
   static const _white = Color(0xFFF1F8FF);
   static final _network = _makeNetwork();
   static const _shrinkStart = .50;
-  static const _shrinkEnd = .70;
+  static const _shrinkEnd = .66;
   static const _coreCount = 30;
   static const _outerStart = 54;
+  static const _outerBirthStart = .70;
+  static const _lastBirth = .994;
   static const _branchLead = .012;
   static const _branchGrowth = .050;
 
-  static double _tailSpeed(double birth) => _phase(birth, .90, .99);
+  static double _tailSpeed(double birth) =>
+      ((birth - .52) / (_lastBirth - .52)).clamp(0.0, 1.0);
+
+  // Evenly spaced star indices on an accelerating emission clock.
+  static double _outerBirth(double index) =>
+      _outerBirthStart +
+      (_lastBirth - _outerBirthStart) * (1 - math.pow(1 - index, 1.58));
 
   static double _branchDuration(double birth) =>
-      _branchGrowth - .033 * _tailSpeed(birth);
+      _branchGrowth - .038 * _tailSpeed(birth);
 
   static ({List<_Star> stars, List<_Link> links}) _makeNetwork() {
     const count = 108;
@@ -210,15 +218,19 @@ class _ConstellationPainter extends CustomPainter {
         < _coreCount => .015 + .48 * (1 - math.pow(1 - i / _coreCount, 1.35)),
         < _outerStart =>
           .52 + .18 * (i - _coreCount) / (_outerStart - _coreCount),
-        _ => .70 + .292 * (i - _outerStart) / (count - _outerStart - 1),
+        _ => _outerBirth((i - _outerStart) / (count - _outerStart - 1)),
       };
       final angle = i * 2.399963 + (random.nextDouble() - .5) * .68;
       final radius = i == 0
           ? 0.0
           : i < _coreCount
           ? math.sqrt(i / (_coreCount - 1)) * (.77 + random.nextDouble() * .23)
-          : .70 +
-                .90 * (i - _coreCount) / (count - _coreCount - 1) +
+          : (i < _outerStart
+                    ? .70 + .35 * (i - _coreCount) / (_outerStart - _coreCount)
+                    : 1.05 +
+                          1.35 *
+                              (i - _outerStart) /
+                              (count - _outerStart - 1)) +
                 (random.nextDouble() - .5) * .24;
       final point = Offset(math.cos(angle), math.sin(angle)) * radius;
       int? parent;
@@ -267,10 +279,12 @@ class _ConstellationPainter extends CustomPainter {
     final compact = _phase(t, _shrinkStart, _shrinkEnd);
     final center = size.center(Offset.zero);
     final spread = size.shortestSide;
-    final scale = 1 - .38 * compact;
+    final settle = _phase(t, _shrinkEnd, .74);
+    final scale = 1 - .59 * compact + .04 * settle;
     final acceleration = math.max(0.0, t - .43);
-    // Continuous clock: no pulse jumps as speed builds up.
-    final motion = t + 3.6 * acceleration * acceleration;
+    final surge = math.max(0.0, t - .55);
+    // Continuous clock: no pulse jumps as the pullback gives way to the rush.
+    final motion = t + 3.6 * acceleration * acceleration + 6 * surge * surge;
 
     canvas.save();
     canvas.translate(center.dx, center.dy);
@@ -305,7 +319,9 @@ class _ConstellationPainter extends CustomPainter {
       final branch = !link.cross && _network.stars[link.to].parent != null;
       final late = link.birth >= _shrinkStart;
       final growTime = late
-          ? (branch ? _branchDuration(_network.stars[link.to].birth) : .034)
+          ? (branch
+                ? _branchDuration(_network.stars[link.to].birth)
+                : .045 - .033 * _tailSpeed(link.birth))
           : (link.cross ? .095 : .128);
       final age = ((t - link.birth) / growTime).clamp(0.0, 1.0);
       final a = points[link.from];
@@ -315,7 +331,7 @@ class _ConstellationPainter extends CustomPainter {
           : Offset.lerp(a, b, Curves.easeOutCubic.transform(age))!;
       final ink = link.cross ? _violet : _ice;
       line
-        ..strokeWidth = (link.cross ? .85 : 1.15) + compact * .85
+        ..strokeWidth = (link.cross ? .85 : 1.15) + compact * 1.25
         ..color = ink.withValues(
           alpha:
               (late ? (link.cross ? .41 : .67) : (link.cross ? .27 : .48)) *
@@ -337,11 +353,11 @@ class _ConstellationPainter extends CustomPainter {
       final trail = Offset.lerp(a, b, math.max(0, fraction - .29))!;
       final energy = age < 1 ? .9 : math.sin(fraction * math.pi) * .73;
       line
-        ..strokeWidth = 1.55 + compact * 1.3
+        ..strokeWidth = 1.55 + compact * 1.75
         ..color = ink.withValues(alpha: energy * .79);
       canvas.drawLine(trail, pulse, line);
       dot.color = _white.withValues(alpha: energy);
-      canvas.drawCircle(pulse, 1.55 + compact * 1.1, dot);
+      canvas.drawCircle(pulse, 1.55 + compact * 1.45, dot);
     }
 
     for (var i = 0; i < points.length; i++) {
@@ -352,14 +368,14 @@ class _ConstellationPainter extends CustomPainter {
         star.birth +
             (star.birth < _shrinkStart
                 ? .12
-                : .042 - .034 * _tailSpeed(star.birth)),
+                : .042 - .036 * _tailSpeed(star.birth)),
       );
       if (fade == 0) continue;
       final twinkle = reduced
           ? .9
           : .78 + .22 * math.sin(star.phase + motion * (12 + i % 8));
       final alpha = fade * twinkle;
-      final r = (star.weight + compact * .95) * (.72 + twinkle * .40);
+      final r = (star.weight + compact * 1.40) * (.72 + twinkle * .40);
       dot.color = _ice.withValues(alpha: alpha * .13);
       canvas.drawCircle(points[i], r * 3.1, dot);
       dot.color = _ice.withValues(alpha: alpha * .32);

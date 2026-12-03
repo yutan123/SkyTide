@@ -206,11 +206,16 @@ class VitalMetricCard extends StatelessWidget {
     required this.index,
     this.onTap,
     this.liquid = false,
+    this.transitionId,
   });
   final Map<String, dynamic> data;
   final int index;
   final VoidCallback? onTap;
   final bool liquid;
+
+  /// When set, changing this identity animates only the metric content.
+  final Object? transitionId;
+
   @override
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
@@ -218,56 +223,99 @@ class VitalMetricCard extends StatelessWidget {
     final color = index == 1
         ? moodTrendColor(moodValue)
         : index == 0
-            ? theme.primary
-            : index == 2
-                ? stressTrendColor(vitalDouble(data['stress'], 3))
-                : vitalColors[index];
+        ? theme.primary
+        : index == 2
+        ? stressTrendColor(vitalDouble(data['stress'], 3))
+        : vitalColors[index];
     final points = metricPoints(data, index);
+    final content = Column(
+      key: transitionId == null ? null : ValueKey(transitionId),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(
+              index == 1 ? moodTrendIcon(moodValue) : vitalIcons[index],
+              color: color,
+              size: 19,
+            ),
+            const SizedBox(width: 7),
+            Expanded(
+              child: Text(
+                vitalTitles[index],
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: theme.textStrong,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            Icon(Icons.chevron_right_rounded, color: theme.textFaint, size: 17),
+          ],
+        ),
+        const SizedBox(height: 9),
+        Text(
+          metricValue(data, index),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 23,
+            fontWeight: FontWeight.w700,
+            color: theme.textStrong,
+          ),
+        ),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 5),
+            child: VitalChart(
+              points: points,
+              color: color,
+              compact: true,
+              moodTrend: index == 1,
+              stressTrend: index == 2,
+            ),
+          ),
+        ),
+        Text(
+          metricNote(data, index),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 10, height: 1.4, color: theme.textWeak),
+        ),
+      ],
+    );
     return BouncyTap(
-        onTap: onTap ?? () {},
-        child: _VitalDataCard(
-            liquid: liquid,
-            padding: const EdgeInsets.all(14),
-            child:
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                Icon(index == 1 ? moodTrendIcon(moodValue) : vitalIcons[index],
-                    color: color, size: 19),
-                const SizedBox(width: 7),
-                Expanded(
-                    child: Text(vitalTitles[index],
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                            color: theme.textStrong,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600))),
-                Icon(Icons.chevron_right_rounded,
-                    color: theme.textFaint, size: 17)
-              ]),
-              const SizedBox(height: 9),
-              Text(metricValue(data, index),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                      fontSize: 23,
-                      fontWeight: FontWeight.w700,
-                      color: theme.textStrong)),
-              Expanded(
-                  child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 5),
-                      child: VitalChart(
-                          points: points,
-                          color: color,
-                          compact: true,
-                          moodTrend: index == 1,
-                          stressTrend: index == 2))),
-              Text(metricNote(data, index),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                      fontSize: 10, height: 1.4, color: theme.textWeak)),
-            ])));
+      scaleAmount: TidePressScale.card,
+      onTap: onTap ?? () {},
+      child: _VitalDataCard(
+        liquid: liquid,
+        padding: const EdgeInsets.all(14),
+        // Fade the contents, not the glass: an opacity layer around the
+        // backdrop would prevent it from seeing the wallpaper mid-transition.
+        child: transitionId == null
+            ? content
+            : ClipRect(
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 450),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  transitionBuilder: (child, animation) => FadeTransition(
+                    opacity: animation,
+                    child: SlideTransition(
+                      position: Tween<Offset>(
+                        begin: const Offset(.2, 0),
+                        end: Offset.zero,
+                      ).animate(animation),
+                      child: child,
+                    ),
+                  ),
+                  child: content,
+                ),
+              ),
+      ),
+    );
   }
 }
 

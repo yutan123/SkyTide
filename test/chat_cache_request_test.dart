@@ -40,6 +40,7 @@ void main() {
           List<String>? images,
           bool streaming = true,
           bool callTool = false,
+          bool nativeOwnsDelivery = false,
           AIRequestTask task = AIRequestTask.chat,
           String response = '正常回复。'}) =>
       http.runWithClient(
@@ -48,6 +49,7 @@ void main() {
                 task: task,
                 text: text,
                 persistResponse: false,
+                nativeOwnsDelivery: nativeOwnsDelivery,
                 enableAutoSummary: false,
                 skipLifeState: true,
                 extraSystemPrompt: extra,
@@ -157,6 +159,20 @@ void main() {
                       'x-request-id': 'upstream-$index',
                     });
               }));
+
+  for (final streaming in [false, true]) {
+    test('reply metadata counts initial and follow-up calls (stream: $streaming)',
+        () async {
+      final result = await send('看一下图片',
+          streaming: streaming, callTool: true, nativeOwnsDelivery: true);
+      expect(result['success'], isTrue, reason: result.toString());
+      final display = jsonDecode(result['reply_display_json'] as String) as Map;
+      expect(display['usage'], containsPair('requestCount', 2));
+      expect(display['usage'], containsPair('totalTokens', 51676));
+      expect(display['usage'], containsPair('cacheHitTokens', 19456));
+      expect(display['footers'], isEmpty);
+    });
+  }
 
   test(
       'ended call summary reaches the next chat request after background update',

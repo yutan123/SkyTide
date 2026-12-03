@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:skytide/builtin_generation_settings.dart';
 import 'package:skytide/db.dart';
 import 'package:skytide/theme.dart';
 import 'package:skytide/tide_glass_island.dart';
@@ -47,6 +48,8 @@ void main() {
     await tester.runAsync(() async {
       await sqlite.open();
       addTearDown(sqlite.close);
+      // Avoid running unrelated AI/media lease timers in this UI test.
+      await DBManager().setKV(BuiltinGenerationSettings.dailyQuote, 'false');
       await addBots(1, 1);
       await tester.pumpWidget(
         SkyTideThemeProvider(

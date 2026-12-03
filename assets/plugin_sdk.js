@@ -49,6 +49,11 @@
         getContext: () => call('chat.context'),
         getBotInfo: () => call('chat.getBotInfo'),
         getRecentMessages: (options = {}) => call('chat.getRecentMessages', options),
+        getReplyUsage: (options = {}) => call('chat.getReplyUsage', options),
+        getVitals: () => call('chat.getVitals'),
+        getEncounterDays: () => call('chat.getEncounterDays'),
+        getTodayQuote: () => call('chat.getTodayQuote'),
+        getTodayDiary: () => call('chat.getTodayDiary'),
         getUnreadCount: () => call('chat.getUnreadCount'),
         sendText: options => call('chat.sendText', options),
         sendTextBatch: async messages => {
@@ -177,11 +182,16 @@
     platform: Object.freeze({
       execute: (operation, args = {}) => rpc('platform.execute', { operation, arguments: args }),
     }),
-    capabilities: Object.freeze(['chat.reply.intercept', 'chat.scheduleText', 'chat.read', 'chat.send', 'chat.files', 'media.download', 'invocation.context', 'modules.commonjs', 'resources.read', 'ui.web', 'events.chat', 'tasks', 'notifications', 'network.transfer', 'media.requestHeaders', 'network.originPatterns', 'files', 'network.files', 'media.process', 'schema.nested', 'config.ui', 'storage.large', 'tasks.recurring', 'workers', 'runtime.sleep', 'database', 'database.vector', 'ai', 'commands', 'chat.messageActions', 'events.priority', 'network.sockets', 'network.websocket', 'network.stream', 'network.binary', 'network.endpoints', 'crypto', 'auth.pkce', 'auth.oauth', 'credentials', 'background.send', 'background.generate', 'context.inject', 'context.prompts', 'platform.editor']),
+    capabilities: Object.freeze(['chat.reply.intercept', 'chat.reply.footer', 'chat.usage.read', 'chat.botData.read', 'chat.scheduleText', 'chat.read', 'chat.send', 'chat.files', 'media.download', 'invocation.context', 'modules.commonjs', 'resources.read', 'ui.web', 'events.chat', 'tasks', 'notifications', 'network.transfer', 'media.requestHeaders', 'network.originPatterns', 'files', 'network.files', 'media.process', 'schema.nested', 'config.ui', 'storage.large', 'tasks.recurring', 'workers', 'runtime.sleep', 'database', 'database.vector', 'ai', 'commands', 'chat.messageActions', 'events.priority', 'network.sockets', 'network.websocket', 'network.stream', 'network.binary', 'network.endpoints', 'crypto', 'auth.pkce', 'auth.oauth', 'credentials', 'background.send', 'background.generate', 'context.inject', 'context.prompts', 'platform.editor']),
     chat: Object.freeze({
       getContext: context => context.chat.getContext(),
       getBotInfo: context => context.chat.getBotInfo(),
       getRecentMessages: (context, options) => context.chat.getRecentMessages(options),
+      getReplyUsage: (context, options) => context.chat.getReplyUsage(options),
+      getVitals: (context) => context.chat.getVitals(),
+      getEncounterDays: (context) => context.chat.getEncounterDays(),
+      getTodayQuote: (context) => context.chat.getTodayQuote(),
+      getTodayDiary: (context) => context.chat.getTodayDiary(),
       getUnreadCount: context => context.chat.getUnreadCount(),
       sendText: (context, options) => context.chat.sendText(options),
       sendImage: (context, options) => context.chat.sendImage(options),
@@ -344,7 +354,16 @@
           recordAudio: (durationMs = 2000) => rpc('device.microphone', {durationMs, actionToken: deviceToken}),
         }),
       }) : baseContext;
-      let result = eventWrapped || deviceToken ? payload.payload : payload;
+      const eventPayload = eventWrapped || deviceToken ? payload.payload : payload;
+      if (name === 'chat.reply.footer') {
+        let footer = null;
+        for (const handler of events.get(name) || []) {
+          const next = await handler(Object.freeze({...eventPayload}), eventContext);
+          if (next !== undefined) footer = next;
+        }
+        return footer;
+      }
+      let result = eventPayload;
       for (const handler of events.get(name) || []) {
         const next = await handler(result, eventContext);
         if (next !== undefined) result = next;

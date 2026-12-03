@@ -37,6 +37,8 @@ import 'bot_image_request.dart';
 import 'user_image_edit_tool.dart';
 
 import 'dart:async';
+import 'reply_display_metadata.dart';
+import 'reply_usage.dart';
 import 'dart:convert';
 import 'request_prompt_features.dart';
 import 'dart:io';
@@ -415,6 +417,8 @@ class AIManager {
                     onDelta: onDelta,
                     showInnerThoughtFirst: showInnerThoughtFirst,
                     replyInterceptors: replyInterceptors,
+                    collectReplyMetadata:
+                        (persistResponse || nativeOwnsDelivery) && !task.internal,
                     onPreviewReset: onPreviewReset,
                     onToolProgress: onToolProgress == null
                         ? null
@@ -959,6 +963,7 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
     void Function(String delta)? onDelta,
     required bool showInnerThoughtFirst,
     required List<String> replyInterceptors,
+    required bool collectReplyMetadata,
     void Function()? onPreviewReset,
     required void Function() onToolExecutionStarted,
     void Function(Map<String, dynamic> message)? onToolProgress,
@@ -1932,6 +1937,10 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
       var toolRequestedVoice = false;
       CallSpeechStyle? voiceSpeechStyle;
       Map usage = const {};
+      final replyUsage = collectReplyMetadata ? ReplyUsage() : null;
+      void captureUsage(Map counts, String output) {
+        replyUsage?.add(cachePolicy, counts, replyUsageInput(messages), output);
+      }
       final responseMetadata = <String, dynamic>{};
       String errorBody = '';
       int statusCode;
@@ -2119,6 +2128,7 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
               responseMetadata: responseMetadata,
             );
           hadToolCalls = true;
+          captureUsage(usage, rawAssistantContent.toString() + jsonEncode(streamedToolCalls));
           messages.add({
             'role': 'assistant',
             'content': rawAssistantContent.isEmpty
@@ -2167,6 +2177,7 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
             usageCallback: (u) {
               usage = u;
             },
+            captureUsage: replyUsage == null ? null : captureUsage,
             searchSourcesSetter: (l) => searchSources = l,
             generatedImageSetter: (p) => generatedImagePath = p,
             pendingDeviceActionSetter: (_) {},
@@ -2272,6 +2283,7 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
                 responseMetadata: responseMetadata,
               );
             hadToolCalls = true;
+            captureUsage(usage, diaryResponseContent(message) + jsonEncode(toolCalls));
             messages.add(toolAssistantMessage(message));
             await token?.checkRequestAllowed();
             if (persistResponse &&
@@ -2311,6 +2323,7 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
               usageCallback: (u) {
                 usage = u;
               },
+              captureUsage: replyUsage == null ? null : captureUsage,
               searchSourcesSetter: (l) => searchSources = l,
               generatedImageSetter: (p) => generatedImagePath = p,
               pendingDeviceActionSetter: (_) {},
@@ -2355,6 +2368,7 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
         '模型提供商响应（HTTP $statusCode）\n${errorBody.isEmpty ? replyText : errorBody}',
       );
       if (statusCode == 200) {
+        if (!hadToolCalls) captureUsage(usage, '${innerThought ?? ''}$replyText');
         // 优先采用 API 返回的真实 usage；缺失时用标准化算法估算（不再用 字符数/3.2）。
         final promptText = messages.fold<String>(
           '',
@@ -2485,7 +2499,7 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
         final segmented =
             !forceSingleReply &&
             (await db.getKV('segmented_reply_enabled')) != 'false';
-        var segments = replyText.isEmpty && replyInterceptors.isNotEmpty
+        var segments = replyText.isEmpty
             ? <String>[]
             : segmented
             ? splitChatReplySegments(replyText)
@@ -2550,6 +2564,26 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
         if (audioPath != null && audioPath.isNotEmpty) segments = [replyText];
         final replyGroupId = 'reply_$ts';
         final persistedMessages = <Map<String, dynamic>>[];
+        final hasThoughtRow = innerThoughtEnabled && hasInnerThought;
+        final hasAudioRow = audioPath != null && audioPath.isNotEmpty;
+        final hasMediaRow = generatedImagePath != null || sticker != null;
+        final turnUsage = replyUsage?.toJson();
+        final display =
+            turnUsage == null ||
+                !(hasThoughtRow ||
+                    hasAudioRow ||
+                    hasMediaRow ||
+                    segments.isNotEmpty)
+            ? null
+            : jsonEncode({
+                'usage': turnUsage,
+                'footers': await PluginService.instance.replyFooters(
+                  botId,
+                  replyGroupId,
+                  turnUsage,
+                  cancellationToken: token,
+                ),
+              });
 
         token?.throwIfCancelled();
         if (persistResponse &&
@@ -2568,6 +2602,11 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
               'content': innerThought,
               'mood': mood,
               'reply_group_id': replyGroupId,
+              if (display != null &&
+                  !hasAudioRow &&
+                  !hasMediaRow &&
+                  segments.isEmpty)
+                ReplyDisplayMetadata.column: display,
               'timestamp': ts,
             };
             await MessageDeliveryService.instance.insert(
@@ -2587,6 +2626,7 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
               'file_path': audioPath,
               'mood': mood,
               'reply_group_id': replyGroupId,
+              if (display != null) ReplyDisplayMetadata.column: display,
               'sources_json': searchSources.isEmpty
                   ? null
                   : jsonEncode(searchSources),
@@ -2609,6 +2649,10 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
                 'file_path': null,
                 'mood': mood,
                 'reply_group_id': replyGroupId,
+                if (display != null &&
+                    !hasMediaRow &&
+                    index == segments.length - 1)
+                  ReplyDisplayMetadata.column: display,
                 'sources_json':
                     index == segments.length - 1 && searchSources.isNotEmpty
                     ? jsonEncode(searchSources)
@@ -2635,6 +2679,8 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
                 'file_path': generatedImagePath,
                 'mood': mood,
                 'reply_group_id': replyGroupId,
+                if (display != null && sticker == null)
+                  ReplyDisplayMetadata.column: display,
                 'timestamp': ts + 2 + segments.length,
               };
               await MessageDeliveryService.instance.insert(
@@ -2657,6 +2703,7 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
                 'file_path': sticker['file_path']?.toString(),
                 'mood': mood,
                 'reply_group_id': replyGroupId,
+                if (display != null) ReplyDisplayMetadata.column: display,
                 'timestamp': ts + 3 + segments.length,
               };
               await MessageDeliveryService.instance.insert(
@@ -2696,6 +2743,8 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
           'message_id': msgId,
           'messages': persistedMessages,
           'reply_segments': segments,
+          if (!persistResponse && display != null)
+            ReplyDisplayMetadata.column: display,
           if (innerThought?.isNotEmpty == true) 'inner_thought': innerThought,
           'mood': mood,
           if (audioPath != null && audioPath.isNotEmpty)
@@ -4431,6 +4480,7 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
     required void Function(String) replyTextCallback,
     required void Function(String) innerThoughtSetter,
     required void Function(Map) usageCallback,
+    void Function(Map, String)? captureUsage,
     required void Function(List<Map<String, String>>) searchSourcesSetter,
     required void Function(String) generatedImageSetter,
     required void Function(Map<String, dynamic>) pendingDeviceActionSetter,
@@ -4805,6 +4855,12 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
       }
       final message = decoded['choices']?[0]?['message'];
       final fu = decoded['usage'];
+      if (captureUsage != null) {
+        final output = message is Map
+            ? diaryResponseContent(message) + jsonEncode(message['tool_calls'] ?? [])
+            : '';
+        captureUsage(fu is Map ? fu : const {}, output);
+      }
       if (fu is Map) {
         AppLogService.instance.add(
           'CACHE',

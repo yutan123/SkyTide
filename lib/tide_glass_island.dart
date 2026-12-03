@@ -98,7 +98,7 @@ class TideGlassIsland extends StatelessWidget {
           onTap: action,
           borderRadius: radius,
           haptic: true,
-          scaleAmount: .09,
+          scaleAmount: circular ? TidePressScale.compact : TidePressScale.row,
           recoil: recoil,
           repaintGlass: theme.useLiquidGlass,
           child: surface,

@@ -129,6 +129,123 @@ void main() {
     expect(_scale(tester, active), 1);
   });
 
+  testWidgets('wide cards use a small, short rebound even on a quick tap', (
+    tester,
+  ) async {
+    final label = find.text('小天');
+    var taps = 0;
+    await tester.pumpWidget(
+      _app(
+        TideTapGesture(
+          scaleAmount: TidePressScale.card,
+          onTap: () => taps++,
+          child: const SizedBox(
+            width: 360,
+            height: 84,
+            child: Center(child: Text('小天')),
+          ),
+        ),
+      ),
+    );
+    final finger = await tester.startGesture(tester.getCenter(label));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 90));
+    expect(_scale(tester, label), closeTo(.982, .001));
+    await finger.up();
+    await tester.pumpAndSettle();
+
+    await tester.tap(label);
+    await tester.pump();
+    expect(_scale(tester, label), closeTo(.982, .001));
+    var peak = 1.0;
+    for (var i = 0; i < 15; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      final current = _scale(tester, label);
+      if (current > peak) peak = current;
+    }
+    expect(peak, inExclusiveRange(1, 1.01));
+    expect(_scale(tester, label), 1);
+    expect(taps, 2);
+  });
+
+  testWidgets('nested buttons alone animate inside a tappable card', (
+    tester,
+  ) async {
+    var cardTaps = 0;
+    var buttonTaps = 0;
+    final title = find.text('卡片');
+    final actions = [
+      find.text('自定义'),
+      find.byIcon(Icons.favorite_border),
+      find.text('普通手势'),
+    ];
+    await tester.pumpWidget(
+      _app(
+        TideInkButton(
+          scaleAmount: TidePressScale.card,
+          onTap: () => cardTaps++,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('卡片'),
+              TideInkButton(
+                onTap: () => buttonTaps++,
+                child: const Text('自定义'),
+              ),
+              IconButton(
+                onPressed: () => buttonTaps++,
+                icon: const Icon(Icons.favorite_border),
+              ),
+              TideTapGesture(
+                onTap: () => buttonTaps++,
+                child: const Text('普通手势'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    for (final action in actions) {
+      final finger = await tester.startGesture(tester.getCenter(action));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 110));
+      expect(_scale(tester, action), lessThan(.98));
+      expect(_scale(tester, title), 1);
+      await finger.up();
+      await tester.pumpAndSettle();
+    }
+    expect(cardTaps, 0);
+    expect(buttonTaps, actions.length);
+    await tester.tap(title);
+    await tester.pump();
+    expect(_scale(tester, title), lessThan(1));
+    expect(cardTaps, 1);
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('busy action keeps its release animation after disabling', (
+    tester,
+  ) async {
+    var busy = false;
+    final button = find.text('插件开关');
+    await tester.pumpWidget(
+      _app(
+        StatefulBuilder(
+          builder: (_, setState) => TideInkButton(
+            onTap: busy ? null : () => setState(() => busy = true),
+            child: const Text('插件开关'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(button);
+    await tester.pump();
+    expect(busy, isTrue);
+    expect(_scale(tester, button), lessThan(1));
+    await tester.pumpAndSettle();
+    expect(_scale(tester, button), 1);
+  });
+
   testWidgets('each activation uses native vibration OR fallback, never both', (
     tester,
   ) async {

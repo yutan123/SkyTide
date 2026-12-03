@@ -1,0 +1,326 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:skytide/chat_look.dart';
+import 'package:skytide/chat_look_page.dart';
+import 'package:skytide/chat_room_components.dart';
+import 'package:skytide/db.dart';
+import 'package:skytide/theme.dart';
+import 'package:skytide/tide_liquid_glass.dart';
+import 'package:skytide/ui_chat_room.dart';
+import 'package:skytide/ui_components.dart';
+
+import 'support/chat_room_channels.dart';
+import 'support/sqlite_bridge.dart';
+
+const _transcript = '在干嘛呢？在忙吗。';
+const _thought = '今天的天空真美。';
+const _filename = '旅行计划.pdf';
+
+void main() {
+  testWidgets('reply footer renders once below the final segment', (
+    tester,
+  ) async {
+    mockChatRoomAudioChannels();
+    SharedPreferences.setMockInitialValues({});
+    const bot = <String, dynamic>{'id': 'footer-bot', 'name': '小天'};
+    final sqlite = SqliteBridge();
+    final theme = TideTheme();
+    addTearDown(theme.dispose);
+    await tester.runAsync(() async {
+      await sqlite.open();
+      addTearDown(sqlite.close);
+      await DBManager().insertBot(bot);
+      for (var i = 0; i < 2; i++) {
+        await DBManager().insertChatMessage({
+          'id': 'footer-segment-$i',
+          'bot_id': bot['id'],
+          'role': 'assistant',
+          'type': 'text',
+          'content': '第 ${i + 1} 段',
+          'reply_group_id': 'footer-group',
+          'timestamp': DateTime.now().millisecondsSinceEpoch + i,
+          if (i == 1) 'reply_display_json': '{"footers":["合计 50 Token"]}',
+        }, publishEvent: false);
+      }
+      await tester.pumpWidget(
+        SkyTideThemeProvider(
+          theme: theme,
+          child: const MaterialApp(home: ChatRoomPage(botData: bot)),
+        ),
+      );
+    });
+    final footer = find.text('合计 50 Token');
+    for (var i = 0; i < 100 && footer.evaluate().isEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 15)),
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await tester.pumpAndSettle();
+    final first = find.text('第 1 段', findRichText: true);
+    final last = find.text('第 2 段', findRichText: true);
+    expect(first, findsOneWidget);
+    expect(last, findsOneWidget);
+    expect(footer, findsOneWidget);
+    expect(
+      tester.getTopLeft(footer).dy,
+      greaterThan(tester.getBottomLeft(last).dy),
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+    // Drain the room's queued SQLite reads (including the call banner) before
+    // the bridge tear-down closes the database and its worker.
+    await tester.runAsync(() => DBManager().getBotData(bot['id'] as String));
+  });
+
+  test(
+    'voice transcription settings are backward compatible and reset with voice',
+    () {
+      final legacy = ChatLook.defaults.withMetric(
+        ChatLookMetric.voiceTextSize,
+        18,
+      );
+      expect(ChatLook.decode(legacy.encode()).voiceTranscriptTextSize, 18);
+      final look = legacy
+          .withMetric(ChatLookMetric.voiceTranscriptTextSize, 21)
+          .withMetric(ChatLookMetric.voiceTranscriptLineHeight, 1.8)
+          .withColor(ChatLookColor.voiceTranscriptText, Colors.orange)
+          .withVoiceTranscriptBold(true);
+      expect(ChatLook.decode(look.encode()).encode(), look.encode());
+      expect(look.voiceTranscriptTextSize, 21);
+      expect(look.resetPart(ChatLookPart.voice).isDefault, isTrue);
+      expect(ChatLook.defaults.voiceTranscriptTextSize, 13);
+    },
+  );
+
+  testWidgets(
+    'editor and actual room render the same four customized components',
+    (tester) async {
+      tester.view.physicalSize = const Size(400, 790);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      mockChatRoomAudioChannels();
+      SharedPreferences.setMockInitialValues({});
+      const bot = <String, dynamic>{'id': 'appearance-bot', 'name': '小天'};
+      final sqlite = SqliteBridge();
+      final theme = TideTheme();
+      addTearDown(theme.dispose);
+      await tester.runAsync(() async {
+        await sqlite.open();
+        addTearDown(sqlite.close);
+        await DBManager().insertBot(bot);
+        final database = await DBManager().database;
+        await database.transaction((txn) async {
+          for (final (id, type, content, path, seconds) in [
+            ('thought', 'inner_thought', _thought, null, null),
+            ('voice', 'audio', _transcript, 'voice.m4a', 5),
+            ('file', 'document', '', _filename, null),
+          ]) {
+            await txn.insert('chat_history', {
+              'id': id,
+              'bot_id': bot['id'],
+              'role': 'assistant',
+              'type': type,
+              'content': content,
+              'file_path': path,
+              'duration': seconds,
+              'timestamp': DateTime.now().millisecondsSinceEpoch,
+            });
+          }
+        });
+        await tester.pumpWidget(
+          SkyTideThemeProvider(
+            theme: theme,
+            child: const MaterialApp(home: ChatRoomPage(botData: bot)),
+          ),
+        );
+      });
+
+      final liveVoice = find.byType(SkyTideVoiceBubble);
+      for (var i = 0; i < 100 && liveVoice.evaluate().isEmpty; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 15)),
+        );
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(liveVoice, findsOneWidget);
+      await tester.pumpAndSettle();
+      Navigator.of(
+        tester.element(find.byType(ChatRoomPage)),
+      ).push<void>(MaterialPageRoute(builder: (_) => const ChatLookPage()));
+      await tester.pumpAndSettle();
+
+      final categories = find.byKey(const ValueKey('chat-look-categories'));
+      final categoryScroll = find
+          .descendant(of: categories, matching: find.byType(Scrollable))
+          .first;
+      Future<void> selectPart(ChatLookPart part) async {
+        final chip = find.byKey(ValueKey(part));
+        if (chip.evaluate().isEmpty) {
+          await tester.scrollUntilVisible(
+            chip,
+            100,
+            scrollable: categoryScroll,
+          );
+        }
+        await tester.pumpAndSettle();
+        await Scrollable.ensureVisible(tester.element(chip), alignment: .5);
+        await tester.pumpAndSettle();
+        await tester.tap(chip);
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> tapSetting(Finder action) async {
+        await tester.ensureVisible(action);
+        await tester.pumpAndSettle();
+        await tester.tap(action);
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> setMetric(ChatLookMetric metric, double value) async {
+        tester.widget<Slider>(find.byKey(ValueKey(metric))).onChanged!(value);
+        await tester.pump();
+      }
+
+      final preview = find.byKey(const ValueKey('chat-look-preview'));
+      final types = <ChatLookPart, Type>{
+        ChatLookPart.thought: ChatThoughtBubble,
+        ChatLookPart.voice: SkyTideVoiceBubble,
+        ChatLookPart.file: ChatFileBubble,
+        ChatLookPart.composer: SkyTideComposerIsland,
+      };
+      final snapshots = <ChatLookPart, Map<String, Object?>>{};
+
+      Map<String, Object?> snapshot(ChatLookPart part, Finder component) {
+        Finder inside(Finder match) =>
+            find.descendant(of: component, matching: match);
+        final glass = tester.widget<TideLiquidGlass>(
+          inside(find.byType(TideLiquidGlass)),
+        );
+        final box = glass.child as Container;
+        TextStyle? textStyle(String text) =>
+            tester.widget<Text>(inside(find.text(text))).style;
+        if (part == ChatLookPart.composer) {
+          final field = tester.widget<TextField>(
+            inside(find.byType(TextField)),
+          );
+          expect(inside(find.byTooltip('图片和文件')), findsOneWidget);
+          expect(inside(find.byTooltip('表情')), findsOneWidget);
+          expect(inside(find.byTooltip('录音')), findsOneWidget);
+          return {
+            'radius': glass.radius,
+            'padding': box.padding,
+            'tint': glass.tint,
+            'text': field.style,
+            'hint': field.decoration?.hintStyle,
+          };
+        }
+        return {
+          'radius': glass.radius,
+          'padding': box.padding,
+          'tint': glass.tint,
+          'border': (box.decoration as BoxDecoration).border,
+          'text': textStyle(switch (part) {
+            ChatLookPart.thought => _thought,
+            ChatLookPart.voice => _transcript,
+            ChatLookPart.file => _filename,
+            _ => throw StateError('Unexpected part'),
+          }),
+          if (part == ChatLookPart.voice) 'time': textStyle('00:05'),
+        };
+      }
+
+      for (final entry in types.entries) {
+        final part = entry.key;
+        await selectPart(part);
+        final component = find.descendant(
+          of: preview,
+          matching: find.byType(entry.value),
+        );
+        expect(component, findsOneWidget);
+        await setMetric(ChatLookMetric.values.byName('${part.name}Radius'), 25);
+        await setMetric(
+          ChatLookMetric.values.byName('${part.name}Padding'),
+          14,
+        );
+        await setMetric(
+          ChatLookMetric.values.byName('${part.name}TextSize'),
+          18,
+        );
+        await tester.pump();
+        await tapSetting(find.text('描边'));
+        await tapSetting(find.text('液态玻璃'));
+        if (part == ChatLookPart.voice) {
+          expect(
+            tester.widget<SkyTideVoiceBubble>(component).duration.inSeconds,
+            5,
+          );
+          final transcript = find.text(_transcript);
+          expect(transcript, findsOneWidget);
+          final viewport = find.descendant(
+            of: preview,
+            matching: find.byType(SingleChildScrollView),
+          );
+          expect(
+            tester.getRect(transcript).intersect(tester.getRect(viewport)),
+            tester.getRect(transcript),
+          );
+          await setMetric(ChatLookMetric.voiceTranscriptTextSize, 22);
+          await setMetric(ChatLookMetric.voiceTranscriptLineHeight, 1.8);
+          await tester.pump();
+          await tapSetting(find.text('转写加粗'));
+          await tapSetting(find.text('转写文字颜色'));
+          final dialog = find.byType(TideAlertDialog);
+          await tester.enterText(
+            find.descendant(of: dialog, matching: find.byType(TextField)),
+            'FF8020',
+          );
+          await tester.pump();
+          await tester.tap(find.text('选用颜色'));
+          await tester.pumpAndSettle();
+        }
+        final signature = snapshot(part, component);
+        expect(signature['radius'], 25);
+        expect(signature['padding'], const EdgeInsets.all(14));
+        expect(
+          (signature['text'] as TextStyle).fontSize,
+          part == ChatLookPart.voice ? 22 : 18,
+        );
+        if (part == ChatLookPart.voice) {
+          final style = signature['text'] as TextStyle;
+          expect(style.height, 1.8);
+          expect(style.fontWeight, FontWeight.w700);
+          expect(style.color, const Color(0xFFFF8020));
+          expect((signature['time'] as TextStyle).fontSize, 18);
+        }
+        snapshots[part] = signature;
+      }
+      expect(theme.chatLook.isDefault, isTrue);
+
+      await tester.runAsync(() async {
+        await tester.tap(find.text('应用到 SkyTide'));
+        for (var i = 0; i < 100 && !theme.chatLook.voiceTranscriptBold; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+        expect(theme.chatLook.voiceTranscriptBold, isTrue);
+        expect(
+          await DBManager().getKV(ChatLook.storageKey),
+          theme.chatLook.encode(),
+        );
+      });
+      await tester.pumpAndSettle();
+      expect(find.byType(ChatLookPage), findsNothing);
+      await tester.tap(find.text('内心独白'));
+      await tester.pumpAndSettle();
+      for (final entry in types.entries) {
+        expect(
+          snapshot(entry.key, find.byType(entry.value)),
+          snapshots[entry.key],
+        );
+      }
+      expect(tester.takeException(), isNull);
+      await tester.runAsync(() => tester.pumpWidget(const SizedBox()));
+    },
+  );
+}

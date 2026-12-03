@@ -4,6 +4,13 @@ import 'package:flutter/material.dart';
 import 'glass_motion_repaint.dart';
 import 'tide_haptics.dart';
 
+/// Larger surfaces travel farther for the same scale change.
+abstract final class TidePressScale {
+  static const card = .018;
+  static const row = .025;
+  static const compact = .075;
+}
+
 /// A return-to-anchor animation is visual only, not another activation.
 class TideButtonRecoil extends ChangeNotifier {
   void play() => notifyListeners();
@@ -14,24 +21,26 @@ final tideButtonOverlay = WidgetStateProperty.resolveWith<Color?>((states) {
   return null; // Let selection controls keep their native keyboard focus style.
 });
 
-ButtonStyle tideJellyButtonStyle(Color accent) => ButtonStyle(
-  splashFactory: NoSplash.splashFactory,
-  overlayColor: WidgetStateProperty.resolveWith((states) {
-    if (states.contains(WidgetState.pressed)) return Colors.transparent;
-    if (states.contains(WidgetState.focused)) {
-      return accent.withValues(alpha: .16);
-    }
-    if (states.contains(WidgetState.hovered)) {
-      return accent.withValues(alpha: .07);
-    }
-    return null;
-  }),
-  backgroundBuilder: (_, states, child) => TidePressTarget(
-    enabled: !states.contains(WidgetState.disabled),
-    materialPressed: states.contains(WidgetState.pressed),
-    child: child!,
-  ),
-);
+ButtonStyle tideJellyButtonStyle(Color accent, {double scaleAmount = .05}) =>
+    ButtonStyle(
+      splashFactory: NoSplash.splashFactory,
+      overlayColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.pressed)) return Colors.transparent;
+        if (states.contains(WidgetState.focused)) {
+          return accent.withValues(alpha: .16);
+        }
+        if (states.contains(WidgetState.hovered)) {
+          return accent.withValues(alpha: .07);
+        }
+        return null;
+      }),
+      backgroundBuilder: (_, states, child) => TidePressTarget(
+        enabled: !states.contains(WidgetState.disabled),
+        materialPressed: states.contains(WidgetState.pressed),
+        scaleAmount: scaleAmount,
+        child: child!,
+      ),
+    );
 
 extension TideButtonTheme on ThemeData {
   ThemeData withTideButtons() {
@@ -44,7 +53,12 @@ extension TideButtonTheme on ThemeData {
       filledButtonTheme: FilledButtonThemeData(style: style),
       elevatedButtonTheme: ElevatedButtonThemeData(style: style),
       outlinedButtonTheme: OutlinedButtonThemeData(style: style),
-      iconButtonTheme: IconButtonThemeData(style: style),
+      iconButtonTheme: IconButtonThemeData(
+        style: tideJellyButtonStyle(
+          colorScheme.primary,
+          scaleAmount: TidePressScale.compact,
+        ),
+      ),
       checkboxTheme: checkboxTheme.copyWith(overlayColor: tideButtonOverlay),
       radioTheme: radioTheme.copyWith(overlayColor: tideButtonOverlay),
       switchTheme: switchTheme.copyWith(overlayColor: tideButtonOverlay),
@@ -61,18 +75,25 @@ class TidePressTarget extends StatefulWidget {
     this.enabled = true,
     this.materialPressed = false,
     this.repaintGlass = false,
+    this.scaleAmount = .05,
+    this.recoil,
   });
 
   final Widget child;
   final bool enabled;
   final bool materialPressed;
   final bool repaintGlass;
+  final double scaleAmount;
+  final TideButtonRecoil? recoil;
 
   @override
   State<TidePressTarget> createState() => _TidePressTargetState();
 }
 
 class _TidePressTargetState extends State<TidePressTarget> {
+  // Flutter dispatches the same down event from the deepest hit to its
+  // ancestors. Claim the original event, not its per-target transformed copy.
+  static final _claimed = Expando<bool>();
   final _motion = GlobalKey<_TideJellyState>();
   int? _pointer;
   Offset? _origin;
@@ -81,10 +102,15 @@ class _TidePressTargetState extends State<TidePressTarget> {
   void didUpdateWidget(covariant TidePressTarget oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!widget.enabled && oldWidget.enabled) {
-      _pointer = null;
-      _origin = null;
-      _motion.currentState?.press(false);
-    } else if (_pointer == null &&
+      // An action can disable itself while its release spring is playing.
+      // Only cancel an actual held press, not a completed tap's feedback.
+      if (_pointer case final pointer?) {
+        _end(pointer, pulse: false);
+      } else if (oldWidget.materialPressed) {
+        _motion.currentState?.press(false);
+      }
+    } else if (widget.enabled &&
+        _pointer == null &&
         widget.materialPressed != oldWidget.materialPressed) {
       _motion.currentState?.press(widget.materialPressed);
     }
@@ -101,9 +127,14 @@ class _TidePressTargetState extends State<TidePressTarget> {
 
   @override
   Widget build(BuildContext context) => Listener(
+    behavior: HitTestBehavior.translucent,
     onPointerDown: widget.enabled
         ? (event) {
-            if (_pointer != null || event.buttons != kPrimaryButton) return;
+            if (event.buttons != kPrimaryButton) return;
+            final original = event.original ?? event;
+            if (_claimed[original] == true) return;
+            _claimed[original] = true;
+            if (_pointer != null) return;
             _pointer = event.pointer;
             _origin = event.position;
             _motion.currentState?.press(true);
@@ -120,6 +151,8 @@ class _TidePressTargetState extends State<TidePressTarget> {
     child: _TideJelly(
       key: _motion,
       repaintGlass: widget.repaintGlass,
+      scaleAmount: widget.scaleAmount,
+      recoil: widget.recoil,
       child: widget.child,
     ),
   );
@@ -127,7 +160,7 @@ class _TidePressTargetState extends State<TidePressTarget> {
 
 extension TideListTileFeedback on ListTile {
   Widget get withTidePress => enabled && (onTap != null || onLongPress != null)
-      ? TidePressTarget(child: this)
+      ? TidePressTarget(scaleAmount: TidePressScale.row, child: this)
       : this;
 }
 
@@ -143,14 +176,21 @@ class TideTapGesture extends GestureDetector {
     super.onLongPressEnd,
     super.onLongPressCancel,
     super.behavior,
+    this.scaleAmount = .05,
   });
+
+  final double scaleAmount;
 
   @override
   Widget build(BuildContext context) {
     final gesture = super.build(context);
     return onTap == null && onLongPress == null && onLongPressStart == null
         ? gesture
-        : TidePressTarget(repaintGlass: true, child: gesture);
+        : TidePressTarget(
+            scaleAmount: scaleAmount,
+            repaintGlass: true,
+            child: gesture,
+          );
   }
 }
 
@@ -184,31 +224,32 @@ class TideInkButton extends StatefulWidget {
 }
 
 class _TideInkButtonState extends State<TideInkButton> {
-  final _motion = GlobalKey<_TideJellyState>();
+  final _target = GlobalKey<_TidePressTargetState>();
 
   @override
   Widget build(BuildContext context) {
     final action = widget.onTap;
-    return InkWell(
-      borderRadius: widget.borderRadius,
-      customBorder: widget.customBorder,
-      onTap: action == null
-          ? null
-          : () {
-              _motion.currentState?.quickTap();
-              if (widget.haptic) TideHaptics.tap();
-              action();
-            },
-      onLongPress: widget.onLongPress,
-      onHighlightChanged: (pressed) => _motion.currentState?.press(pressed),
-      enableFeedback: !widget.haptic,
-      highlightColor: Colors.transparent,
-      splashFactory: NoSplash.splashFactory,
-      child: _TideJelly(
-        key: _motion,
-        recoil: widget.recoil,
-        scaleAmount: widget.scaleAmount,
-        repaintGlass: widget.repaintGlass,
+    return TidePressTarget(
+      key: _target,
+      enabled: action != null || widget.onLongPress != null,
+      recoil: widget.recoil,
+      scaleAmount: widget.scaleAmount,
+      repaintGlass: widget.repaintGlass,
+      child: InkWell(
+        borderRadius: widget.borderRadius,
+        customBorder: widget.customBorder,
+        onTap: action == null
+            ? null
+            : () {
+                // Also handles keyboard and accessibility activation.
+                _target.currentState?._motion.currentState?.quickTap();
+                if (widget.haptic) TideHaptics.tap();
+                action();
+              },
+        onLongPress: widget.onLongPress,
+        enableFeedback: !widget.haptic,
+        highlightColor: Colors.transparent,
+        splashFactory: NoSplash.splashFactory,
         child: widget.child,
       ),
     );
@@ -277,13 +318,15 @@ class _TideJellyState extends State<_TideJelly>
     _clock.forward(from: 0);
   }
 
-  void _spring(double from) => _play(
-    Tween<double>(
-      begin: from,
-      end: 1,
-    ).chain(CurveTween(curve: Curves.elasticOut)),
-    360,
-  );
+  void _spring(double from) {
+    final gentle = widget.scaleAmount <= TidePressScale.row;
+    _play(
+      Tween<double>(begin: from, end: 1).chain(
+        CurveTween(curve: gentle ? Curves.easeOutBack : Curves.elasticOut),
+      ),
+      gentle ? 220 : 360,
+    );
+  }
 
   void press(bool pressed) {
     _pressed = pressed;
@@ -303,7 +346,7 @@ class _TideJellyState extends State<_TideJelly>
 
   void quickTap() {
     // A quick pointer tap can finish before the first pressed frame.
-    if (_scale.evaluate(_clock) > .985) {
+    if (_scale.evaluate(_clock) > 1 - widget.scaleAmount * .3) {
       _spring(1 - widget.scaleAmount);
     }
   }

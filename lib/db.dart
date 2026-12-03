@@ -1,4 +1,5 @@
 import 'chat_look.dart';
+import 'reply_display_metadata.dart';
 import 'plugin_backup_data.dart';
 import 'plugin_failure_store.dart';
 import 'model_credentials.dart';
@@ -302,7 +303,7 @@ class DBManager {
       );
       if (result.isEmpty) return true;
       final stored = int.tryParse(result.first['value']?.toString() ?? '') ?? 0;
-      return stored < 36; // 36：修复旧库通话时间字段和卡片关联字段
+      return stored < 37; // 37：添加独立的回复显示元数据
     } catch (_) {
       return true; // kv_store 不存在时需要修复
     }
@@ -317,7 +318,7 @@ class DBManager {
       ''');
       await db.insert('kv_store', {
         'key': 'schema_repair_version',
-        'value': '36',
+        'value': '37',
       }, conflictAlgorithm: ConflictAlgorithm.replace);
     } catch (error) {
       print('[db] mark schema repaired failed: $error');
@@ -392,6 +393,7 @@ class DBManager {
         'reply_to_id': 'TEXT',
         'reply_group_id': 'TEXT',
         'sources_json': 'TEXT',
+        ReplyDisplayMetadata.column: 'TEXT',
         'timestamp': 'INTEGER',
         'inner_thought': 'TEXT',
         'call_id': 'TEXT',
@@ -1753,6 +1755,27 @@ class DBManager {
   }
 
   // ================= 消息流管理 =================
+  Future<Map<String, dynamic>?> getMessageReplyUsage(
+    String botId,
+    String messageId,
+  ) async {
+    final db = await database;
+    final rows = await db.rawQuery('''
+      SELECT tail.reply_display_json
+      FROM chat_history target JOIN chat_history tail
+      ON tail.bot_id = target.bot_id AND
+        (tail.id = target.id OR tail.reply_group_id = target.reply_group_id)
+      WHERE target.bot_id = ? AND target.id = ? AND target.role = 'assistant'
+        AND tail.role = 'assistant' AND tail.reply_display_json IS NOT NULL
+      ORDER BY tail.timestamp DESC LIMIT 1
+    ''', [botId, messageId]);
+    if (rows.isEmpty) return null;
+    final usage = ReplyDisplayMetadata.decode(
+      rows.first[ReplyDisplayMetadata.column],
+    )['usage'];
+    return usage is Map<String, dynamic> ? usage : null;
+  }
+
   Future<void> updateMessageContent(String id, String content) async {
     final db = await database;
     await db.update(
@@ -1943,6 +1966,7 @@ class DBManager {
           length(CAST(COALESCE(file_path, '') AS BLOB)) +
           length(CAST(COALESCE(error_log, '') AS BLOB)) +
           length(CAST(COALESCE(sources_json, '') AS BLOB)) +
+          length(CAST(COALESCE(reply_display_json, '') AS BLOB)) +
           length(CAST(COALESCE(id, '') AS BLOB)) +
           length(CAST(COALESCE(bot_id, '') AS BLOB)) +
           length(CAST(COALESCE(role, '') AS BLOB)) +
@@ -2565,6 +2589,7 @@ class DBManager {
             'reply_to_id': reply.isEmpty ? null : 'import_${base}_id_$reply',
             'reply_group_id': item['reply_group_id'],
             'sources_json': item['sources_json'],
+            ReplyDisplayMetadata.column: item[ReplyDisplayMetadata.column],
             'timestamp': timestamp,
           });
           count++;

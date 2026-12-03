@@ -1,4 +1,5 @@
 import 'tide_glass_island.dart';
+import 'bot_encounter.dart';
 import 'tide_popover.dart';
 import 'user_profile_changes.dart';
 import 'android_selection_menu.dart';
@@ -177,16 +178,7 @@ class _SpacePageState extends State<SpacePage> {
       final bot =
           bots.where((b) => b['id'] == preferredId).firstOrNull ?? bots.first;
       final botId = bot['id'] as String? ?? '';
-      final created = bot['created_at'];
-      final createdMillis = created is num
-          ? created.toInt()
-          : int.tryParse(created?.toString() ?? '');
-      final metAt = createdMillis != null
-          ? DateTime.fromMillisecondsSinceEpoch(createdMillis)
-          : DateTime.tryParse(created?.toString() ?? '') ?? DateTime.now();
-      final now = DateTime.now();
-      final today = DateTime(now.year, now.month, now.day);
-      final metDate = DateTime(metAt.year, metAt.month, metAt.day);
+      final encounterDays = botEncounterDays(bot['created_at'], DateTime.now());
       setState(() {
         _bots = bots;
         if (_botId != botId) {
@@ -196,7 +188,7 @@ class _SpacePageState extends State<SpacePage> {
         _botId = botId;
         _botName = bot['name'] as String? ?? '';
         _dailyQuote = bot['daily_quote'] as String? ?? '';
-        _daysSince = (today.difference(metDate).inDays + 1).clamp(1, 1 << 30);
+        _daysSince = encounterDays;
         _loading = false;
       });
       if (botId.isEmpty) return;
@@ -332,7 +324,7 @@ class _SpacePageState extends State<SpacePage> {
                           Expanded(
                             child: AspectRatio(
                               aspectRatio: 1,
-                              child: _buildVitalCarousel(theme),
+                              child: _buildVitalCarousel(),
                             ),
                           ),
                         ],
@@ -710,39 +702,22 @@ class _SpacePageState extends State<SpacePage> {
     ),
   );
 
-  Widget _buildVitalCarousel(TideTheme theme) {
-    return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 450),
-      switchInCurve: Curves.easeOutCubic,
-      switchOutCurve: Curves.easeInCubic,
-      transitionBuilder: (child, animation) => FadeTransition(
-        opacity: animation,
-        child: SlideTransition(
-          position: Tween<Offset>(
-            begin: const Offset(.2, 0),
-            end: Offset.zero,
-          ).animate(animation),
-          child: child,
+  Widget _buildVitalCarousel() => VitalMetricCard(
+    liquid: true,
+    data: _vitalSigns ?? {},
+    index: _vitalCardIndex,
+    transitionId: (_botId, _vitalCardIndex),
+    onTap: () async {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          allowSnapshotting: false,
+          builder: (_) => BotDataPage(botId: _botId, botName: _botName),
         ),
-      ),
-      child: VitalMetricCard(
-        key: ValueKey('$_botId:$_vitalCardIndex'),
-        liquid: true,
-        data: _vitalSigns ?? {},
-        index: _vitalCardIndex,
-        onTap: () async {
-          await Navigator.push(
-            context,
-            MaterialPageRoute(
-              allowSnapshotting: false,
-              builder: (_) => BotDataPage(botId: _botId, botName: _botName),
-            ),
-          );
-          if (mounted) await _refreshVitals();
-        },
-      ),
-    );
-  }
+      );
+      if (mounted) await _refreshVitals();
+    },
+  );
 
   Widget _buildSectionTitle(String title) => Padding(
     padding: const EdgeInsets.only(left: 4),
@@ -775,6 +750,12 @@ class SquarePageState extends State<SquarePage>
   late Animation<Offset> _slideAnim;
   final ScrollController _scrollCtrl = ScrollController();
   final List<Map<String, dynamic>> _feeds = [];
+  // Keep the card and its buttons mounted during optimistic like/bookmark
+  // updates; replacing the key would cut off the button's release animation.
+  final _feedCardKeys = Expando<GlobalKey>();
+
+  GlobalKey _feedCardKey(Map<String, dynamic> feed) =>
+      _feedCardKeys[feed] ??= GlobalKey();
   int _feedPage = 0;
   static const _pageSize = 10;
   bool _loadingMore = false;
@@ -998,9 +979,9 @@ class SquarePageState extends State<SquarePage>
         // 并把"点赞"与"评论"作为持久化事件写入 feed_events / post_comments。
         final otherBots = bots
             .where(
-              (cb) =>
-                  (cb['id']?.toString() ?? '') != botId &&
-                  hasChatModel(cb),
+                (cb) =>
+                    (cb['id']?.toString() ?? '') != botId &&
+                    hasChatModel(cb),
             )
             .toList();
         final shuffled = List<Map<String, dynamic>>.from(otherBots)
@@ -1363,72 +1344,75 @@ class SquarePageState extends State<SquarePage>
   @override
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
-    final content = Stack(
-      children: [
-        Container(
-          color: theme.bgColor,
-          child: SafeArea(
-            child: Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
-                  child: Row(
-                    children: [
-                      if (theme.isQq)
-                        Text(
-                          '空间动态',
-                          style: TextStyle(
-                            fontSize: 19,
-                            color: theme.textStrong,
-                          ),
-                        ),
-                      const Spacer(),
-                      if (theme.isQq)
-                        IconButton(
-                          tooltip: '发布动态',
-                          onPressed: publishFeed,
-                          icon: Icon(
-                            Icons.edit_outlined,
-                            color: theme.textStrong,
-                          ),
-                        ),
-                      BouncyTap(
-                        onTap: toggleGames,
-                        child: AnimatedRotation(
-                          turns: _showGames ? 0.5 : 0.0,
-                          duration: const Duration(milliseconds: 500),
-                          curve: Curves.easeOutCubic,
-                          child: Container(
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(16),
-                              color: theme.primary.withValues(alpha: 0.12),
-                            ),
-                            child: Icon(
-                              _showGames
-                                  ? Icons.videogame_asset_rounded
-                                  : Icons.article_rounded,
-                              size: 22,
-                              color: theme.primary,
-                            ),
-                          ),
+    final safe = MediaQuery.paddingOf(context);
+    const islandInset = 8.0;
+    final islandTop = safe.top + islandInset;
+    // The inset belongs to the scrollable, so cards can pass behind the
+    // independent islands and the transparent system status bar.
+    final contentTop = islandTop + TideGlassIsland.size + islandInset;
+    final content = AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        systemStatusBarContrastEnforced: false,
+        statusBarIconBrightness: theme.isDark
+            ? Brightness.light
+            : Brightness.dark,
+        statusBarBrightness: theme.isDark ? Brightness.dark : Brightness.light,
+      ),
+      child: TideBackground(
+        child: SafeArea(
+          top: false,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              SlideTransition(
+                position: _slideAnim,
+                child: _showGames
+                    ? _buildGames(theme, contentTop)
+                    : _buildFeeds(theme, contentTop),
+              ),
+              PositionedDirectional(
+                top: islandTop,
+                end: 16,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (theme.isQq) ...[
+                      TideGlassIsland(
+                        circular: true,
+                        tooltip: '发布动态',
+                        onPressed: publishFeed,
+                        child: Icon(
+                          Icons.edit_outlined,
+                          color: theme.textStrong,
                         ),
                       ),
                       const SizedBox(width: 8),
                     ],
-                  ),
+                    TideGlassIsland(
+                      circular: true,
+                      tooltip: _showGames ? '返回动态' : '打开小游戏',
+                      onPressed: toggleGames,
+                      child: AnimatedRotation(
+                        turns: _showGames ? 0.5 : 0.0,
+                        duration: const Duration(milliseconds: 500),
+                        curve: Curves.easeOutCubic,
+                        child: Icon(
+                          _showGames
+                              ? Icons.article_rounded
+                              : Icons.videogame_asset_rounded,
+                          color: theme.primary,
+                          size: 22,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                Expanded(
-                  child: SlideTransition(
-                    position: _slideAnim,
-                    child: _showGames ? _buildGames(theme) : _buildFeeds(theme),
-                  ),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
-      ],
+      ),
     );
     return _showParticles
         ? ParticleOverlay(
@@ -1482,9 +1466,12 @@ class SquarePageState extends State<SquarePage>
     }
   }
 
-  Widget _qqFeeds(TideTheme theme) => ListView.builder(
+  Widget _qqFeeds(TideTheme theme, double top) => ListView.builder(
     controller: _scrollCtrl,
-    padding: EdgeInsets.only(bottom: 90 + MediaQuery.paddingOf(context).bottom),
+    padding: EdgeInsets.only(
+      top: top,
+      bottom: 90 + MediaQuery.paddingOf(context).bottom,
+    ),
     itemCount: _feeds.isEmpty || _feedLoadFailed
         ? _feeds.length + 1
         : _feeds.length,
@@ -1493,7 +1480,7 @@ class SquarePageState extends State<SquarePage>
       final feed = _feeds[index];
       final id = feed['id']?.toString() ?? '';
       final isSelf = feed['user'] == '我' || feed['author_id'] == 'me';
-      final key = GlobalKey();
+      final key = _feedCardKey(feed);
       final image = feed['image']?.toString() ?? '';
       Widget action(
         IconData icon,
@@ -1679,6 +1666,7 @@ class SquarePageState extends State<SquarePage>
               ),
             TideInkButton(
               borderRadius: BorderRadius.circular(13),
+              scaleAmount: TidePressScale.row,
               onTap: () => _openFeedDetail(feed),
               child: Container(
                 width: double.infinity,
@@ -1702,16 +1690,16 @@ class SquarePageState extends State<SquarePage>
     },
   );
 
-  Widget _wechatFeeds(TideTheme theme) => ListView.builder(
+  Widget _wechatFeeds(TideTheme theme, double top) => ListView.builder(
     controller: _scrollCtrl,
-    padding: const EdgeInsets.only(bottom: 32),
+    padding: EdgeInsets.only(top: top, bottom: 32),
     itemCount: _feeds.isEmpty || _feedLoadFailed
         ? _feeds.length + 1
         : _feeds.length,
     itemBuilder: (context, index) {
       if (index == _feeds.length) return _feedStatus('还没有动态');
       final feed = _feeds[index];
-      final key = GlobalKey();
+      final key = _feedCardKey(feed);
       final image = feed['image']?.toString() ?? '';
       return GestureDetector(
         key: key,
@@ -1822,26 +1810,26 @@ class SquarePageState extends State<SquarePage>
     },
   );
 
-  Widget _buildFeeds(TideTheme theme) => theme.isQq
-      ? _qqFeeds(theme)
+  Widget _buildFeeds(TideTheme theme, double top) => theme.isQq
+      ? _qqFeeds(theme, top)
       : theme.isWechat
-      ? _wechatFeeds(theme)
+      ? _wechatFeeds(theme, top)
       : _feeds.isEmpty
       ? ListView(
           key: const ValueKey('feeds_empty'),
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 120),
+          padding: EdgeInsets.fromLTRB(16, top, 16, 120),
           children: [_feedStatus('还没有动态')],
         )
       : ListView.builder(
           key: const ValueKey('feeds'),
           controller: _scrollCtrl,
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 120),
+          padding: EdgeInsets.fromLTRB(16, top, 16, 120),
           physics: const BouncingScrollPhysics(),
           itemCount: _feedLoadFailed ? _feeds.length + 1 : _feeds.length,
           itemBuilder: (ctx, i) {
             if (i == _feeds.length) return _feedStatus('');
             final f = _feeds[i];
-            final cardKey = GlobalKey();
+            final cardKey = _feedCardKey(f);
             return FrostCard(
               key: cardKey,
               margin: const EdgeInsets.only(bottom: 12),
@@ -2117,9 +2105,9 @@ class SquarePageState extends State<SquarePage>
     );
   }
 
-  Widget _buildGames(TideTheme theme) => theme.isWechat
+  Widget _buildGames(TideTheme theme, double top) => theme.isWechat
       ? ListView.separated(
-          padding: const EdgeInsets.only(bottom: 32),
+          padding: EdgeInsets.only(top: top, bottom: 32),
           itemCount: _games.length,
           separatorBuilder: (_, index) =>
               Divider(height: .5, indent: 72, color: theme.border),
@@ -2153,7 +2141,7 @@ class SquarePageState extends State<SquarePage>
         )
       : GridView.builder(
           key: const ValueKey('games'),
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 120),
+          padding: EdgeInsets.fromLTRB(16, top, 16, 120),
           physics: const BouncingScrollPhysics(),
           gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: 2,
@@ -2167,6 +2155,7 @@ class SquarePageState extends State<SquarePage>
             final g = _games[i];
             final icon = _gameIcons[g['icon']] ?? Icons.extension_rounded;
             return BouncyTap(
+              scaleAmount: TidePressScale.card,
               onTap: () => _startGame(g['name']?.toString() ?? ''),
               child: FrostCard(
                 padding: const EdgeInsets.all(20),

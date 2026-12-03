@@ -182,6 +182,7 @@ class _ProfilePageState extends State<ProfilePage> {
                   children: [
                     for (final s in _settings)
                       TideInkButton(
+                        scaleAmount: TidePressScale.row,
                         onTap: () => _onSetting(s),
                         child: _buildSettingItem(s),
                       ),
@@ -191,6 +192,7 @@ class _ProfilePageState extends State<ProfilePage> {
             else
               ..._settings.map(
                 (s) => BouncyTap(
+                  scaleAmount: TidePressScale.row,
                   onTap: () => _onSetting(s),
                   child: _buildSettingItem(s),
                 ),
@@ -4317,6 +4319,7 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
                     ...List.generate(_providers.length, (i) {
                       final p = _providers[i];
                       return BouncyTap(
+                        scaleAmount: TidePressScale.card,
                         onTap: () => _editProvider(p),
                         child: FrostCard(
                           margin: const EdgeInsets.only(bottom: 10),
@@ -4427,6 +4430,7 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
                     ...List.generate(_sttProviders.length, (i) {
                       final p = _sttProviders[i];
                       return BouncyTap(
+                        scaleAmount: TidePressScale.card,
                         onTap: () => _editProvider(p, isStt: true),
                         child: FrostCard(
                           margin: const EdgeInsets.only(bottom: 10),
@@ -4538,6 +4542,7 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
                     ...List.generate(_ttsProviders.length, (i) {
                       final p = _ttsProviders[i];
                       return BouncyTap(
+                        scaleAmount: TidePressScale.card,
                         onTap: () => _editProvider(p),
                         child: FrostCard(
                           margin: const EdgeInsets.only(bottom: 10),

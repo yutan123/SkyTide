@@ -57,6 +57,8 @@ enum ChatLookMetric {
   voiceRadius(ChatLookPart.voice, '圆角', 16, 0, 36),
   voicePadding(ChatLookPart.voice, '内边距', 7, 2, 20),
   voiceTextSize(ChatLookPart.voice, '字号', 11, 10, 24),
+  voiceTranscriptTextSize(ChatLookPart.voice, '转写字号', 13, 10, 24),
+  voiceTranscriptLineHeight(ChatLookPart.voice, '转写行高', 1.4, 1.1, 2, .1),
   fileRadius(ChatLookPart.file, '圆角', 14, 0, 36),
   filePadding(ChatLookPart.file, '内边距', 12, 2, 20),
   fileTextSize(ChatLookPart.file, '字号', 14, 10, 24),
@@ -90,6 +92,7 @@ enum ChatLookColor {
   thoughtText(ChatLookPart.thought, '文字颜色'),
   voice(ChatLookPart.voice, '背景颜色'),
   voiceText(ChatLookPart.voice, '文字颜色'),
+  voiceTranscriptText(ChatLookPart.voice, '转写文字颜色'),
   file(ChatLookPart.file, '背景颜色'),
   fileText(ChatLookPart.file, '文字颜色'),
   composer(ChatLookPart.composer, '背景颜色'),
@@ -157,6 +160,11 @@ class ChatLook {
     _values[_key(part, 'style')] as String? ?? 'inherit',
   );
   bool get bold => _values['text.bold'] == true;
+  bool get voiceTranscriptBold => _values['voice.transcriptBold'] == true;
+
+  double get voiceTranscriptTextSize =>
+      metric(ChatLookMetric.voiceTranscriptTextSize) ??
+      size(ChatLookMetric.voiceTextSize, 13);
 
   ChatLook _with(String key, Object? value) {
     final next = Map<String, Object>.of(_values);
@@ -189,6 +197,8 @@ class ChatLook {
         : value.name,
   );
   ChatLook withBold(bool value) => _with('text.bold', value ? true : null);
+  ChatLook withVoiceTranscriptBold(bool value) =>
+      _with('voice.transcriptBold', value ? true : null);
   ChatLook resetPart(ChatLookPart part) => ChatLook._(
     Map.unmodifiable(
       Map<String, Object>.of(_values)
@@ -205,7 +215,9 @@ class ChatLook {
     try {
       final data = jsonDecode(raw);
       if (data is! Map<String, dynamic>) return defaults;
-      var result = defaults.withBold(data['text.bold'] == true);
+      var result = defaults
+          .withBold(data['text.bold'] == true)
+          .withVoiceTranscriptBold(data['voice.transcriptBold'] == true);
       for (final field in ChatLookMetric.values) {
         final value = data[_key(field.part, field.name)];
         if (value is num) result = result.withMetric(field, value.toDouble());

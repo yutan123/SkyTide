@@ -376,7 +376,8 @@ object TideTaskExecutor {
                 val groupId = "reply:$executionId"
                 val mood = reply?.optString("mood")?.takeIf { it.isNotBlank() }
                 val thought = reply?.optString("inner_thought").orEmpty()
-                if (thought.isNotBlank() && TideStore.kv(db, "inner_thought_enabled") == "true") {
+                val hasThought = thought.isNotBlank() && TideStore.kv(db, "inner_thought_enabled") == "true"
+                if (hasThought) {
                     db.execSQL("INSERT OR IGNORE INTO chat_history (id,bot_id,role,type,content,timestamp,reply_group_id,mood) VALUES (?,?,'assistant','inner_thought',?,?,?,?)",
                         arrayOf("$messageId:thought",botId,thought,now,groupId,mood))
                 }
@@ -413,6 +414,19 @@ object TideTaskExecutor {
                     if (segments.isNotEmpty()) {
                         val id = if (segments.size == 1) messageId else "$messageId:segment:${segments.size - 1}"
                         db.execSQL("UPDATE chat_history SET sources_json=? WHERE id=?", arrayOf(sources.toString(), id))
+                    }
+                }
+                reply?.optString("reply_display_json")?.takeIf { it.isNotBlank() }?.let { metadata ->
+                    val lastId = when {
+                        assets.isNotEmpty() -> "$messageId:asset:${assets.lastIndex}"
+                        segments.size > 1 -> "$messageId:segment:${segments.lastIndex}"
+                        segments.size == 1 -> messageId
+                        hasThought -> "$messageId:thought"
+                        else -> null
+                    }
+                    if (lastId != null) {
+                        db.execSQL("UPDATE chat_history SET reply_display_json=? WHERE id=? AND bot_id=?",
+                            arrayOf(metadata, lastId, botId))
                     }
                 }
                 db.execSQL("UPDATE bots SET last_msg_time=MAX(COALESCE(last_msg_time,0),?) WHERE id=?",arrayOf(now + segments.size + assets.size,botId))

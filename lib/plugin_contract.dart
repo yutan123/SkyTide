@@ -32,6 +32,9 @@ class PluginContract {
 
     'chat.read',
     'chat.reply.intercept',
+    'chat.reply.footer',
+    'chat.usage.read',
+    'chat.botData.read',
     'chat.scheduleText',
     'chat.send',
     'media.download',
@@ -73,6 +76,7 @@ class PluginContract {
     'chat.message',
     'chat.sent',
     'chat.reply.before',
+    'chat.reply.footer',
     'task.trigger',
   };
   static final identifier = RegExp(r'^[a-zA-Z][a-zA-Z0-9_]{0,39}$');

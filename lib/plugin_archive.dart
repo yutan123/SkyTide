@@ -350,6 +350,10 @@ class PluginArchive {
       );
     }
     final endpoints = m['networkEndpoints'] ?? [];
+    if (hooks.contains('chat.reply.footer') &&
+        !permissions.contains('chat.reply.footer')) {
+      throw const FormatException('chat.reply.footer 需要 chat.reply.footer 权限');
+    }
     if (endpoints is! List ||
         endpoints.length > 64 ||
         endpoints.any((e) => !PluginConnectionPolicy.validEndpoint(e))) {

@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'chat_image.dart';
 import 'chat_look.dart';
 import 'chat_look_widgets.dart';
+import 'chat_room_components.dart';
 import 'chat_video.dart';
 import 'default_chat_background.dart';
 import 'link_preview_cards.dart';
@@ -192,10 +193,16 @@ class _ChatLookPageState extends State<ChatLookPage> {
                                             ),
                                         ],
                                       ),
-                                      for (final field
-                                          in ChatLookMetric.values.where(
-                                            (m) => m.part == _part,
-                                          ))
+                                      for (final field in ChatLookMetric.values.where(
+                                        (m) =>
+                                            m.part == _part &&
+                                            m !=
+                                                ChatLookMetric
+                                                    .voiceTranscriptTextSize &&
+                                            m !=
+                                                ChatLookMetric
+                                                    .voiceTranscriptLineHeight,
+                                      ))
                                         _MetricSlider(
                                           field: field,
                                           value: look.size(field),
@@ -205,7 +212,11 @@ class _ChatLookPageState extends State<ChatLookPage> {
                                         ),
                                       for (final field
                                           in ChatLookColor.values.where(
-                                            (c) => c.part == _part,
+                                            (c) =>
+                                                c.part == _part &&
+                                                c !=
+                                                    ChatLookColor
+                                                        .voiceTranscriptText,
                                           ))
                                         _ColorRow(
                                           field: field,
@@ -239,6 +250,61 @@ class _ChatLookPageState extends State<ChatLookPage> {
                                           selected: look.style(_part),
                                           onChanged: (v) =>
                                               _edit(look.withStyle(_part, v)),
+                                        ),
+                                      ],
+                                      if (_part == ChatLookPart.voice) ...[
+                                        const Divider(height: 24),
+                                        const Text(
+                                          '语音转写',
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                        _MetricSlider(
+                                          field: ChatLookMetric
+                                              .voiceTranscriptTextSize,
+                                          value: look.voiceTranscriptTextSize,
+                                          onChanged: (value) => _edit(
+                                            look.withMetric(
+                                              ChatLookMetric
+                                                  .voiceTranscriptTextSize,
+                                              value,
+                                            ),
+                                          ),
+                                        ),
+                                        _MetricSlider(
+                                          field: ChatLookMetric
+                                              .voiceTranscriptLineHeight,
+                                          value: look.size(
+                                            ChatLookMetric
+                                                .voiceTranscriptLineHeight,
+                                          ),
+                                          onChanged: (value) => _edit(
+                                            look.withMetric(
+                                              ChatLookMetric
+                                                  .voiceTranscriptLineHeight,
+                                              value,
+                                            ),
+                                          ),
+                                        ),
+                                        _ColorRow(
+                                          field:
+                                              ChatLookColor.voiceTranscriptText,
+                                          value: look.color(
+                                            ChatLookColor.voiceTranscriptText,
+                                          ),
+                                          onTap: () => _chooseColor(
+                                            look,
+                                            ChatLookColor.voiceTranscriptText,
+                                          ),
+                                        ),
+                                        SwitchListTile(
+                                          contentPadding: EdgeInsets.zero,
+                                          title: const Text('转写加粗'),
+                                          value: look.voiceTranscriptBold,
+                                          onChanged: (value) => _edit(
+                                            look.withVoiceTranscriptBold(value),
+                                          ),
                                         ),
                                       ],
                                     ],
@@ -640,139 +706,104 @@ class _Preview extends StatelessWidget {
         theme.surfaceVariant;
     final headerFg = chatLookHeaderForeground(theme, background);
     final inset = look.size(ChatLookMetric.sideInset);
-    Widget extra(
-      ChatLookPart target,
-      Color base,
-      IconData icon,
-      String label,
-      String detail,
-      double radius,
-      double padding,
-      double size,
-    ) {
-      final fill = chatExtraColor(theme, target, base);
-      final fg = chatExtraForeground(theme, target, fill, theme.textStrong);
-      return ChatExtraSurface(
-        part: target,
-        decoration: BoxDecoration(
-          color: fill,
-          borderRadius: BorderRadius.circular(radius),
-        ),
-        padding: EdgeInsets.all(padding),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, color: fg, size: 22),
-            const SizedBox(width: 8),
-            Flexible(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    label,
-                    style: TextStyle(
-                      color: fg,
-                      fontSize: chatExtraTextSize(theme, target, size),
-                    ),
-                  ),
-                  if (detail.isNotEmpty)
-                    Text(
-                      detail,
-                      style: TextStyle(
-                        color: fg.withValues(alpha: .8),
-                        fontSize: chatExtraTextSize(theme, target, size),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
     return ClipRRect(
       borderRadius: BorderRadius.circular(20),
-      child: TideBackground(
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            if (!theme.hasGlobalBackground || !theme.isGlobalBackgroundReady)
-              const DefaultChatBackground(illustrateGlass: true),
-            Column(
+      child: Material(
+        type: MaterialType.transparency,
+        child: TideBackground(
+          child: ScrollConfiguration(
+            behavior: ScrollConfiguration.of(
+              context,
+            ).copyWith(overscroll: false),
+            child: Stack(
+              fit: StackFit.expand,
               children: [
-                SkyTideChatHeaderSurface(
-                  background: background,
-                  safeArea: false,
-                  child: Row(
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.all(8),
-                        child: Icon(
-                          Icons.arrow_back_ios_rounded,
-                          size: 20,
-                          color: headerFg,
-                        ),
-                      ),
-                      Expanded(
-                        child: Text(
-                          '小天',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: look.size(ChatLookMetric.headerTextSize),
-                            fontWeight: FontWeight.w700,
-                            fontFamily: 'TideFont',
-                            color: headerFg,
-                          ),
-                        ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.all(8),
-                        child: Icon(
-                          Icons.menu_rounded,
-                          size: 20,
-                          color: headerFg,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Expanded(
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      final width = chatLookMessageWidth(
-                        look,
-                        constraints.maxWidth,
-                      );
-                      Widget row(
-                        Widget child, {
-                        bool outgoing = false,
-                        bool showWidth = false,
-                        bool isMedia = false,
-                      }) => Align(
-                        alignment: outgoing
-                            ? Alignment.centerRight
-                            : Alignment.centerLeft,
-                        child: ConstrainedBox(
-                          constraints: BoxConstraints(
-                            maxWidth: isMedia
-                                ? math.min(width, constraints.maxHeight)
-                                : width,
-                          ),
-                          child: Padding(
-                            padding: EdgeInsets.only(
-                              bottom: look.size(ChatLookMetric.bubbleGap),
+                if (!theme.hasGlobalBackground ||
+                    !theme.isGlobalBackgroundReady)
+                  const DefaultChatBackground(),
+                Column(
+                  children: [
+                    SkyTideChatHeaderSurface(
+                      background: background,
+                      safeArea: false,
+                      child: Row(
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.all(8),
+                            child: Icon(
+                              Icons.arrow_back_ios_rounded,
+                              size: 20,
+                              color: headerFg,
                             ),
-                            child: showWidth
-                                ? _BubbleWidthGuide(width: width, child: child)
-                                : child,
                           ),
-                        ),
-                      );
-                      Widget bubble(String text, {bool outgoing = false}) =>
-                          row(
+                          Expanded(
+                            child: Text(
+                              '小天',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: look.size(
+                                  ChatLookMetric.headerTextSize,
+                                ),
+                                fontWeight: FontWeight.w700,
+                                fontFamily: 'TideFont',
+                                color: headerFg,
+                              ),
+                            ),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.all(8),
+                            child: Icon(
+                              Icons.menu_rounded,
+                              size: 20,
+                              color: headerFg,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          final width = math.min(
+                            chatLookMessageWidth(
+                              look,
+                              MediaQuery.sizeOf(context).width,
+                            ),
+                            math.max(0.0, constraints.maxWidth - 2 * inset),
+                          );
+                          Widget row(
+                            Widget child, {
+                            bool outgoing = false,
+                            bool showWidth = false,
+                            bool isMedia = false,
+                          }) => Align(
+                            alignment: outgoing
+                                ? Alignment.centerRight
+                                : Alignment.centerLeft,
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxWidth: isMedia
+                                    ? math.min(width, constraints.maxHeight)
+                                    : width,
+                              ),
+                              child: Padding(
+                                padding: EdgeInsets.only(
+                                  bottom: look.size(ChatLookMetric.bubbleGap),
+                                ),
+                                child: showWidth
+                                    ? _BubbleWidthGuide(
+                                        width: width,
+                                        child: child,
+                                      )
+                                    : child,
+                              ),
+                            ),
+                          );
+                          Widget bubble(
+                            String text, {
+                            bool outgoing = false,
+                          }) => row(
                             SkyTideChatBubble(
                               outgoing: outgoing,
                               child: Text(
@@ -791,106 +822,92 @@ class _Preview extends StatelessWidget {
                                 part == ChatLookPart.bubble &&
                                 look.metric(ChatLookMetric.bubbleWidth) != null,
                           );
-                      return SingleChildScrollView(
-                        key: ValueKey(part),
-                        padding: EdgeInsets.fromLTRB(inset, 8, inset, 8),
-                        child: IgnorePointer(
-                          child: Column(
-                            children: [
-                              switch (part) {
-                                ChatLookPart.thought => row(
-                                  extra(
-                                    part,
-                                    theme.bubbleAi,
-                                    Icons.keyboard_arrow_up,
-                                    '内心独白',
-                                    '今天的天空真美。',
-                                    12,
-                                    10,
-                                    13,
-                                  ),
-                                ),
-                                ChatLookPart.voice => row(
-                                  extra(
-                                    part,
-                                    theme.buttonSecondary,
-                                    Icons.play_circle_filled_rounded,
-                                    '━━━━━━  0:08',
-                                    '',
-                                    16,
-                                    7,
-                                    11,
-                                  ),
-                                ),
-                                ChatLookPart.file => row(
-                                  extra(
-                                    part,
-                                    theme.buttonSecondary,
-                                    Icons.insert_drive_file_rounded,
-                                    '旅行计划.pdf',
-                                    '文件附件 · 点击打开',
-                                    14,
-                                    12,
-                                    14,
-                                  ),
-                                ),
-                                ChatLookPart.card => row(
-                                  const WebLinkCard(
-                                    data: LinkPreviewData(
-                                      url: 'https://skytide.asia',
-                                      title: '一起去看海',
-                                      description: '聊天里的链接卡片',
-                                      type: LinkType.web,
-                                    ),
-                                    isUser: false,
-                                  ),
-                                ),
-                                ChatLookPart.image => row(
-                                  Padding(
-                                    padding: EdgeInsets.only(
-                                      bottom: look.size(
-                                        ChatLookMetric.imageGap,
+                          return SingleChildScrollView(
+                            key: ValueKey(part),
+                            padding: EdgeInsets.fromLTRB(inset, 8, inset, 8),
+                            child: IgnorePointer(
+                              child: Column(
+                                children: [
+                                  switch (part) {
+                                    ChatLookPart.thought => row(
+                                      const ChatThoughtBubble(
+                                        content: '今天的天空真美。',
+                                        isExpanded: true,
                                       ),
                                     ),
-                                    child: const ChatImageFrame(
-                                      image: _photo,
-                                      ratio: 1.48,
+                                    ChatLookPart.voice => row(
+                                      SkyTideVoiceBubble(
+                                        isUser: false,
+                                        duration: const Duration(seconds: 5),
+                                        transcript: '在干嘛呢？在忙吗。',
+                                        onToggle: () {},
+                                      ),
                                     ),
-                                  ),
-                                  isMedia: true,
-                                ),
-                                ChatLookPart.video => row(
-                                  const ChatVideoThumbnail(poster: _video),
-                                  isMedia: true,
-                                ),
-                                _ => const SizedBox.shrink(),
-                              },
-                              bubble('今天天气很好。天空很美！'),
-                              bubble('是啊，和你一样。', outgoing: true),
-                            ],
+                                    ChatLookPart.file => row(
+                                      const ChatFileBubble(
+                                        documentName: '旅行计划.pdf',
+                                        isUser: false,
+                                      ),
+                                    ),
+                                    ChatLookPart.card => row(
+                                      const WebLinkCard(
+                                        data: LinkPreviewData(
+                                          url: 'https://skytide.asia',
+                                          title: '一起去看海',
+                                          description: '聊天里的链接卡片',
+                                          type: LinkType.web,
+                                        ),
+                                        isUser: false,
+                                      ),
+                                    ),
+                                    ChatLookPart.image => row(
+                                      Padding(
+                                        padding: EdgeInsets.only(
+                                          bottom: look.size(
+                                            ChatLookMetric.imageGap,
+                                          ),
+                                        ),
+                                        child: const ChatImageFrame(
+                                          image: _photo,
+                                          ratio: 1.48,
+                                        ),
+                                      ),
+                                      isMedia: true,
+                                    ),
+                                    ChatLookPart.video => row(
+                                      const ChatVideoThumbnail(poster: _video),
+                                      isMedia: true,
+                                    ),
+                                    _ => const SizedBox.shrink(),
+                                  },
+                                  bubble('今天天气很好。天空很美！'),
+                                  bubble('是啊，和你一样。', outgoing: true),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                    if (part == ChatLookPart.composer)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+                        child: ExcludeFocus(
+                          child: IgnorePointer(
+                            child: SkyTideComposerIsland(
+                              onAddAttachment: (_) {},
+                              onToggleEmoji: () {},
+                              onRecord: () {},
+                              onSend: () {},
+                            ),
                           ),
                         ),
-                      );
-                    },
-                  ),
+                      ),
+                  ],
                 ),
-                if (part == ChatLookPart.composer)
-                  Padding(
-                    padding: const EdgeInsets.all(8),
-                    child: extra(
-                      part,
-                      theme.surfaceVariant,
-                      Icons.add_rounded,
-                      '发消息...',
-                      '',
-                      27,
-                      6,
-                      15,
-                    ),
-                  ),
               ],
             ),
-          ],
+          ),
         ),
       ),
     );

@@ -13,6 +13,7 @@ import 'package:skytide/plugin_manager_page.dart';
 import 'package:skytide/plugin_market.dart';
 import 'package:skytide/plugin_system.dart';
 import 'package:skytide/theme.dart';
+import 'package:skytide/tide_button_feedback.dart';
 import 'package:skytide/tide_glass_island.dart';
 
 import 'support/sqlite_bridge.dart';
@@ -238,6 +239,32 @@ void main() {
     await tester.runAsync(() async {
       await sqlite.open();
       addTearDown(sqlite.close);
+      final market = PluginMarket.instance;
+      final previousPlugins = market.plugins;
+      final previousIndex = market.hasIndex;
+      final previousError = market.error;
+      market.hasIndex = false;
+      addTearDown(() {
+        market.plugins = previousPlugins;
+        market.hasIndex = previousIndex;
+        market.error = previousError;
+      });
+      await DBManager().setKV(
+        'plugin_market_index',
+        jsonEncode({
+          'plugins': [
+            {
+              'id': 'skytide-wallpaper-test-plugin',
+              'name': 'Wallpaper test plugin',
+              'author': 'Fixture',
+              'description': 'Fixture',
+              'repository': 'https://github.com/example/plugin',
+              'version': '1.0.0',
+              'commit': 'a' * 40,
+            },
+          ],
+        }),
+      );
       await tester.pumpWidget(
         RepaintBoundary(
           key: frame,
@@ -289,11 +316,59 @@ void main() {
       }
     }
 
+    Color installedFill() =>
+        (tester.widget<Container>(installed).decoration! as BoxDecoration)
+            .color!;
+
+    final marketEntry = find.text('Wallpaper test plugin');
+    Color marketFill() => tester
+        .widget<Material>(
+          find
+              .ancestor(
+                of: marketEntry,
+                matching: find.byWidgetPredicate(
+                  (widget) =>
+                      widget is Material &&
+                      widget.borderRadius == BorderRadius.circular(18),
+                ),
+              )
+              .first,
+        )
+        .color!;
+
     await expectWallpaper();
+    expect(installedFill().a, closeTo(.72, .01));
     await tester.tap(find.text('插件市场'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
     await expectWallpaper();
+    expect(marketFill().a, closeTo(.72, .01));
+
+    final dispatcher = tester.binding.platformDispatcher;
+    addTearDown(dispatcher.clearPlatformBrightnessTestValue);
+    for (final dark in [false, true]) {
+      dispatcher.platformBrightnessTestValue = dark
+          ? Brightness.dark
+          : Brightness.light;
+      for (final hasWallpaper in [true, false]) {
+        theme.configureBackgroundPreview(
+          theme,
+          path: hasWallpaper ? image.path : '',
+          opacity: .24,
+          enableLiquidGlass: false,
+        );
+        await tester.pumpAndSettle();
+        final expected = hasWallpaper ? (dark ? .66 : .72) : 1.0;
+        expect(marketFill().a, closeTo(expected, .01));
+        if (!hasWallpaper) expect(marketFill(), theme.surface);
+        await tester.tap(find.text('插件列表'));
+        await tester.pumpAndSettle();
+        expect(installedFill().a, closeTo(expected, .01));
+        if (!hasWallpaper) expect(installedFill(), theme.surface);
+        await tester.tap(find.text('插件市场'));
+        await tester.pumpAndSettle();
+      }
+    }
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -310,7 +385,12 @@ void main() {
         await sqlite.open();
         addTearDown(sqlite.close);
         await _installFixture(id, true);
-        await tester.pumpWidget(const MaterialApp(home: PluginManagerPage()));
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(useMaterial3: true).withTideButtons(),
+            home: const PluginManagerPage(),
+          ),
+        );
       });
 
       Future<void> waitFor(Finder finder) async {
@@ -362,7 +442,15 @@ void main() {
         closeTo(tester.getCenter(author).dy, 1),
       );
 
-      await tester.runAsync(() => tester.tap(logButton));
+      final title = find.text(id);
+      final titleRect = tester.getRect(title);
+      final badgeWidth = tester.getRect(badge).width;
+      final finger = await tester.startGesture(tester.getCenter(logButton));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 110));
+      expect(tester.getRect(badge).width, lessThan(badgeWidth));
+      expect(tester.getRect(title), titleRect);
+      await tester.runAsync(finger.up);
       final removeOne = find.byTooltip('删除此记录');
       await waitFor(removeOne);
       expect(removeOne, findsNWidgets(2));

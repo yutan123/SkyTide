@@ -1,4 +1,6 @@
 import 'platform_editor.dart';
+import 'plugin_bot_daily_data.dart';
+import 'reply_display_metadata.dart';
 import 'ai.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'dart:io';
@@ -268,6 +270,7 @@ class PluginService {
 
   final _epochs = <String, int>{};
   final _chatSessions = <String, PluginChatSession>{};
+  final _activeReplyUsage = <String, Map<String, Object?>>{};
   void _cancelChats(String id) {
     for (final session in _chatSessions.values.toList()) {
       if (session.pluginId == id) session.cancel();
@@ -955,6 +958,73 @@ class PluginService {
       }
     }
     return draft;
+  }
+
+  /// A failing hook cannot prevent other plugins or the host from progressing.
+  Future<List<String>> replyFooters(
+    String botId,
+    String roundId,
+    Map<String, Object?> usage, {
+    AICancellationToken? cancellationToken,
+  }) async {
+    try {
+      await initialize();
+    } catch (error) {
+      _log('chat.reply.footer', '初始化失败：$error');
+      return const [];
+    }
+    final results = await Future.wait(
+      _orderedPackages().where((pack) {
+        return (pack.manifest['hooks'] as List? ?? []).contains('chat.reply.footer') &&
+            (pack.manifest['permissions'] as List? ?? []).contains('chat.reply.footer');
+      }).map((pack) async {
+        final id = pack.id;
+        final runtime = _running[id];
+        if (runtime == null || runtime.closed) return null;
+        final session = PluginChatSession(
+          host: const AppPluginChatHost(),
+          pluginId: id,
+          botId: botId,
+          assertCurrent: () async {
+            await _assertBotAllowed(pack, botId);
+            cancellationToken?.throwIfCancelled();
+          },
+        );
+        _chatSessions[session.token] = session;
+        _activeReplyUsage[session.token] = usage;
+        try {
+          if (!await allowsBot(id, botId)) return null;
+          await session.check();
+          void Function()? cancel;
+          final result = await runtime.call('event', 'chat.reply.footer', {
+            '__tideEvent': true,
+            'contextToken': session.token,
+            'payload': {'botId': botId, 'replyId': roundId},
+          }, onCancel: (callback) {
+            cancel = callback;
+            cancellationToken?.addOnCancel(callback);
+            return () => cancellationToken?.removeOnCancel(callback);
+          }).timeout(const Duration(seconds: 2), onTimeout: () {
+            cancel?.call();
+            return null;
+          });
+          await session.check();
+          return ReplyDisplayMetadata.normalizeFooter(result);
+        } catch (error) {
+          _log(id, 'chat.reply.footer：$error');
+          return null;
+        } finally {
+          _activeReplyUsage.remove(session.token);
+          _chatSessions.remove(session.token);
+          session.cancel();
+          unawaited(session.close().catchError((Object error) {
+            _log(id, 'chat.reply.footer 清理：$error');
+          }));
+        }
+      }),
+    );
+    cancellationToken?.throwIfCancelled();
+    return results.whereType<String>().toList();
   }
 
   /// A failing hook cannot prevent other plugins or the host from progressing.
@@ -1651,6 +1721,29 @@ class PluginService {
       final session = _chatSessions[args['contextToken']];
       if (session == null || session.pluginId != pack.id)
         throw StateError('此 API 需要有效的工具调用或事件上下文');
+      if (PluginBotDailyData.methods.contains(method)) {
+        if (!permissions.contains('chat.botData.read')) {
+          throw StateError('未声明 chat.botData.read 权限');
+        }
+        await session.check();
+        final result = await PluginBotDailyData.read(method, session.botId);
+        await session.check();
+        return result;
+      }
+      if (method == 'chat.getReplyUsage') {
+        if (!permissions.contains('chat.usage.read')) {
+          throw StateError('未声明 chat.usage.read 权限');
+        }
+        await session.check();
+        final messageId = args['messageId'];
+        if (messageId == null) return _activeReplyUsage[session.token];
+        if (messageId is! String || messageId.isEmpty || messageId.length > 280) {
+          throw const FormatException('messageId 无效');
+        }
+        final result = await DBManager().getMessageReplyUsage(session.botId, messageId);
+        await session.check();
+        return result;
+      }
       if (method == 'chat.getBotInfo' ||
           method == 'chat.getRecentMessages' ||
           method == 'chat.getUnreadCount') {

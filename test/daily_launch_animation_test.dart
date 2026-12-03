@@ -240,7 +240,7 @@ void main() {
     expect(presses, 1);
   });
 
-  testWidgets('star field contracts gently, then grows outward again', (
+  testWidgets('star field pulls back sharply, then grows outward faster', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(360, 640);
@@ -345,17 +345,23 @@ void main() {
     final compact = await pixels();
     final compactExtent = extent(compact);
     final firstGeometry = compactGeometry();
-    expect(compactExtent.width, greaterThan(spread.width * .60));
-    expect(compactExtent.width, lessThan(spread.width * .90));
+    expect(compactExtent.width, greaterThan(spread.width * .35));
+    expect(compactExtent.width, lessThan(spread.width * .65));
 
     await tester.pump(const Duration(milliseconds: 260));
     final midGeometry = compactGeometry();
-    expect(midGeometry.dots, greaterThan(firstGeometry.dots + 10));
+    final firstWave = midGeometry.dots - firstGeometry.dots;
+    expect(firstWave, greaterThan(7));
     expect(midGeometry.edges, greaterThan(firstGeometry.edges + 10));
 
-    await tester.pump(const Duration(milliseconds: 390));
+    await tester.pump(const Duration(milliseconds: 260));
+    final nextGeometry = compactGeometry();
+    final secondWave = nextGeometry.dots - midGeometry.dots;
+    expect(secondWave, greaterThan(firstWave));
+
+    await tester.pump(const Duration(milliseconds: 260));
     final lateGeometry = compactGeometry();
-    expect(lateGeometry.dots, greaterThan(midGeometry.dots + 20));
+    expect(lateGeometry.dots - nextGeometry.dots, greaterThan(secondWave));
     expect(lateGeometry.edges, greaterThan(midGeometry.edges + 20));
     final late = extent(await pixels());
     expect(late.left, lessThan(compactExtent.left - 30));
@@ -365,11 +371,9 @@ void main() {
     expect(late.lit, greaterThan(compactExtent.lit * 1.5));
 
     // New stars must still appear during the final fade, not just pulse.
-    await tester.pump(const Duration(milliseconds: 125)); // 2875 ms
-    final fadeStart = compactGeometry();
-    await tester.pump(const Duration(milliseconds: 75)); // 2950 ms
+    await tester.pump(const Duration(milliseconds: 70)); // 2950 ms
     final fadeLate = compactGeometry();
-    expect(fadeLate.dots, greaterThan(fadeStart.dots));
+    expect(fadeLate.dots, greaterThan(lateGeometry.dots));
     await tester.pump(const Duration(milliseconds: 35)); // 2985 ms
     final lastFrame = compactGeometry();
     expect(lastFrame.dots, greaterThan(fadeLate.dots));

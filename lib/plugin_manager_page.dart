@@ -1166,6 +1166,12 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
     );
   }
 
+  Color _pluginCardSurface(TideTheme theme) => theme.hasGlobalBackground
+      ? theme.surface.withValues(
+          alpha: theme.surface.a * (theme.isDark ? .66 : .72),
+        )
+      : theme.surface;
+
   Widget _card(Map<String, dynamic> row) {
     final theme = TideTheme.of(context);
     final id = row['id'] as String;
@@ -1178,7 +1184,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
     return Container(
       key: ValueKey(id),
       decoration: BoxDecoration(
-        color: theme.surface,
+        color: _pluginCardSurface(theme),
         borderRadius: BorderRadius.circular(22),
         border: Border.all(
           color: theme.primary.withValues(alpha: .45),
@@ -1197,6 +1203,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
         borderRadius: BorderRadius.circular(22),
         clipBehavior: Clip.antiAlias,
         child: TideInkButton(
+          scaleAmount: TidePressScale.card,
           onTap: () => _details(row),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(14, 13, 8, 9),
@@ -1262,6 +1269,8 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                               : '启用插件',
                           child: TideInkButton(
                             borderRadius: BorderRadius.circular(20),
+                            scaleAmount: TidePressScale.compact,
+                            haptic: true,
                             onTap: _busy || pack == null
                                 ? null
                                 : () => _operate(
@@ -1652,10 +1661,11 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                     .firstOrNull;
                 final downloading = _downloadingId == plugin.id;
                 return Material(
-                  color: theme.surface,
+                  color: _pluginCardSurface(theme),
                   borderRadius: BorderRadius.circular(18),
                   clipBehavior: Clip.antiAlias,
                   child: TideInkButton(
+                    scaleAmount: TidePressScale.card,
                     onTap: () => _marketDetails(plugin),
                     child: Padding(
                       padding: const EdgeInsets.all(12),
@@ -1820,6 +1830,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                       color: Colors.transparent,
                       child: TideInkButton(
                         borderRadius: BorderRadius.circular(13),
+                        scaleAmount: TidePressScale.row,
                         onTap: () => _selectTab(index),
                         child: Center(
                           child: AnimatedDefaultTextStyle(
@@ -2056,6 +2067,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
       floatingActionButton: _tab == 0
           ? TidePressTarget(
               enabled: !_busy,
+              scaleAmount: TidePressScale.compact,
               child: FloatingActionButton(
                 onPressed: _busy
                     ? null
