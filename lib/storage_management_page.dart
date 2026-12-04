@@ -1,7 +1,10 @@
+import 'tide_glass_island.dart';
 import 'auto_backup_service.dart';
 import 'auto_backup_page.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
+
+import 'tide_button_feedback.dart';
 import 'package:path_provider/path_provider.dart';
 import 'full_backup_service.dart';
 import 'db.dart';
@@ -226,17 +229,15 @@ class _StorageManagementPageState extends State<StorageManagementPage> {
         ? '—'
         : '${(used / _total * 100).toStringAsFixed(3)}%';
     return TideBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: AppBar(
-          title: const Text('存储空间', style: TextStyle(fontFamily: 'TideFont')),
-          backgroundColor: Colors.transparent,
-          elevation: 0,
+      child: TideIslandScaffold(
+        header: tidePageHeader(
+          context,
+          title: '存储空间',
         ),
-        body: _loading
+        body: (topInset) => _loading
             ? Center(child: CircularProgressIndicator(color: theme.primary))
             : ListView(
-                padding: const EdgeInsets.all(16),
+                padding: EdgeInsets.fromLTRB(16, topInset + 16, 16, 16),
                 children: [
                   FrostCard(
                     child: Column(
@@ -325,7 +326,7 @@ class _StorageManagementPageState extends State<StorageManagementPage> {
                           ),
                           trailing: const Icon(Icons.chevron_right_rounded),
                           onTap: _backupAll,
-                        ),
+                        ).withTidePress,
                         const Divider(height: 1),
                         ListTile(
                           leading: const Icon(Icons.restore_rounded),
@@ -342,7 +343,7 @@ class _StorageManagementPageState extends State<StorageManagementPage> {
                           ),
                           trailing: const Icon(Icons.chevron_right_rounded),
                           onTap: _restoreAll,
-                        ),
+                        ).withTidePress,
                       ],
                     ),
                   ),

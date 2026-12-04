@@ -2,10 +2,14 @@ import 'android_selection_menu.dart';
 import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
+
+import 'tide_button_feedback.dart';
 import 'package:flutter/cupertino.dart';
 import 'bot_vital_model.dart';
 import 'bot_vital_signs_service.dart';
 import 'theme.dart';
+import 'tide_glass_island.dart';
+import 'tide_popover.dart';
 import 'sleep_timeline.dart';
 import 'ui_components.dart';
 
@@ -100,7 +104,7 @@ String metricNote(Map<String, dynamic> s, int index) {
           ? '睡眠结束后结算'
           : '睡眠质量 ${sleep['quality']} · 清醒${sleep['awake_minutes']}分';
     case 1:
-      return '心情 ${vitalDouble(s['mood'], 65).round()} · 每小时更新';
+      return '心情 ${vitalDouble(s['mood'], 65).round()}';
     case 2:
       return '${stressLevel(vitalDouble(s['stress'], 3))} · ${s['activity'] ?? '日常活动'}';
     case 3:
@@ -171,53 +175,47 @@ List<Map<String, dynamic>> metricPoints(Map<String, dynamic> s, int index,
       .toList();
 }
 
-/// Matches the dashboard surface only when wallpaper glass is enabled.
-/// Paint the complete surface in the card's coordinate space so it follows
-/// page transitions and the card's press animation together with its content.
+/// Uses the regular card by default; only the Space shortcut opts in.
 class _VitalDataCard extends StatelessWidget {
   const _VitalDataCard({
     required this.child,
+    this.appearanceTarget = 'card.metrics',
     this.padding = const EdgeInsets.all(16),
+    this.liquid = false,
   });
 
   final Widget child;
+  final String appearanceTarget;
   final EdgeInsetsGeometry padding;
+  final bool liquid;
 
   @override
-  Widget build(BuildContext context) {
-    final theme = TideTheme.of(context);
-    if (!theme.useLiquidGlass) {
-      return FrostCard(padding: padding, child: child);
-    }
-    return Container(
-      padding: padding,
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.15),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: Colors.white.withValues(alpha: 0.2),
-          width: 1.5,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.1),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: child,
-    );
-  }
+  Widget build(BuildContext context) => FrostCard(
+    appearanceTarget: appearanceTarget,
+    padding: padding,
+    liquid: liquid,
+    child: child,
+  );
 }
 
 /// One square, generous typography and a quiet chart; no nested fixed heights.
 class VitalMetricCard extends StatelessWidget {
-  const VitalMetricCard(
-      {super.key, required this.data, required this.index, this.onTap});
+  const VitalMetricCard({
+    super.key,
+    required this.data,
+    required this.index,
+    this.onTap,
+    this.liquid = false,
+    this.transitionId,
+  });
   final Map<String, dynamic> data;
   final int index;
   final VoidCallback? onTap;
+  final bool liquid;
+
+  /// When set, changing this identity animates only the metric content.
+  final Object? transitionId;
+
   @override
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
@@ -225,55 +223,99 @@ class VitalMetricCard extends StatelessWidget {
     final color = index == 1
         ? moodTrendColor(moodValue)
         : index == 0
-            ? theme.primary
-            : index == 2
-                ? stressTrendColor(vitalDouble(data['stress'], 3))
-                : vitalColors[index];
+        ? theme.primary
+        : index == 2
+        ? stressTrendColor(vitalDouble(data['stress'], 3))
+        : vitalColors[index];
     final points = metricPoints(data, index);
+    final content = Column(
+      key: transitionId == null ? null : ValueKey(transitionId),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(
+              index == 1 ? moodTrendIcon(moodValue) : vitalIcons[index],
+              color: color,
+              size: 19,
+            ),
+            const SizedBox(width: 7),
+            Expanded(
+              child: Text(
+                vitalTitles[index],
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: theme.textStrong,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            Icon(Icons.chevron_right_rounded, color: theme.textFaint, size: 17),
+          ],
+        ),
+        const SizedBox(height: 9),
+        Text(
+          metricValue(data, index),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 23,
+            fontWeight: FontWeight.w700,
+            color: theme.textStrong,
+          ),
+        ),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 5),
+            child: VitalChart(
+              points: points,
+              color: color,
+              compact: true,
+              moodTrend: index == 1,
+              stressTrend: index == 2,
+            ),
+          ),
+        ),
+        Text(
+          metricNote(data, index),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 10, height: 1.4, color: theme.textWeak),
+        ),
+      ],
+    );
     return BouncyTap(
-        onTap: onTap ?? () {},
-        child: _VitalDataCard(
-            padding: const EdgeInsets.all(14),
-            child:
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                Icon(index == 1 ? moodTrendIcon(moodValue) : vitalIcons[index],
-                    color: color, size: 19),
-                const SizedBox(width: 7),
-                Expanded(
-                    child: Text(vitalTitles[index],
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                            color: theme.textStrong,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600))),
-                Icon(Icons.chevron_right_rounded,
-                    color: theme.textFaint, size: 17)
-              ]),
-              const SizedBox(height: 9),
-              Text(metricValue(data, index),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                      fontSize: 23,
-                      fontWeight: FontWeight.w700,
-                      color: theme.textStrong)),
-              Expanded(
-                  child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 5),
-                      child: VitalChart(
-                          points: points,
-                          color: color,
-                          compact: true,
-                          moodTrend: index == 1,
-                          stressTrend: index == 2))),
-              Text(metricNote(data, index),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                      fontSize: 10, height: 1.4, color: theme.textWeak)),
-            ])));
+      scaleAmount: TidePressScale.card,
+      onTap: onTap ?? () {},
+      child: _VitalDataCard(
+        liquid: liquid,
+        padding: const EdgeInsets.all(14),
+        // Fade the contents, not the glass: an opacity layer around the
+        // backdrop would prevent it from seeing the wallpaper mid-transition.
+        child: transitionId == null
+            ? content
+            : ClipRect(
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 450),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  transitionBuilder: (child, animation) => FadeTransition(
+                    opacity: animation,
+                    child: SlideTransition(
+                      position: Tween<Offset>(
+                        begin: const Offset(.2, 0),
+                        end: Offset.zero,
+                      ).animate(animation),
+                      child: child,
+                    ),
+                  ),
+                  child: content,
+                ),
+              ),
+      ),
+    );
   }
 }
 
@@ -460,6 +502,7 @@ class BotDataPage extends StatefulWidget {
 }
 
 class _BotDataPageState extends State<BotDataPage> {
+  final _scroll = ScrollController();
   Map<String, dynamic>? data;
   Object? error;
   Timer? timer;
@@ -473,6 +516,7 @@ class _BotDataPageState extends State<BotDataPage> {
   @override
   void dispose() {
     timer?.cancel();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -489,78 +533,147 @@ class _BotDataPageState extends State<BotDataPage> {
     }
   }
 
+  void _showDataExplanation(BuildContext anchorContext) {
+    unawaited(
+      showTidePopover<void>(
+        context: anchorContext,
+        width: 280,
+        builder: (context) {
+          final theme = TideTheme.of(context);
+          return Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '数据说明',
+                  style: TextStyle(
+                    color: theme.textStrong,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '点击或滑动曲线可以查看具体记录。\n\n'
+                  '身高保持稳定，体重与体温每日更新，平均心率、心情、压力和步数每小时更新。',
+                  style: TextStyle(
+                    color: theme.textWeak,
+                    height: 1.5,
+                    fontSize: 13,
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
-    return TideBackground(
-        child: Scaffold(
-            backgroundColor: Colors.transparent,
-            appBar: AppBar(
-                title: const Text('TA的数据'),
-                backgroundColor: Colors.transparent),
-            body: data == null
-                ? Center(
-                    child: error == null
-                        ? const CircularProgressIndicator()
-                        : TextButton(
-                            onPressed: load, child: const Text('读取失败，点击重试')))
-                : _VitalRefresh(
-                    onRefresh: load,
-                    child: ListView(
-                        addRepaintBoundaries: true,
-                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-                        children: [
-                          Text('${widget.botName} 的生活轨迹',
-                              style: TextStyle(
-                                  color: theme.textStrong,
-                                  fontSize: 24,
-                                  fontWeight: FontWeight.w700)),
-                          const SizedBox(height: 6),
-                          Text(
-                              '${data!['sleep'] is Map ? '正在休息' : '${data!['activity'] ?? '日常生活'}'} · 最近更新 ${vitalClock(vitalInt(data!['last_hour']) * 3600000)}',
-                              style: TextStyle(
-                                  color: theme.textWeak, fontSize: 12)),
-                          const SizedBox(height: 20),
-                          GridView.builder(
-                              addRepaintBoundaries: false,
-                              shrinkWrap: true,
-                              physics: const NeverScrollableScrollPhysics(),
-                              itemCount: 6,
-                              gridDelegate:
-                                  const SliverGridDelegateWithFixedCrossAxisCount(
-                                      crossAxisCount: 2,
-                                      mainAxisSpacing: 14,
-                                      crossAxisSpacing: 14,
-                                      childAspectRatio: 1),
-                              itemBuilder: (context, i) => VitalMetricCard(
-                                  data: data!,
-                                  index: i,
-                                  onTap: () => Navigator.push(
-                                      context,
-                                      MaterialPageRoute(
-                                          allowSnapshotting: false,
-                                          builder: (_) => VitalDetailPage(
-                                              botId: widget.botId,
-                                              botName: widget.botName,
-                                              index: i))))),
-                          const SizedBox(height: 20),
-                          _VitalDataCard(
-                              child: Text(
-                                  '睡眠、日程和心情共同构成TA的生活节奏。点击曲线可以查看具体记录。身高保持稳定，体重与体温每日更新，平均心率、心情、压力和步数每小时更新。',
-                                  style: TextStyle(
-                                      color: theme.textWeak,
-                                      height: 1.6,
-                                      fontSize: 12))),
-                        ]))));
+    return _VitalPage(
+      title: 'TA的数据',
+      scroll: _scroll,
+      builder: (inset) => data == null
+          ? Center(
+              child: error == null
+                  ? const CircularProgressIndicator()
+                  : TextButton(onPressed: load, child: const Text('读取失败，点击重试')),
+            )
+          : _VitalRefresh(
+              onRefresh: load,
+              controller: _scroll,
+              topInset: inset,
+              child: ListView(
+                addRepaintBoundaries: true,
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          '${widget.botName} 的生活轨迹',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: theme.textStrong,
+                            fontSize: 24,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      TidePopoverAnchor(
+                        builder: (anchorContext) => IconButton(
+                          tooltip: '数据说明',
+                          onPressed: () {
+                            TideHaptics.tap();
+                            _showDataExplanation(anchorContext);
+                          },
+                          icon: const Icon(Icons.error_outline_rounded),
+                          iconSize: 20,
+                          color: theme.textWeak,
+                          constraints: const BoxConstraints(
+                            minWidth: 44,
+                            minHeight: 40,
+                          ),
+                          padding: EdgeInsets.zero,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${data!['sleep'] is Map ? '正在休息' : '${data!['activity'] ?? '日常生活'}'} · 最近更新 ${vitalClock(vitalInt(data!['last_hour']) * 3600000)}',
+                    style: TextStyle(color: theme.textWeak, fontSize: 12),
+                  ),
+                  const SizedBox(height: 10),
+                  GridView.builder(
+                    addRepaintBoundaries: false,
+                    padding: EdgeInsets.zero,
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    itemCount: 6,
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 2,
+                          mainAxisSpacing: 14,
+                          crossAxisSpacing: 14,
+                          childAspectRatio: 1,
+                        ),
+                    itemBuilder: (context, i) => VitalMetricCard(
+                      data: data!,
+                      index: i,
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          allowSnapshotting: false,
+                          builder: (_) => VitalDetailPage(
+                            botId: widget.botId,
+                            botName: widget.botName,
+                            index: i,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+    );
   }
 }
 
 class VitalDetailPage extends StatefulWidget {
-  const VitalDetailPage(
-      {super.key,
-      required this.botId,
-      required this.botName,
-      required this.index});
+  const VitalDetailPage({
+    super.key,
+    required this.botId,
+    required this.botName,
+    required this.index,
+  });
   final String botId, botName;
   final int index;
   @override
@@ -568,6 +681,7 @@ class VitalDetailPage extends StatefulWidget {
 }
 
 class _VitalDetailPageState extends State<VitalDetailPage> {
+  final _scroll = ScrollController();
   Map<String, dynamic>? data, selected;
   int days = 7;
   String body = 'weight';
@@ -594,6 +708,7 @@ class _VitalDetailPageState extends State<VitalDetailPage> {
   @override
   void dispose() {
     timer?.cancel();
+    _scroll.dispose();
     _heightCtrl.dispose();
     _weightCtrl.dispose();
     _temperatureCtrl.dispose();
@@ -634,17 +749,14 @@ class _VitalDetailPageState extends State<VitalDetailPage> {
                     ? stressTrendColor(vitalDouble(data?['stress'], 3))
                     : vitalColors[i];
     if (data == null)
-      return TideBackground(
-          child: Scaffold(
-              backgroundColor: Colors.transparent,
-              appBar: AppBar(
-                  title: Text(vitalTitles[i]),
-                  backgroundColor: Colors.transparent),
-              body: Center(
+      return _VitalPage(
+              title: vitalTitles[i],
+              scroll: _scroll,
+              builder: (_) => Center(
                   child: error == null
                       ? const CircularProgressIndicator()
                       : TextButton(
-                          onPressed: load, child: const Text('读取失败，点击重试')))));
+                          onPressed: load, child: const Text('读取失败，点击重试'))));
     final points = metricPoints(data!, i, body: body, days: days);
     final samples = vitalList(data!['samples']);
     final clock = DateTime.now();
@@ -659,14 +771,13 @@ class _VitalDetailPageState extends State<VitalDetailPage> {
         .take(48)
         .toList();
     final values = points.map((p) => vitalDouble(p['value'])).toList();
-    return TideBackground(
-        child: Scaffold(
-            backgroundColor: Colors.transparent,
-            appBar: AppBar(
-                title: Text(vitalTitles[i]),
-                backgroundColor: Colors.transparent),
-            body: _VitalRefresh(
+    return _VitalPage(
+            title: vitalTitles[i],
+            scroll: _scroll,
+            builder: (inset) => _VitalRefresh(
                 onRefresh: load,
+                controller: _scroll,
+                topInset: inset,
                 child: ListView(
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 36),
                     children: [
@@ -786,13 +897,13 @@ class _VitalDetailPageState extends State<VitalDetailPage> {
                                               sleep = matches.first;
                                           }
                                         }))),
-                            const SizedBox(height: 12),
-                            text(
-                                selected == null
-                                    ? '点击或滑动曲线，查看时间与数值'
-                                    : '${vitalDate(selected!['time'])} ${vitalClock(selected!['time'])} · ${vitalDouble(selected!['value']).toStringAsFixed(1)}\n${selected!['note'] ?? ''}',
-                                size: 12,
-                                color: theme.textWeak)
+                            if (selected case final point?) ...[
+                              const SizedBox(height: 12),
+                              text(
+                                  '${vitalDate(point['time'])} ${vitalClock(point['time'])} · ${vitalDouble(point['value']).toStringAsFixed(1)}\n${point['note'] ?? ''}',
+                                  size: 12,
+                                  color: theme.textWeak),
+                            ],
                           ])),
                       const SizedBox(height: 14),
                       if (values.isNotEmpty)
@@ -875,7 +986,7 @@ class _VitalDetailPageState extends State<VitalDetailPage> {
                                                     : '${e['health']}')
                                   ])))
                       ]
-                    ]))));
+                    ])));
   }
 
   Widget stat(String title, String value) => Column(children: [
@@ -941,7 +1052,7 @@ class _VitalDetailPageState extends State<VitalDetailPage> {
       for (final e in segments)
         Padding(
             padding: const EdgeInsets.only(bottom: 8),
-            child: InkWell(
+            child: TideInkButton(
                 onTap: () => showSegment(e),
                 borderRadius: BorderRadius.circular(16),
                 child: _VitalDataCard(
@@ -1121,10 +1232,16 @@ class _VitalDetailPageState extends State<VitalDetailPage> {
   }
 
   Widget _buildEditableBodyCard(
-          TideTheme theme, BuildContext dialogContext, StateSetter refresh) =>
-      _VitalDataCard(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Row(children: [
+    TideTheme theme,
+    BuildContext dialogContext,
+    StateSetter refresh,
+  ) => _VitalDataCard(
+    appearanceTarget: 'dialog.form',
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          children: [
             Expanded(child: text('身体指标', size: 18)),
             IconButton(
                 tooltip: '取消',
@@ -1258,19 +1375,63 @@ class _VitalDetailPageState extends State<VitalDetailPage> {
       SleepTimeline(segments: segments, onSelect: showSegment);
 }
 
+class _VitalPage extends StatelessWidget {
+  const _VitalPage({
+    required this.title,
+    required this.scroll,
+    required this.builder,
+  });
+
+  final String title;
+  final ScrollController scroll;
+  final Widget Function(double topInset) builder;
+
+  @override
+  Widget build(BuildContext context) {
+    final floating = !TideTheme.of(context).usesMessagingLayout;
+    return TideBackground(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: floating
+            ? null
+            : AppBar(title: Text(title), backgroundColor: Colors.transparent),
+        body: floating
+            ? TideGlassIslandViewport(
+                header: TideGlassIslandHeader(
+                  title: title,
+                  scrollController: scroll,
+                  onBack: () => Navigator.maybePop(context),
+                ),
+                builder: builder,
+              )
+            : builder(0),
+      ),
+    );
+  }
+}
+
 /// An inset refresh header that moves with the content, without a floating disc.
 class _VitalRefresh extends StatelessWidget {
-  const _VitalRefresh({required this.onRefresh, required this.child});
+  const _VitalRefresh({
+    required this.onRefresh,
+    required this.child,
+    required this.controller,
+    required this.topInset,
+  });
   final Future<void> Function() onRefresh;
   final ListView child;
+  final ScrollController controller;
+  final double topInset;
 
   @override
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
     return CustomScrollView(
+      controller: topInset > 0 ? controller : null,
       physics:
           const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
       slivers: [
+        if (topInset > 0) SliverToBoxAdapter(child: SizedBox(height: topInset)),
         CupertinoSliverRefreshControl(
           onRefresh: onRefresh,
           refreshTriggerPullDistance: 90,

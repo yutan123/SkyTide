@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
+import 'chat_look_page.dart';
 import 'global_notice.dart';
 import 'theme.dart';
+import 'tide_glass_island.dart';
 import 'ui_components.dart';
 
 class InterfaceThemePage extends StatefulWidget {
@@ -68,25 +70,32 @@ class _InterfaceThemePageState extends State<InterfaceThemePage> {
     );
     final applied = preview.id == theme.interfaceTheme;
     final canApply = !applied || preview.id != 'default';
+    final floatingAppBar = theme.usesMessagingLayout
+        ? null
+        : TideGlassIslandHeader(
+            title: '界面风格',
+            toolbarHeight: kToolbarHeight,
+            onBack: () => Navigator.maybePop(context),
+          );
     return TideBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: AppBar(
-          title: const Text('界面风格'),
-          backgroundColor: Colors.transparent,
-          foregroundColor: theme.textStrong,
-          scrolledUnderElevation: 0,
-        ),
-        body: SafeArea(
+      child: TideIslandScaffold(
+        header:
+            floatingAppBar ??
+            AppBar(
+              title: const Text('界面风格'),
+              backgroundColor: Colors.transparent,
+              foregroundColor: theme.textStrong,
+              scrolledUnderElevation: 0,
+            ),
+        body: (topInset) => SafeArea(
           top: false,
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 440),
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+                padding: EdgeInsets.fromLTRB(20, topInset + 12, 20, 24),
                 children: [
                   FrostCard(
-                    liquid: true,
                     padding: const EdgeInsets.all(8),
                     child: Row(
                       children: [
@@ -160,7 +169,7 @@ class _InterfaceThemePageState extends State<InterfaceThemePage> {
                   ),
                   const SizedBox(height: 16),
                   FrostCard(
-                    liquid: true,
+                    key: ValueKey('interface-style-preview-${preview.id}'),
                     radius: 26,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -210,6 +219,31 @@ class _InterfaceThemePageState extends State<InterfaceThemePage> {
                                 : '应用此风格',
                           ),
                         ),
+                        if (preview.id == 'default') ...[
+                          const SizedBox(height: 8),
+                          OutlinedButton.icon(
+                            onPressed: _saving
+                                ? null
+                                : () async {
+                                    final applied = await Navigator.of(context)
+                                        .push<bool>(
+                                          MaterialPageRoute(
+                                            builder: (_) =>
+                                                const ChatLookPage(),
+                                          ),
+                                        );
+                                    if (mounted && applied == true) {
+                                      setState(() => _previewId = 'default');
+                                    }
+                                  },
+                            icon: const Icon(Icons.tune_rounded),
+                            label: const Text('自定义'),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: theme.onBackgroundStrong,
+                              minimumSize: const Size.fromHeight(46),
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),

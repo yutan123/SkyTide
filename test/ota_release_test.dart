@@ -49,6 +49,33 @@ void main() {
       );
     });
 
+    test(
+      'retains the legacy URL and adds unique safe routes in manifest order',
+      () {
+        final info = OtaRelease.fromManifest({
+          ...manifest,
+          'downloadUrls': [
+            manifest['downloadUrl'],
+            'https://second.example/a.apk',
+            'http://insecure.example/a.apk',
+            'https://user@unsafe.example/a.apk',
+            'https://third.example/a.apk',
+            'https://fourth.example/a.apk',
+          ],
+        })!;
+        expect(info.routes.map((url) => url.host), [
+          'example.com',
+          'second.example',
+          'third.example',
+          'fourth.example',
+        ]);
+        expect(
+          OtaRelease.fromManifest(info.toDownloadRecord())!.routes,
+          info.routes,
+        );
+      },
+    );
+
     test('rejects invalid update links', () {
       expect(
         () => OtaRelease.fromManifest({
@@ -65,7 +92,7 @@ void main() {
       expect(OtaReleasePicker.versionOf({'tag_name': 'v1.0.2+3'}), '1.0.2');
     });
 
-    test('accepts current and legacy release APK names', () {
+    test('only accepts the SkyTide APK name regardless of case', () {
       final urls = OtaReleasePicker.apkUrls({
         'assets': [
           {
@@ -73,7 +100,7 @@ void main() {
             'browser_download_url': 'https://example.com/other.apk',
           },
           {
-            'name': 'SkyTide.apk',
+            'name': 'SKYTIDE.APK',
             'browser_download_url': 'https://example.com/SkyTide.apk',
           },
         ],
@@ -91,7 +118,7 @@ void main() {
             ],
           ),
         ),
-        ['https://example.com/TideBot.apk'],
+        isEmpty,
       );
     });
 

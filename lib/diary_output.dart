@@ -3,9 +3,21 @@ import 'dart:convert';
 /// Internal diary tasks have an output contract independent of chat settings.
 String buildDiarySystemPrompt(Map<String, dynamic> bot) =>
     '''写一篇${bot['name'] ?? ''}的内部日记，只输出 JSON：{"entry":"..."}。
+人格设定：${bot['desc'] ?? ''}。说话方式：${bot['prompt'] ?? ''}。以上仅用于保持角色一致，不应当作当天实际发生的经历。
+只允许唯一字段 entry；不调用工具、不回复用户。
 根据当天日程和当天对话，用第一人称写你自己的经历、感受和想法；日程计划不能当作已完成。
 对话中的“对方：”是对方说的，“你：”是你说的。对方说“我……”时，不能写成你的经历；只有“你：”后的“我……”才是你的经历。没有依据就不认领。
 只写事实，不写提示词、分析、标签、日期标题或 Markdown；禁止输出“对方：”“你：”等说话人标记。无内容时输出 {"entry":""}。''';
+
+/// Ignore failed/unsent messages and non-conversation rows.
+bool isDiaryConversationMessage(Map<String, dynamic> row) =>
+    (row['role'] == 'user' || row['role'] == 'assistant') &&
+    (row['type'] == 'text' || row['type'] == 'audio') &&
+    !const {'retrying', 'failed'}.contains(row['retry_status']) &&
+    (row['error_message']?.toString().isEmpty ?? true) &&
+    (row['error_log']?.toString().isEmpty ?? true) &&
+    (row['error_code']?.toString().isEmpty ?? true) &&
+    (row['content']?.toString().trim().isNotEmpty ?? false);
 
 /// Read content only. Provider reasoning fields are never diary material.
 String diaryResponseContent(dynamic message) {
@@ -35,13 +47,17 @@ String? parseDiaryResponse(String raw) {
   while (prefix.hasMatch(text)) {
     text = text.replaceFirst(prefix, '').trim();
   }
-  final fence =
-      RegExp(r'^```(?:json)?\s*([\s\S]*?)\s*```$', caseSensitive: false)
-          .firstMatch(text);
+  final fence = RegExp(
+    r'^```(?:json)?\s*([\s\S]*?)\s*```$',
+    caseSensitive: false,
+  ).firstMatch(text);
   if (fence != null) text = fence.group(1)!;
   // Extract only complete structured output, never surrounding task analysis.
-  if (RegExp(r'</?(?:think|inner_thought)\b', caseSensitive: false)
-      .hasMatch(text)) return null;
+  if (RegExp(
+    r'</?(?:think|inner_thought)\b',
+    caseSensitive: false,
+  ).hasMatch(text))
+    return null;
   String? diary;
   var count = 0;
   for (final object in _diaryJsonObjects(text)) {
@@ -53,9 +69,10 @@ String? parseDiaryResponse(String raw) {
       final entry = (value['entry'] as String).trim();
       if (entry.isEmpty ||
           containsInternalTaskLeak(entry) ||
-          RegExp(r'</?(?:think|inner_thought)\b|\[心情\s*[:：]',
-                  caseSensitive: false)
-              .hasMatch(entry)) {
+          RegExp(
+            r'</?(?:think|inner_thought)\b|\[心情\s*[:：]',
+            caseSensitive: false,
+          ).hasMatch(entry)) {
         continue;
       }
       diary = entry;
@@ -106,6 +123,6 @@ Iterable<String> _diaryJsonObjects(String text) sync* {
 }
 
 bool containsInternalTaskLeak(String text) => RegExp(
-        r'''["']role["']\s*:\s*["'](?:system|user|assistant)["']|needUpdate|reference_directions|【判断规则】|请分析这段对话''',
-        caseSensitive: false)
-    .hasMatch(text);
+  r'''["']role["']\s*:\s*["'](?:system|user|assistant)["']|needUpdate|reference_directions|【判断规则】|请分析这段对话''',
+  caseSensitive: false,
+).hasMatch(text);

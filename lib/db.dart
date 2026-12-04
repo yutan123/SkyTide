@@ -1,4 +1,8 @@
+import 'bot_state.dart';
+import 'chat_look.dart';
+import 'reply_display_metadata.dart';
 import 'plugin_backup_data.dart';
+import 'plugin_failure_store.dart';
 import 'model_credentials.dart';
 import 'user_profile_changes.dart';
 import 'proactive_request_gate.dart';
@@ -9,6 +13,7 @@ import 'media_storage_service.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -300,7 +305,7 @@ class DBManager {
       );
       if (result.isEmpty) return true;
       final stored = int.tryParse(result.first['value']?.toString() ?? '') ?? 0;
-      return stored < 36; // 36：修复旧库通话时间字段和卡片关联字段
+      return stored < 37; // 37：添加独立的回复显示元数据
     } catch (_) {
       return true; // kv_store 不存在时需要修复
     }
@@ -315,7 +320,7 @@ class DBManager {
       ''');
       await db.insert('kv_store', {
         'key': 'schema_repair_version',
-        'value': '36',
+        'value': '37',
       }, conflictAlgorithm: ConflictAlgorithm.replace);
     } catch (error) {
       print('[db] mark schema repaired failed: $error');
@@ -390,6 +395,7 @@ class DBManager {
         'reply_to_id': 'TEXT',
         'reply_group_id': 'TEXT',
         'sources_json': 'TEXT',
+        ReplyDisplayMetadata.column: 'TEXT',
         'timestamp': 'INTEGER',
         'inner_thought': 'TEXT',
         'call_id': 'TEXT',
@@ -512,6 +518,8 @@ class DBManager {
         await db.execute('PRAGMA secure_delete = ON');
       },
       onOpen: (db) async {
+        await db.execute(PluginFailureStore.schema);
+        await db.execute(PluginFailureStore.index);
         await _createSkillTables(db);
         await MediaStorageService.ensureSchema(db);
         await db.execute(
@@ -520,6 +528,7 @@ class DBManager {
         await _ensureColumns(db, 'mcp_servers', const {
           'description': "TEXT NOT NULL DEFAULT ''",
           'service_description': "TEXT NOT NULL DEFAULT ''",
+          'require_tool_approval': 'INTEGER NOT NULL DEFAULT 0',
         });
         // 只在首次打开或版本变更时执行完整修复，避免每次启动重复检查
         final needsRepair = await _shouldRepairSchema(db);
@@ -531,6 +540,12 @@ class DBManager {
         } else {
           await _ensureVoiceCallStorage(db);
         }
+        await _ensureColumns(db, 'stickers', const {
+          'enabled': 'INTEGER NOT NULL DEFAULT 1',
+        });
+        await _ensureColumns(db, 'memories', const {
+          'enabled': 'INTEGER NOT NULL DEFAULT 1',
+        });
         await _ensureColumns(db, 'skills', const {'bot_scope': 'TEXT'});
         await _ensureColumns(db, 'mcp_servers', const {'bot_scope': 'TEXT'});
         final normalized = await db.query(
@@ -1299,12 +1314,42 @@ class DBManager {
 
   Future<List<Map<String, dynamic>>> queryPlugins() async =>
       (await database).query('plugins', orderBy: 'updated_at DESC');
-  Future<void> savePlugin(Map<String, dynamic> plugin) async => (await database)
-      .insert('plugins', plugin, conflictAlgorithm: ConflictAlgorithm.replace);
-  Future<void> setPluginEnabled(String id, bool enabled) async =>
-      (await database).update(
+  Future<void> savePlugin(
+    Map<String, dynamic> plugin, {
+    String? marketSource,
+  }) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      final id = plugin['id'];
+      final updated = await txn.update(
         'plugins',
-        {'enabled': enabled ? 1 : 0},
+        plugin,
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+      if (updated == 0) await txn.insert('plugins', plugin);
+      final key = 'plugin_market_source_$id';
+      if (marketSource == null) {
+        await txn.delete('kv_store', where: 'key = ?', whereArgs: [key]);
+      } else {
+        await txn.insert('kv_store', {
+          'key': key,
+          'value': marketSource,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+    });
+  }
+
+  Future<void> setPluginEnabled(
+    String id,
+    bool enabled, {
+    String? manifestJson,
+  }) async => (await database).update(
+        'plugins',
+        {
+          'enabled': enabled ? 1 : 0,
+          if (manifestJson != null) 'manifest_json': manifestJson,
+        },
         where: 'id = ?',
         whereArgs: [id],
       );
@@ -1406,10 +1451,22 @@ class DBManager {
 
   Future<void> saveMcpTools(
     String serverId,
-    List<Map<String, dynamic>> tools,
-  ) async {
+    List<Map<String, dynamic>> tools, {
+    bool requireApproval = false,
+    String? expectedUrl,
+  }) async {
     final db = await database;
     await db.transaction((txn) async {
+      final server = (await txn.query(
+        'mcp_servers',
+        where: 'id = ?',
+        whereArgs: [serverId],
+        limit: 1,
+      )).firstOrNull;
+      if (server == null || (expectedUrl != null && server['url'] != expectedUrl)) {
+        throw StateError('MCP server changed');
+      }
+      final safeDefault = requireApproval || server['require_tool_approval'] == 1 ? 0 : 1;
       final previous = <String, int>{
         for (final row in await txn.query(
           'mcp_tools',
@@ -1434,13 +1491,16 @@ class DBManager {
           'name': name,
           'description': tool['description']?.toString() ?? '',
           'schema_json': jsonEncode(tool['inputSchema'] ?? {'type': 'object'}),
-          'enabled': previous[name] ?? 1,
+          'enabled': previous[name] ?? safeDefault,
           'discovered_at': now,
         }, conflictAlgorithm: ConflictAlgorithm.replace);
       }
       await txn.update(
         'mcp_servers',
-        {'status': 'connected', 'error': null, 'updated_at': now},
+        {
+          'status': 'connected', 'error': null, 'updated_at': now,
+          if (requireApproval) 'require_tool_approval': 1,
+        },
         where: 'id = ?',
         whereArgs: [serverId],
       );
@@ -1697,6 +1757,58 @@ class DBManager {
   }
 
   // ================= 消息流管理 =================
+  Future<Map<String, dynamic>?> getMessageReplyUsage(
+    String botId,
+    String messageId,
+  ) async {
+    final db = await database;
+    final rows = await db.rawQuery('''
+      SELECT tail.reply_display_json
+      FROM chat_history target JOIN chat_history tail
+      ON tail.bot_id = target.bot_id AND
+        (tail.id = target.id OR tail.reply_group_id = target.reply_group_id)
+      WHERE target.bot_id = ? AND target.id = ? AND target.role = 'assistant'
+        AND tail.role = 'assistant' AND tail.reply_display_json IS NOT NULL
+      ORDER BY tail.timestamp DESC LIMIT 1
+    ''', [botId, messageId]);
+    if (rows.isEmpty) return null;
+    final usage = ReplyDisplayMetadata.decode(
+      rows.first[ReplyDisplayMetadata.column],
+    )['usage'];
+    return usage is Map<String, dynamic> ? usage : null;
+  }
+
+  Future<void> deleteReplyFooter({
+    required String botId,
+    required String messageId,
+    required String expectedDisplay,
+    required int footerIndex,
+  }) async {
+    final metadata = ReplyDisplayMetadata.decode(expectedDisplay);
+    final footers = metadata['footers'];
+    if (footers is! List || footerIndex < 0 || footerIndex >= footers.length) {
+      return;
+    }
+    footers.removeAt(footerIndex);
+    if (footers.isEmpty) metadata.remove('footers');
+    final db = await database;
+    // Only remove the entry the user saw; another edit may have shifted indexes.
+    final updated = await db.update(
+      'chat_history',
+      {
+        ReplyDisplayMetadata.column: metadata.isEmpty
+            ? null
+            : jsonEncode(metadata),
+      },
+      where:
+          'id = ? AND bot_id = ? AND role = ? AND ${ReplyDisplayMetadata.column} = ?',
+      whereArgs: [messageId, botId, 'assistant', expectedDisplay],
+    );
+    if (updated != 0) {
+      await _publishMessageEvent(messageId, ChatEventType.replyDisplayUpdated);
+    }
+  }
+
   Future<void> updateMessageContent(String id, String content) async {
     final db = await database;
     await db.update(
@@ -1887,6 +1999,7 @@ class DBManager {
           length(CAST(COALESCE(file_path, '') AS BLOB)) +
           length(CAST(COALESCE(error_log, '') AS BLOB)) +
           length(CAST(COALESCE(sources_json, '') AS BLOB)) +
+          length(CAST(COALESCE(reply_display_json, '') AS BLOB)) +
           length(CAST(COALESCE(id, '') AS BLOB)) +
           length(CAST(COALESCE(bot_id, '') AS BLOB)) +
           length(CAST(COALESCE(role, '') AS BLOB)) +
@@ -2103,11 +2216,18 @@ class DBManager {
   }
 
   // ================= 表情包素材池 =================
-  Future<List<Map<String, dynamic>>> queryStickers({String? emotion}) async {
+  Future<List<Map<String, dynamic>>> queryStickers({
+    String? emotion,
+    bool includeDisabled = false,
+  }) async {
     final db = await database;
     return db.query(
       'stickers',
-      where: emotion == null ? null : 'emotion = ?',
+      where: [
+        if (emotion != null) 'emotion = ?',
+        if (!includeDisabled) 'enabled = 1',
+        if (emotion == null && includeDisabled) '1 = 1',
+      ].join(' AND '),
       whereArgs: emotion == null ? null : [emotion],
       orderBy: 'created_at DESC',
     );
@@ -2217,6 +2337,8 @@ class DBManager {
   Future<Map<String, String>> readStartupAppearance() =>
       readPlainSettings(const [
         'interface_theme',
+        ChatLook.storageKey,
+        ChatLook.draftStorageKey,
         'theme_color',
         'theme_mode',
         'global_background_image',
@@ -2224,6 +2346,49 @@ class DBManager {
         'global_background_opacity',
         'enable_liquid_glass',
       ]);
+
+  Future<void> applySkyTideChatLook(ChatLook look) async {
+    final db = await database;
+    final encoded = look.encode();
+    await db.transaction((txn) async {
+      for (final entry in {
+        'interface_theme': 'default',
+        ChatLook.storageKey: encoded,
+        ChatLook.draftStorageKey: encoded,
+      }.entries) {
+        await txn.insert('kv_store', {
+          'key': entry.key,
+          'value': entry.value,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+    });
+  }
+
+  Future<bool> saveDailyQuote(String botId, String date, String text, {required String lease}) async {
+    final db = await database;
+    return db.transaction((txn) async {
+      if (!await _canPublishGeneration(txn, 'quote_$botId:$date', lease,
+          'daily_quote_generation_enabled', botId)) return false;
+      final previous = await txn.query('kv_store',
+          columns: ['value'], where: 'key = ?', whereArgs: ['quote_date_$botId']);
+      final parts = previous.firstOrNull?['value']?.toString().split('-');
+      if (parts != null && parts.length == 3) {
+        final normalized = parts.map((part) => part.padLeft(2, '0')).join('-');
+        if (normalized.compareTo(date) > 0) return false;
+      }
+      for (final entry in {
+        'quote_date_$botId': date,
+        'quote_text_$botId': text,
+        'quote_text_${botId}_$date': text,
+      }.entries) {
+        await txn.insert('kv_store', {
+          'key': entry.key,
+          'value': entry.value,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+      return true;
+    });
+  }
 
   Future<Map<String, String>> readPlainSettings(List<String> keys) async {
     if (keys.isEmpty) return const {};
@@ -2483,6 +2648,7 @@ class DBManager {
             'reply_to_id': reply.isEmpty ? null : 'import_${base}_id_$reply',
             'reply_group_id': item['reply_group_id'],
             'sources_json': item['sources_json'],
+            ReplyDisplayMetadata.column: item[ReplyDisplayMetadata.column],
             'timestamp': timestamp,
           });
           count++;
@@ -3003,6 +3169,8 @@ class DBManager {
   }
 
   // 查询记忆 (memories 表)
+  // Legacy backups may still contain an enabled column; it no longer gates
+  // a personal world-book entry. Deletion and expiry still apply.
   Future<List<Map<String, dynamic>>> queryMemories(
     String botId, {
     String? type,
@@ -3011,7 +3179,9 @@ class DBManager {
   }) async {
     final db = await database;
     final now = DateTime.now().millisecondsSinceEpoch;
-    final whereParts = <String>['bot_id = ?', 'COALESCE(is_deleted, 0) = 0'];
+    final whereParts = <String>[
+      'bot_id = ?', 'COALESCE(is_deleted, 0) = 0',
+    ];
     final whereArgs = <dynamic>[botId];
     if (type != null) {
       whereParts.add('type = ?');
@@ -3132,6 +3302,30 @@ class DBManager {
       where: 'bot_id = ? AND date_key = ?',
       whereArgs: [botId, dateKey],
     );
+  }
+
+  Future<bool> saveGeneratedDiary({
+    required String botId,
+    required String dateKey,
+    required String content,
+    required String lease,
+  }) async {
+    final db = await database;
+    return db.transaction((txn) async {
+      if (!await _canPublishGeneration(txn, 'diary_${botId}_$dateKey', lease,
+          'diary_generation_enabled', botId)) return false;
+      final now = DateTime.now().millisecondsSinceEpoch;
+      // Automatic backfill must not overwrite a diary written meanwhile.
+      await txn.insert('bot_diaries', {
+        'id': 'diary_${botId}_$dateKey',
+        'bot_id': botId,
+        'date_key': dateKey,
+        'content': content.trim(),
+        'created_at': now,
+        'updated_at': now,
+      }, conflictAlgorithm: ConflictAlgorithm.ignore);
+      return true;
+    });
   }
 
   Future<void> upsertDiary({
@@ -3259,7 +3453,22 @@ class DBManager {
     );
   }
 
-  Future<bool> claimBackgroundJob(
+  Future<bool> _canPublishGeneration(
+    Transaction txn, String key, String token, String enabledKey, String botId,
+  ) async {
+    final rows = await txn.query('kv_store',
+        where: 'key IN (?, ?)', whereArgs: ['job_lease_$key', enabledKey]);
+    final values = {for (final row in rows) row['key']: row['value']};
+    final until = int.tryParse(token.split(':').first) ?? 0;
+    if (values['job_lease_$key'] != token ||
+        until <= DateTime.now().millisecondsSinceEpoch ||
+        values[enabledKey] == 'false') return false;
+    final bots = await txn.query('bots', columns: ['is_disabled'],
+        where: 'id = ?', whereArgs: [botId]);
+    return bots.isNotEmpty && !isBotDisabled(bots.first['is_disabled']);
+  }
+
+  Future<String?> claimBackgroundJob(
     String key, {
     Duration lease = const Duration(minutes: 30),
   }) async {
@@ -3273,18 +3482,29 @@ class DBManager {
       );
       final until = rows.isEmpty
           ? 0
-          : int.tryParse(rows.first['value']?.toString() ?? '') ?? 0;
-      if (until > now) return false;
+          : int.tryParse(rows.first['value'].toString().split(':').first) ?? 0;
+      if (until > now) return null;
+      final token = '${now + lease.inMilliseconds}:$now:${Random.secure().nextInt(1 << 32)}';
       await txn.insert('kv_store', {
         'key': 'job_lease_$key',
-        'value': '${now + lease.inMilliseconds}',
+        'value': token,
       }, conflictAlgorithm: ConflictAlgorithm.replace);
-      return true;
+      return token;
     });
   }
 
-  Future<void> releaseBackgroundJob(String key) async {
-    await setKV('job_lease_$key', '0');
+  Future<void> releaseBackgroundJob(
+    String key,
+    String token, {
+    Duration? cooldown,
+  }) async {
+    final db = await database;
+    await db.update(
+      'kv_store',
+      {'value': cooldown == null ? '0' : '${DateTime.now().add(cooldown).millisecondsSinceEpoch}'},
+      where: 'key = ? AND value = ?',
+      whereArgs: ['job_lease_$key', token],
+    );
   }
 
   Future<List<String>> memoryCategories() async {

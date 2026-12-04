@@ -4,14 +4,41 @@ class OtaRelease {
     required this.releaseNotes,
     required this.downloadUrl,
     this.versionCode,
+    this.mirrors = const [],
   });
 
   final String versionName;
   final String releaseNotes;
   final Uri downloadUrl;
   final int? versionCode;
+  final List<Uri> mirrors;
 
-  static OtaRelease? fromManifest(Object? data) {
+  static const _assetPrefix = '/yutan123/SkyTide/releases/download/';
+
+  List<Uri> get routes {
+    final result = <Uri>{downloadUrl, ...mirrors};
+    final path = downloadUrl.path;
+    if (downloadUrl.host == 'github.com' && path.startsWith(_assetPrefix)) {
+      result.add(Uri.https('download.skytide.asia', '/github.com$path'));
+    } else if (downloadUrl.host == 'download.skytide.asia' &&
+        path.startsWith('/github.com$_assetPrefix')) {
+      result.add(Uri.https('github.com', path.substring('/github.com'.length)));
+    }
+    return result.take(8).toList(growable: false);
+  }
+
+  Map<String, Object?> toDownloadRecord() => {
+    'versionName': versionName,
+    'versionCode': versionCode,
+    'releaseNotes': releaseNotes,
+    'downloadUrl': downloadUrl.toString(),
+    'downloadUrls': routes.map((url) => url.toString()).toList(),
+  };
+
+  static OtaRelease? fromManifest(
+    Object? data, {
+    bool allowMissingCode = false,
+  }) {
     if (data is! Map<String, dynamic>) {
       throw const FormatException('无效的 OTA 清单');
     }
@@ -23,8 +50,11 @@ class OtaRelease {
       return null;
     }
     final uri = url is String ? httpsUrl(url) : null;
-    if (code is! int ||
-        code < 1 ||
+    final multiple = data['downloadUrls'];
+    final mirrors = multiple is List
+        ? multiple.take(8).whereType<String>().map(httpsUrl).whereType<Uri>()
+        : const <Uri>[];
+    if ((code == null ? !allowMissingCode : code is! int || code < 1) ||
         name is! String ||
         name.trim().isEmpty ||
         uri == null ||
@@ -33,9 +63,10 @@ class OtaRelease {
     }
     return OtaRelease(
       versionName: name.trim(),
-      versionCode: code,
+      versionCode: code as int?,
       downloadUrl: uri,
       releaseNotes: notes.trim(),
+      mirrors: mirrors.toList(),
     );
   }
 
@@ -73,7 +104,7 @@ class OtaReleasePicker {
     for (final raw in assets.whereType<Map>()) {
       final name = raw['name']?.toString() ?? '';
       final url = raw['browser_download_url']?.toString() ?? '';
-      if (const {'skytide.apk', 'tidebot.apk'}.contains(name.toLowerCase()) &&
+      if (name.toLowerCase() == 'skytide.apk' &&
           OtaRelease.httpsUrl(url) != null) {
         urls.add(url.trim());
       }

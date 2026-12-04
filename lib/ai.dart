@@ -1,6 +1,11 @@
 import 'builtin_generation_settings.dart';
 import 'chat_api_endpoint.dart';
+import 'chat_model_selection.dart';
+import 'platform_editor.dart';
+import 'builtin_platform_editor.dart';
+import 'platform_editor_form.dart';
 import 'plugin_service.dart';
+import 'plugin_reply_draft.dart';
 import 'proactive_request_gate.dart';
 import 'native_background_coordinator.dart';
 import 'global_notice.dart';
@@ -32,6 +37,8 @@ import 'bot_image_request.dart';
 import 'user_image_edit_tool.dart';
 
 import 'dart:async';
+import 'reply_display_metadata.dart';
+import 'reply_usage.dart';
 import 'dart:convert';
 import 'request_prompt_features.dart';
 import 'dart:io';
@@ -44,7 +51,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'db.dart';
 import 'holiday_calendar_service.dart';
 import 'message_delivery_service.dart';
-import 'future_task_scheduler.dart';
 import 'life_schedule_service.dart';
 import 'media_preprocessor.dart';
 import 'video_processing_service.dart';
@@ -259,11 +265,18 @@ class AIManager {
     bool useJarvis = false,
     AICancellationToken? cancellationToken,
     bool deferPluginDelivery = false,
+    bool showInnerThoughtFirst = false,
+    bool nativeOwnsDelivery = false,
     void Function(Map<String, dynamic> message)? onToolProgress,
     void Function(String delta)? onDelta,
     void Function()? onPreviewReset,
   }) async {
-    final activity = task == AIRequestTask.chat && !diaryTask && !quoteTask
+    assert(!nativeOwnsDelivery || !persistResponse);
+    final activity =
+        !nativeOwnsDelivery &&
+            task == AIRequestTask.chat &&
+            !diaryTask &&
+            !quoteTask
         ? await ProactiveRequestGate.begin(await DBManager().database, botId)
         : null;
     if (activity != null) {
@@ -325,31 +338,14 @@ class AIManager {
               forceSingleReply = true;
             }
             final prefs = await SharedPreferences.getInstance();
-            const primaryLocal = '';
-            const backupLocal = '';
-            final backupRemote = (prefs.getString('backup_model_$botId') ?? '')
-                .trim();
-            final matchingBots = (await DBManager().getAllBots())
-                .where((bot) => bot['id']?.toString() == botId)
-                .toList();
-            final primaryRemote = matchingBots.isEmpty
-                ? ''
-                : (matchingBots.first['chat_model']?.toString().trim() ?? '');
-            // 首次严格使用主模型；失败后优先使用备用模型，再给备用模型一次重试。
-            // 过去主模型是远程时 provider 被错误置空，导致永远落到列表第一个服务商。
-            final primary = {'local': primaryLocal, 'provider': primaryRemote};
-            final backup = {'local': backupLocal, 'provider': backupRemote};
-            bool configured(Map<String, String> candidate) =>
-                candidate['local']!.isNotEmpty ||
-                candidate['provider']!.isNotEmpty;
-            // Never attempt an empty primary. A configured backup must be usable even
-            // when the bot has no primary model selected.
-            final attempts = <Map<String, String>>[
-              if (configured(primary)) primary,
-              if (configured(backup) &&
-                  backup['provider'] != primary['provider'])
-                backup,
-            ];
+            // Other Flutter engines share settings, not the preferences cache.
+            await prefs.reload();
+            final bot = await DBManager().getBotById(botId);
+            if (bot == null) return {'error': '系统异常：生命体档案丢失'};
+            final attempts = configuredChatProviderIds(
+              bot,
+              prefs.getString('backup_model_$botId'),
+            );
             if (attempts.isEmpty) {
               return {'error': '未配置聊天模型，请先在角色设置中选择聊天或备用模型'};
             }
@@ -368,6 +364,10 @@ class AIManager {
                 task == AIRequestTask.chat && !diaryTask && !quoteTask
                 ? await PluginService.instance.takePrompts(botId)
                 : (persistent: '', once: '');
+            final replyInterceptors =
+                (persistResponse || nativeOwnsDelivery) && !task.internal
+                ? await PluginService.instance.replyInterceptors(botId)
+                : const <String>[];
             try {
               Map<String, dynamic>? lastFailure;
               var attempted = 0;
@@ -415,6 +415,10 @@ class AIManager {
                     // 不要为了备用重试延迟主请求的 SSE：此前首两次被强制关闭流式，
                     // 部分服务商在非流式模式下长期不返回，聊天室最终只看到超时。
                     onDelta: onDelta,
+                    showInnerThoughtFirst: showInnerThoughtFirst,
+                    replyInterceptors: replyInterceptors,
+                    collectReplyMetadata:
+                        (persistResponse || nativeOwnsDelivery) && !task.internal,
                     onPreviewReset: onPreviewReset,
                     onToolProgress: onToolProgress == null
                         ? null
@@ -423,8 +427,7 @@ class AIManager {
                             onToolProgress(row);
                           },
                     onToolExecutionStarted: () => toolChainStarted = true,
-                    forcedLocalId: candidate['local']!,
-                    forcedProviderId: candidate['provider']!,
+                    providerId: candidate,
                   );
                   if (result['success'] == true) {
                     if (vitalTracked)
@@ -439,7 +442,9 @@ class AIManager {
                   final code =
                       int.tryParse(result['error_code']?.toString() ?? '') ?? 0;
                   final retryable =
-                      result['error_code']?.toString() == 'network' ||
+                      result['error_code'] == 'provider_missing' ||
+                      result['error_code'] == 'network' ||
+                      code == 402 ||
                       code == 408 ||
                       code == 429 ||
                       code >= 500;
@@ -629,6 +634,7 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
   Future<String> _jarvisAdvice({
     required Map bot,
     required String botId,
+    required String replyProviderId,
     required String text,
     required List<Map<String, dynamic>> history,
     required String profileContext,
@@ -642,10 +648,9 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
       cancellationToken?.throwIfCancelled();
       final prefs = await SharedPreferences.getInstance();
       final selected = (prefs.getString('jarvis_model_$botId') ?? '').trim();
-      final providerId = selected.isNotEmpty
-          ? selected
-          : (bot['chat_model']?.toString().trim() ?? '');
-      if (providerId.isEmpty) return '';
+      // An explicit advisor stays independent. Otherwise follow this reply
+      // attempt, including when it has already switched to the backup.
+      final providerId = selected.isNotEmpty ? selected : replyProviderId;
       final provider = await DBManager().getChatProviderById(providerId);
       if (provider == null) return '';
       var modelName = (provider['model'] as String? ?? '').trim();
@@ -956,11 +961,13 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
     bool useJarvis = false,
     AICancellationToken? cancellationToken,
     void Function(String delta)? onDelta,
+    required bool showInnerThoughtFirst,
+    required List<String> replyInterceptors,
+    required bool collectReplyMetadata,
     void Function()? onPreviewReset,
     required void Function() onToolExecutionStarted,
     void Function(Map<String, dynamic> message)? onToolProgress,
-    String forcedLocalId = '',
-    String forcedProviderId = '',
+    required String providerId,
   }) async {
     http.Client? responseClient;
     void Function()? cancelResponse;
@@ -979,10 +986,8 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
         : 0;
 
     cancellationToken?.throwIfCancelled();
-    final bots = await db.getAllBots().timeout(const Duration(seconds: 8));
-
-    final bot = bots.firstWhere((b) => b['id'] == botId, orElse: () => {});
-    if (bot.isEmpty) return {'error': '系统异常：生命体档案丢失'};
+    final bot = await db.getBotById(botId).timeout(const Duration(seconds: 8));
+    if (bot == null) return {'error': '系统异常：生命体档案丢失'};
     if (isBotDisabled(bot['is_disabled'])) {
       return {'success': true, 'silent': true, 'reply': ''};
     }
@@ -993,24 +998,16 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
         voiceEnabled &&
         ttsModel.isNotEmpty &&
         Random.secure().nextInt(100) < voiceChance;
-    // 提取该 bot 配置的 provider id（存在 bots.chat_model 字段，由聊天室设置弹窗写入）
-    // A newly added provider is usable immediately. Only fill an empty model;
-    // never overwrite a deliberate per-bot choice.
-    var providerId = forcedProviderId.isNotEmpty
-        ? forcedProviderId
-        : (bot['chat_model']?.toString().trim() ?? '');
-    print('[ai] resolve bot=$botId configured_provider=$providerId');
     AppLogService.instance.add('AI', '解析机器人 $botId，provider=$providerId');
-    if (providerId.isEmpty) {
-      final providers = await db.queryChatProviders();
-      if (providers.isEmpty) return {'error': '未配置引擎中枢，请先在 API 设置中添加模型'};
-      providerId = providers.first['id']?.toString() ?? '';
-      if (providerId.isEmpty) return {'error': '模型配置无效，请检查 API 设置'};
-      await db.updateBot(botId, {'chat_model': providerId});
-    }
-    // 优先用统一的聊天链路读取，兼容 API 设置页的 provider_list
     final provider = await db.getChatProviderById(providerId);
-    if (provider == null) return {'error': '映射的模型已被删除，请重新配置'};
+    if (provider == null) {
+      return {
+        'error': '映射的模型已被删除，请重新配置',
+        'error_code': 'provider_missing',
+      };
+    }
+    final streamResponse =
+        onDelta != null || task == AIRequestTask.proactiveChat;
     final cachePolicy = ChatProviderCache.resolve(provider);
     final useGptStableHistory =
         task == AIRequestTask.chat && cachePolicy == ChatProviderCache.gpt;
@@ -1043,6 +1040,21 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
     ChatFileTransport? requestFileTransport;
     var messages = <Map<String, dynamic>>[];
     var tools = <Map<String, dynamic>>[];
+    final innerThoughtEnabled = shouldIncludeInnerThought(
+      task: task,
+      isVoiceCall: isVoiceCall,
+      settingEnabled:
+          !task.internal && await db.getKV('inner_thought_enabled') == 'true',
+    );
+    // The provider may put the thought after some body text, even within the
+    // same chunk. Keep SSE enabled, but let the foreground queue reveal the
+    // complete reply in order instead of publishing speculative body text.
+    // An interceptor must also see the draft before any public preview.
+    final holdBodyPreview =
+        replyInterceptors.isNotEmpty ||
+        (showInnerThoughtFirst && innerThoughtEnabled);
+    final previewDelta = holdBodyPreview ? null : onDelta;
+    if (holdBodyPreview) onPreviewReset?.call();
     if (task.internal) {
       final context = <String>[];
       if (task.needsHistory) {
@@ -1143,12 +1155,16 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
           : '\n$coreSettings';
 
       final recentMemories = recentOrdinaryMemories(allMemories);
+      final proactiveRules = task == AIRequestTask.proactiveChat
+          ? additionalProactiveRules(allMemories, recent: recentMemories)
+          : <Map<String, dynamic>>[];
+      final proactiveRuleContext = proactiveRuleReference(proactiveRules);
       final conversationForMatch = memoryConversationQuery(text, history);
       final matchedMemories = activeGame == null
           ? await MemoryRetrievalService.instance.search(
               botId,
               conversationForMatch,
-              exclude: recentMemories,
+              exclude: [...recentMemories, ...proactiveRules],
               limit: 5,
               semanticQuery: text,
             )
@@ -1157,7 +1173,7 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
       if (activeGame == null) {
         AppLogService.instance.add(
           'MEMORY',
-          '记忆注入 recent=${recentMemories.map((r) => r['id']).toList()} matched=${matchedMemories.map(memoryIdentity).toList()}',
+          '记忆注入 recent=${recentMemories.map((r) => r['id']).toList()} rules=${proactiveRules.map(memoryIdentity).toList()} matched=${matchedMemories.map(memoryIdentity).toList()}',
         );
       }
       stickerEmotions = allowTools && allowStickers
@@ -1252,17 +1268,17 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
               db,
               botId: botId,
               includeEmotion: true,
+              platformEditing: task == AIRequestTask.chat && !diaryTask &&
+                  !quoteTask && !isVoiceCall && activeGame == null &&
+                  onDelta != null && platformEditorInForeground &&
+                  await BuiltinPlatformEditor.enabled(),
               allowSticker: stickerEmotions.isNotEmpty,
               stickerTypes: stickerEmotions.toSet(),
             )
           : const <Map<String, dynamic>>[];
       final features = RequestPromptFeatures(
         tools: tools,
-        innerThought: shouldIncludeInnerThought(
-          task: task,
-          isVoiceCall: isVoiceCall,
-          settingEnabled: await db.getKV('inner_thought_enabled') == 'true',
-        ),
+        innerThought: innerThoughtEnabled,
       );
       final toolContext = allowTools
           ? await _buildToolContext(
@@ -1289,7 +1305,6 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
       );
 
       // 通话模式独立控制，生活状态等附加提示不能关闭普通聊天的独白。
-      final innerThoughtEnabled = features.innerThought;
       // 只读取紧邻本轮的前三条消息，不向前搜集旧独白。
       String recentThoughtsContext = '';
       if (innerThoughtEnabled && history.isNotEmpty) {
@@ -1325,6 +1340,8 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
           ],
           skillContext,
           toolContext,
+          if (features.has('skytide_edit'))
+            '【SkyTide 平台编辑器】${PlatformEditor.instruction}',
           if (!keepProfileAfterHistory) profileContext,
         ],
       ].where((part) => part.trim().isNotEmpty).join('\n\n');
@@ -1334,6 +1351,7 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
         if (diaryTask || quoteTask || keepProfileAfterHistory) profileContext,
         if (!diaryTask && !quoteTask && activeGame == null)
           recentMemoryReference(recentMemories),
+        if (proactiveRuleContext.isNotEmpty) proactiveRuleContext,
         if (randomVoice && features.has('request_voice_reply'))
           features.voiceInstructions(voiceMessageSpeechPrompt),
         if (features.has('save_memory')) presetCategoryContext,
@@ -1616,19 +1634,26 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
         currentFileMessage = messages.last;
       }
       if (!isVoiceCall &&
-          useJarvis &&
+          (useJarvis || task == AIRequestTask.proactiveChat) &&
           await db.getKV('jarvis_enabled') == 'true' &&
           includeChatHistory &&
           activeGame == null) {
         final advice = await _jarvisAdvice(
           bot: bot,
           botId: botId,
+          replyProviderId: providerId,
           text: task == AIRequestTask.proactiveChat
               ? messages.last['content'].toString()
               : text,
           history: history,
           profileContext: profileContext,
-          worldBookContext: worldBookContext,
+          worldBookContext: task == AIRequestTask.proactiveChat
+              ? [
+                  recentMemoryReference(recentMemories),
+                  proactiveRuleContext,
+                  worldBookContext,
+                ].where((part) => part.isNotEmpty).join('\n\n')
+              : worldBookContext,
           features: features,
           proactive: task == AIRequestTask.proactiveChat,
           imagePaths: effectiveImagePaths,
@@ -1687,7 +1712,7 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
       );
       AppLogService.instance.add(
         'AI',
-        '请求 $modelName（tools=${allowTools ? 'on' : 'off'}，stream=${onDelta != null ? 'on' : 'off'}）',
+        '请求 $modelName（tools=${allowTools ? 'on' : 'off'}，stream=${streamResponse ? 'on' : 'off'}）',
       );
       final nativeApi = NativeChatApi.resolve(provider, baseUrl);
       final fileProtocol = ChatFileProtocol.resolve(
@@ -1703,7 +1728,7 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
       requestFileTransport = fileTransport;
       final qwenLong = fileProtocol == ChatFileProtocol.qwenLong;
       final toolCallingEnabled = !qwenLong && allowTools && tools.isNotEmpty;
-      final sendToolProgress =
+      final publicToolReply =
           toolCallingEnabled &&
           persistResponse &&
           task == AIRequestTask.chat &&
@@ -1712,6 +1737,7 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
           !isVoiceCall &&
           !forceSingleReply &&
           onToolProgress != null;
+      final sendToolProgress = publicToolReply && !holdBodyPreview;
       if (sendToolProgress) {
         messages.add({
           'role': 'system',
@@ -1794,7 +1820,7 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
             ? Uri.parse(chatApiEndpoint(baseUrl))
             : ChatGptResponses.endpoint(baseUrl);
         final chatPayload = prepareChatCompletionPayload({
-          ...cachePolicy.requestOptions(cacheScope, stream: onDelta != null),
+          ...cachePolicy.requestOptions(cacheScope, stream: streamResponse),
           'model': modelName,
           'messages': prepareOpenAIChatCompletionMessages(messages),
           if (cachePolicy == ChatProviderCache.gpt)
@@ -1811,7 +1837,7 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
                     'function': {'name': 'request_voice_reply'},
                   }
                 : 'auto',
-          if (onDelta != null) 'stream': true,
+          if (streamResponse) 'stream': true,
         });
         final payload = responses?.payload(chatPayload) ?? chatPayload;
         _logRequestPrefix(
@@ -1911,6 +1937,10 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
       var toolRequestedVoice = false;
       CallSpeechStyle? voiceSpeechStyle;
       Map usage = const {};
+      final replyUsage = collectReplyMetadata ? ReplyUsage() : null;
+      void captureUsage(Map counts, String output) {
+        replyUsage?.add(cachePolicy, counts, replyUsageInput(messages), output);
+      }
       final responseMetadata = <String, dynamic>{};
       String errorBody = '';
       int statusCode;
@@ -1922,7 +1952,7 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
       token?.addOnCancel(cancelRequest);
       AppLogService.instance.add(
         'AI_TRACE',
-        'HTTP 请求开始 model=$modelName base_url=$baseUrl stream=${onDelta != null}',
+        'HTTP 请求开始 task=${task.name} provider=$providerId model=$modelName stream=$streamResponse',
       );
       final httpStarted = DateTime.now();
       final streamedResponse = await fileTransport.sendWithTextFallback(
@@ -1964,14 +1994,14 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
 
       // 处理流式响应（SSE 格式）或非流式响应
       String? innerThought;
-      final replyStream = ChatReplyStream(publicOnly: sendToolProgress);
+      final replyStream = ChatReplyStream(publicOnly: publicToolReply);
       final rawAssistantContent = StringBuffer();
       final rawReasoning = <String, StringBuffer>{};
       var hasToolCallStarted = false;
       void consumeDelta(String value) {
         if (hasToolCallStarted) return;
         final visible = replyStream.add(value);
-        if (visible.isNotEmpty) onDelta?.call(visible);
+        if (visible.isNotEmpty) previewDelta?.call(visible);
         final parsed = replyStream.content;
         replyText = parsed.text;
         innerThought = parsed.innerThought;
@@ -1980,7 +2010,7 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
       final responseContentType =
           streamedResponse.headers['content-type']?.toLowerCase() ?? '';
       if (statusCode == 200 &&
-          onDelta != null &&
+          streamResponse &&
           !responseContentType.contains('json')) {
         final lines = utf8.decoder
             .bind(streamedResponse.stream.cast<List<int>>())
@@ -2074,9 +2104,9 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
         client.close();
         errorBody = '';
 
-        if (!hasToolCallStarted) {
+        if (!hasToolCallStarted && previewDelta != null) {
           final tail = replyStream.finish();
-          if (tail.isNotEmpty) onDelta.call(tail);
+          if (tail.isNotEmpty) previewDelta(tail);
         }
         replyText = replyStream.content.text;
         innerThought = replyStream.content.innerThought;
@@ -2098,6 +2128,7 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
               responseMetadata: responseMetadata,
             );
           hadToolCalls = true;
+          captureUsage(usage, rawAssistantContent.toString() + jsonEncode(streamedToolCalls));
           messages.add({
             'role': 'assistant',
             'content': rawAssistantContent.isEmpty
@@ -2117,7 +2148,8 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
             rawAssistantContent.toString(),
             streamedToolCalls,
           );
-          if (sendToolProgress) replyText = '';
+          if (sendToolProgress || holdBodyPreview) replyText = '';
+          innerThought = null;
           await _runStreamedTools(
             publishToolProgress: sendToolProgress ? publishToolProgress : null,
             onToolExecutionStarted: onToolExecutionStarted,
@@ -2136,13 +2168,16 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
             modelName: modelName,
             apiKey: provider['api_key']?.toString() ?? '',
             maxTokens: maxContext,
-            onDelta: onDelta,
+            streamResponse: true,
+            publicOnly: publicToolReply,
+            onDelta: previewDelta,
             onPreviewReset: onPreviewReset,
             innerThoughtSetter: (value) => innerThought = value,
             replyTextCallback: (t) => replyText = t,
             usageCallback: (u) {
               usage = u;
             },
+            captureUsage: replyUsage == null ? null : captureUsage,
             searchSourcesSetter: (l) => searchSources = l,
             generatedImageSetter: (p) => generatedImagePath = p,
             pendingDeviceActionSetter: (_) {},
@@ -2248,6 +2283,7 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
                 responseMetadata: responseMetadata,
               );
             hadToolCalls = true;
+            captureUsage(usage, diaryResponseContent(message) + jsonEncode(toolCalls));
             messages.add(toolAssistantMessage(message));
             await token?.checkRequestAllowed();
             if (persistResponse &&
@@ -2256,7 +2292,8 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
               throw const AICancelledException();
             }
             await publishToolProgress(diaryResponseContent(message), toolCalls);
-            if (sendToolProgress) replyText = '';
+            if (sendToolProgress || holdBodyPreview) replyText = '';
+            innerThought = null;
             await _runStreamedTools(
               publishToolProgress: sendToolProgress
                   ? publishToolProgress
@@ -2277,13 +2314,16 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
               modelName: modelName,
               apiKey: provider['api_key']?.toString() ?? '',
               maxTokens: maxContext,
-              onDelta: onDelta,
+              streamResponse: streamResponse,
+              publicOnly: publicToolReply,
+              onDelta: previewDelta,
               onPreviewReset: onPreviewReset,
               innerThoughtSetter: (value) => innerThought = value,
               replyTextCallback: (t) => replyText = t,
               usageCallback: (u) {
                 usage = u;
               },
+              captureUsage: replyUsage == null ? null : captureUsage,
               searchSourcesSetter: (l) => searchSources = l,
               generatedImageSetter: (p) => generatedImagePath = p,
               pendingDeviceActionSetter: (_) {},
@@ -2319,12 +2359,16 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
       );
       if (toolSilenced) replyText = '';
       print('[ai] response status=$statusCode');
-      AppLogService.instance.add('AI', '服务商响应 HTTP $statusCode');
+      AppLogService.instance.add(
+        'AI',
+        '服务商响应 task=${task.name} provider=$providerId model=$modelName HTTP $statusCode',
+      );
       AppLogService.instance.add(
         'RESPONSE',
         '模型提供商响应（HTTP $statusCode）\n${errorBody.isEmpty ? replyText : errorBody}',
       );
       if (statusCode == 200) {
+        if (!hadToolCalls) captureUsage(usage, '${innerThought ?? ''}$replyText');
         // 优先采用 API 返回的真实 usage；缺失时用标准化算法估算（不再用 字符数/3.2）。
         final promptText = messages.fold<String>(
           '',
@@ -2452,10 +2496,50 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
         // 语音模态处理：TTS 生成改为后台执行，绝不阻塞文本回复，
         // 否则 TTS 请求最长 20 秒会卡死整个发送链路，导致"发送没反应/无气泡"。
         token?.throwIfCancelled();
+        final segmented =
+            !forceSingleReply &&
+            (await db.getKV('segmented_reply_enabled')) != 'false';
+        var segments = replyText.isEmpty
+            ? <String>[]
+            : segmented
+            ? splitChatReplySegments(replyText)
+            : <String>[replyText];
+        var explicitSegments = false;
+        var textOnly = false;
+        var sticker = toolSticker;
+        if (replyInterceptors.isNotEmpty) {
+          final draft = await PluginService.instance.interceptReply(
+            replyInterceptors,
+            PluginReplyDraft(
+              botId: botId,
+              messages: segments,
+              hasMedia: generatedImagePath != null || toolSticker != null,
+              hasInnerThought:
+                  innerThoughtEnabled && innerThought?.isNotEmpty == true,
+            ),
+            cancellationToken: token,
+          );
+          await token?.checkRequestAllowed();
+          if (draft.suppressReply) {
+            if (persistResponse &&
+                beginResponseCommit != null &&
+                !beginResponseCommit()) {
+              throw const AICancelledException();
+            }
+            return {'success': true, 'silent': true, 'reply': '', 'usage': usage};
+          }
+          explicitSegments = draft.rewritten;
+          if (draft.rewritten) replyText = draft.messages.join('\n');
+          segments = draft.messages;
+          if (draft.hideInnerThought) innerThought = null;
+          textOnly = draft.hideMedia;
+          if (textOnly) {
+            generatedImagePath = null;
+            sticker = null;
+          }
+        }
         final ts = DateTime.now().millisecondsSinceEpoch;
         final msgId = 'msg_a_${ts + 1}';
-        final persistedSticker = toolSticker;
-        Map<String, dynamic>? sticker = persistedSticker;
         String? audioPath;
         if (persistResponse) {
           final shouldVoice =
@@ -2463,7 +2547,11 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
               ttsModel.isNotEmpty &&
               (toolRequestedVoice || randomVoice) &&
               (!allowTools || voiceSpeechStyle != null);
-          if (shouldVoice) {
+          // Do not collapse a plugin's explicit multi-message replacement.
+          if (shouldVoice &&
+              !textOnly &&
+              replyText.isNotEmpty &&
+              (!explicitSegments || segments.length <= 1)) {
             audioPath = await _generateTTS(
               replyText,
               ttsModel,
@@ -2472,23 +2560,30 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
             );
           }
         }
-        if (sendToolProgress && hadToolCalls) innerThought = null;
         final hasInnerThought = innerThought?.isNotEmpty == true;
-        final segmented =
-            !forceSingleReply &&
-            audioPath == null &&
-            (await db.getKV('segmented_reply_enabled')) != 'false';
-        final segments = segmented
-            ? splitChatReplySegments(replyText)
-            : <String>[replyText];
+        if (audioPath != null && audioPath.isNotEmpty) segments = [replyText];
         final replyGroupId = 'reply_$ts';
         final persistedMessages = <Map<String, dynamic>>[];
-
-        final innerThoughtEnabled = shouldIncludeInnerThought(
-          task: task,
-          isVoiceCall: isVoiceCall,
-          settingEnabled: await db.getKV('inner_thought_enabled') == 'true',
-        );
+        final hasThoughtRow = innerThoughtEnabled && hasInnerThought;
+        final hasAudioRow = audioPath != null && audioPath.isNotEmpty;
+        final hasMediaRow = generatedImagePath != null || sticker != null;
+        final turnUsage = replyUsage?.toJson();
+        final display =
+            turnUsage == null ||
+                !(hasThoughtRow ||
+                    hasAudioRow ||
+                    hasMediaRow ||
+                    segments.isNotEmpty)
+            ? null
+            : jsonEncode({
+                'usage': turnUsage,
+                'footers': await PluginService.instance.replyFooters(
+                  botId,
+                  replyGroupId,
+                  turnUsage,
+                  cancellationToken: token,
+                ),
+              });
 
         token?.throwIfCancelled();
         if (persistResponse &&
@@ -2507,6 +2602,11 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
               'content': innerThought,
               'mood': mood,
               'reply_group_id': replyGroupId,
+              if (display != null &&
+                  !hasAudioRow &&
+                  !hasMediaRow &&
+                  segments.isEmpty)
+                ReplyDisplayMetadata.column: display,
               'timestamp': ts,
             };
             await MessageDeliveryService.instance.insert(
@@ -2526,6 +2626,7 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
               'file_path': audioPath,
               'mood': mood,
               'reply_group_id': replyGroupId,
+              if (display != null) ReplyDisplayMetadata.column: display,
               'sources_json': searchSources.isEmpty
                   ? null
                   : jsonEncode(searchSources),
@@ -2548,6 +2649,10 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
                 'file_path': null,
                 'mood': mood,
                 'reply_group_id': replyGroupId,
+                if (display != null &&
+                    !hasMediaRow &&
+                    index == segments.length - 1)
+                  ReplyDisplayMetadata.column: display,
                 'sources_json':
                     index == segments.length - 1 && searchSources.isNotEmpty
                     ? jsonEncode(searchSources)
@@ -2574,6 +2679,8 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
                 'file_path': generatedImagePath,
                 'mood': mood,
                 'reply_group_id': replyGroupId,
+                if (display != null && sticker == null)
+                  ReplyDisplayMetadata.column: display,
                 'timestamp': ts + 2 + segments.length,
               };
               await MessageDeliveryService.instance.insert(
@@ -2596,6 +2703,7 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
                 'file_path': sticker['file_path']?.toString(),
                 'mood': mood,
                 'reply_group_id': replyGroupId,
+                if (display != null) ReplyDisplayMetadata.column: display,
                 'timestamp': ts + 3 + segments.length,
               };
               await MessageDeliveryService.instance.insert(
@@ -2635,6 +2743,8 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
           'message_id': msgId,
           'messages': persistedMessages,
           'reply_segments': segments,
+          if (!persistResponse && display != null)
+            ReplyDisplayMetadata.column: display,
           if (innerThought?.isNotEmpty == true) 'inner_thought': innerThought,
           'mood': mood,
           if (audioPath != null && audioPath.isNotEmpty)
@@ -2649,7 +2759,7 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
           '[ai] response error=${detail.length > 300 ? detail.substring(0, 300) : detail}',
         );
         return {
-          'error': _friendlyHttpError(statusCode, detail),
+          'error': '${_friendlyHttpError(statusCode, detail)}（模型：$modelName）',
           'error_log': 'HTTP $statusCode\n$detail',
           'error_code': statusCode,
         };
@@ -2829,25 +2939,22 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
     required String botId,
     String userText = '',
   }) async {
+    var resolvedId = providerId.trim();
+    if (resolvedId == primaryVideoModel) {
+      final bot = await DBManager().getBotById(botId);
+      resolvedId = resolveVideoProviderId(
+        resolvedId,
+        bot?['chat_model']?.toString() ?? '',
+      );
+    }
+    AppLogService.instance.add('VIDEO', '解析视频模型配置 provider=$resolvedId');
+    final provider = await DBManager().getChatProviderById(resolvedId);
+    if (provider == null) throw StateError('视频解析模型不存在或已被删除，请重新设置');
     return await MediaStorageService.instance.withRequestVideo(videoPath, (
       requestPath,
     ) async {
       videoPath = requestPath;
 
-      var resolvedId = providerId.trim();
-      if (resolvedId == primaryVideoModel) {
-        final prefs = await SharedPreferences.getInstance();
-        final bot = await DBManager().getBotById(botId);
-        resolvedId = resolveVideoProviderId(
-          resolvedId,
-          prefs.getString('chat_model_$botId') ??
-              bot?['chat_model']?.toString() ??
-              '',
-        );
-      }
-      AppLogService.instance.add('VIDEO', '解析视频模型配置 provider=$resolvedId');
-      final provider = await DBManager().getChatProviderById(resolvedId);
-      if (provider == null) throw StateError('视频解析模型不存在或已被删除，请重新设置');
       final baseUrl = (provider['base_url']?.toString() ?? '')
           .trim()
           .replaceFirst(RegExp(r'/+$'), '');
@@ -3065,13 +3172,8 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
     AICancellationToken? cancellationToken,
   }) async {
     final db = DBManager();
-    final prefs = await SharedPreferences.getInstance();
     final bot = await db.getBotById(botId);
-    final providerId =
-        (prefs.getString('stt_model_$botId') ??
-                bot?['stt_model']?.toString() ??
-                '')
-            .trim();
+    final providerId = bot?['stt_model']?.toString().trim() ?? '';
 
     // 普通聊天语音、通话及视频音轨均先独立转写，再由调用方保存或组装上下文。
     if (providerId == '__use_primary_stt__') {
@@ -3842,61 +3944,91 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
   }
 
   // 空间广场：今日一言生成逻辑
-  Future<String> getDailyQuote(String botId) async {
+  Future<String> getDailyQuote(String botId, {DateTime? now}) async {
     final db = DBManager();
-    final todayStr =
-        "${DateTime.now().year}-${DateTime.now().month}-${DateTime.now().day}";
-    final lastDate = await db.getKV('quote_date_$botId');
-    final lastQuote = await db.getKV('quote_text_$botId');
+    final day = now ?? DateTime.now();
+    final date = day.toIso8601String().split('T').first;
+    final todayStr = "${day.year}-${day.month}-${day.day}";
+    final stored = await db.readPlainSettings([
+      'quote_date_$botId',
+      'quote_text_$botId',
+    ]);
+    final lastDate = stored['quote_date_$botId'];
+    final lastQuote = stored['quote_text_$botId'];
     if (!await BuiltinGenerationSettings.enabled(
       BuiltinGenerationSettings.dailyQuote,
     )) {
       return lastQuote == null ? '今天也要开心度过哦。' : singleDailyQuote(lastQuote);
     }
 
-    if (lastDate == todayStr && lastQuote != null)
-      return singleDailyQuote(lastQuote);
+    if ((lastDate == todayStr ||
+            lastDate == date) &&
+        lastQuote?.trim().isNotEmpty == true)
+      return singleDailyQuote(lastQuote!);
 
-    final bots = await db.getAllBots();
-    final bot = bots.firstWhere((b) => b['id'] == botId, orElse: () => {});
-    if (bot.isEmpty || bot['chat_model'] == null) return "今天也要开心度过哦。";
-    if (isBotDisabled(bot['is_disabled'])) return "今天也要开心度过哦。";
+    Future<String> currentQuote() async {
+      final latest = await db.getKV('quote_text_$botId');
+      return singleDailyQuote(latest ?? lastQuote ?? '');
+    }
+    final job = 'quote_$botId:$date';
+    final lease = await db.claimBackgroundJob(job);
+    if (lease == null) return currentQuote();
+    try {
+      final refreshed = await db.readPlainSettings(['quote_date_$botId', 'quote_text_$botId']);
+      final refreshedDate = refreshed['quote_date_$botId'];
+      final refreshedQuote = refreshed['quote_text_$botId'];
+      if ((refreshedDate == date || refreshedDate == todayStr) &&
+          refreshedQuote?.trim().isNotEmpty == true) {
+        return singleDailyQuote(refreshedQuote!);
+      }
+      final bot = await db.getBotById(botId);
+      if (bot == null || isBotDisabled(bot['is_disabled'])) {
+        return currentQuote();
+      }
 
-    final recentQuotes = (await Future.wait(
-      List.generate(
-        3,
-        (i) async => await db.getKV(
-          'quote_text_${botId}_${DateTime.now().subtract(Duration(days: i + 1)).year}-${DateTime.now().subtract(Duration(days: i + 1)).month}-${DateTime.now().subtract(Duration(days: i + 1)).day}',
+      final recentQuotes = (await Future.wait(
+        List.generate(
+          3,
+          (i) async {
+            final previous = DateTime(day.year, day.month, day.day - i - 1);
+            final legacy = '${previous.year}-${previous.month}-${previous.day}';
+            final date = previous.toIso8601String().split('T').first;
+            final keys = {
+              'quote_text_${botId}_$date',
+              'quote_text_${botId}_$legacy',
+            };
+            final quotes = await db.readPlainSettings(keys.toList());
+            return keys.map((key) => quotes[key]).whereType<String>()
+                .firstWhere((quote) => quote.trim().isNotEmpty, orElse: () => '');
+          },
         ),
-      ),
-    )).whereType<String>().where((e) => e.isNotEmpty).join('｜');
-    final res = await sendMessage(
-      botId: botId,
-      priority: false,
-      task: AIRequestTask.dailyQuote,
-      text: '近三天已用文案：$recentQuotes。请换不同主题与角度，避免重复、高度近似或仅替换个别词语。',
-      persistResponse: false,
-      includeChatHistory: false,
-      enableAutoSummary: false,
-      allowTools: false,
-      allowStickers: false,
-      forceSingleReply: true,
-    );
-    if (!await BuiltinGenerationSettings.enabled(
-      BuiltinGenerationSettings.dailyQuote,
-    )) {
-      return lastQuote == null ? '今天也要开心度过哦。' : singleDailyQuote(lastQuote);
+      )).where((e) => e.isNotEmpty).join('｜');
+      final res = await sendMessage(
+        botId: botId,
+        priority: false,
+        task: AIRequestTask.dailyQuote,
+        text: '近三天已用文案：$recentQuotes。请换不同主题与角度，避免重复、高度近似或仅替换个别词语。',
+        persistResponse: false,
+        includeChatHistory: false,
+        enableAutoSummary: false,
+        allowTools: false,
+        allowStickers: false,
+        forceSingleReply: true,
+      );
+      if (!await BuiltinGenerationSettings.enabled(
+        BuiltinGenerationSettings.dailyQuote,
+      )) {
+        return currentQuote();
+      }
+      final normalized = parseDailyQuote(res['reply']?.toString() ?? '');
+      if (res['success'] == true && normalized != null) {
+        final saved = await db.saveDailyQuote(botId, date, normalized, lease: lease);
+        if (saved) return normalized;
+      }
+      return currentQuote();
+    } finally {
+      await db.releaseBackgroundJob(job, lease);
     }
-    if (res['success'] == true) {
-      final normalized = singleDailyQuote(res['reply']?.toString() ?? '');
-      await db.setKV('quote_date_$botId', todayStr);
-      await db.setKV('quote_text_$botId', normalized);
-      // 同时写入带日期后缀的 key，供“近三天去重”按日期查询命中，
-      // 避免上屏查询用带日期 key、而保存只写无日期 key 导致去重一直失效。
-      await db.setKV('quote_text_${botId}_$todayStr', normalized);
-      return normalized;
-    }
-    return "今天也要开心度过哦。";
   }
 
   // API 测速（返回 Map，兼容旧代码）
@@ -4371,11 +4503,14 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
     required String modelName,
     required String apiKey,
     required int maxTokens,
+    required bool streamResponse,
+    required bool publicOnly,
     void Function(String delta)? onDelta,
     void Function()? onPreviewReset,
     required void Function(String) replyTextCallback,
     required void Function(String) innerThoughtSetter,
     required void Function(Map) usageCallback,
+    void Function(Map, String)? captureUsage,
     required void Function(List<Map<String, String>>) searchSourcesSetter,
     required void Function(String) generatedImageSetter,
     required void Function(Map<String, dynamic>) pendingDeviceActionSetter,
@@ -4563,7 +4698,25 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
       final stopwatch = Stopwatch()..start();
       Map<String, dynamic> result;
       try {
-        result = name == 'read_chat_file'
+        if (PlatformEditor.isRobotTool(name)) {
+          // Native edits and form responses never pass through plugin hooks.
+          final function = call['function'] as Map;
+          final args = _decodeToolArguments(function['arguments']);
+          final editing = name == 'skytide_edit';
+          final raw = editing ? args['arguments'] : args;
+          if (raw != null && raw is! Map) {
+            throw const FormatException('无效编辑器参数');
+          }
+          final actor = await db.getBotById(botId);
+          result = {'result': await PlatformEditor.instance.call(
+            editing ? args['operation']?.toString() ?? '' : 'user.request',
+            Map<String, dynamic>.from(raw as Map? ?? const {}),
+            source: '机器人 · ${actor?['name'] ?? ''}',
+            robotId: botId,
+            check: cancellationToken?.checkRequestAllowed,
+          )};
+        } else {
+          result = name == 'read_chat_file'
             ? await readFile(call)
             : await _executeNativeToolCall(
                 db: db,
@@ -4575,6 +4728,7 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
                 inspectableVideos: inspectableVideos,
                 currentImages: currentImages,
               );
+        }
       } on AICancelledException {
         rethrow;
       } catch (error, stack) {
@@ -4626,9 +4780,7 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
     var activeCacheScope = cacheScope;
     for (var round = 0; round < 12; round++) {
       final followUpId = '${requestId}_tool_${round + 1}';
-      final replyStream = ChatReplyStream(
-        publicOnly: publishToolProgress != null,
-      );
+      final replyStream = ChatReplyStream(publicOnly: publicOnly);
       final canPreview =
           onDelta != null &&
           (round > 0 || requiredToolNames.difference(completedTools).isEmpty);
@@ -4658,7 +4810,7 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
               final chatPayload = prepareChatCompletionPayload({
                 ...cachePolicy.requestOptions(
                   activeCacheScope,
-                  stream: onDelta != null,
+                  stream: streamResponse,
                 ),
                 'model': modelName,
                 'messages': prepareOpenAIChatCompletionMessages(messages),
@@ -4670,7 +4822,7 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
                   'reasoning_effort': reasoningEffort,
                 if (requestTools.isNotEmpty) 'tools': requestTools,
                 if (requestTools.isNotEmpty) 'tool_choice': 'auto',
-                if (onDelta != null) 'stream': true,
+                if (streamResponse) 'stream': true,
               });
               final followUpPayload =
                   activeResponses?.payload(chatPayload) ?? chatPayload;
@@ -4733,6 +4885,12 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
       }
       final message = decoded['choices']?[0]?['message'];
       final fu = decoded['usage'];
+      if (captureUsage != null) {
+        final output = message is Map
+            ? diaryResponseContent(message) + jsonEncode(message['tool_calls'] ?? [])
+            : '';
+        captureUsage(fu is Map ? fu : const {}, output);
+      }
       if (fu is Map) {
         AppLogService.instance.add(
           'CACHE',
@@ -4753,12 +4911,9 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
       }
       if (message is! Map) return;
       final parsedReply = parseChatReply(diaryResponseContent(message));
-      final next = publishToolProgress == null
-          ? parsedReply.text
-          : visibleToolProgress(diaryResponseContent(message));
-      if (parsedReply.innerThought != null) {
-        innerThoughtSetter(parsedReply.innerThought!);
-      }
+      final next = publicOnly
+          ? visibleToolProgress(diaryResponseContent(message))
+          : parsedReply.text;
       final nextCalls = message['tool_calls'] is List
           ? (message['tool_calls'] as List)
                 .whereType<Map>()
@@ -4783,6 +4938,9 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
           );
         }
         if (next.isNotEmpty) {
+          if (parsedReply.innerThought case final thought?) {
+            innerThoughtSetter(thought);
+          }
           replyTextCallback(next);
           final visible =
               streamed && canPreview && replyStream.content.text.isNotEmpty
@@ -4831,6 +4989,7 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
     DBManager db, {
     required String botId,
     bool includeEmotion = false,
+    bool platformEditing = false,
     bool allowSticker = false,
     bool allowSilence = true,
     Set<String> stickerTypes = const {},
@@ -4842,6 +5001,7 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
     if (allowSticker && stickerTypes.isNotEmpty) {
       tools.add(sendStickerToolSchema(stickerTypes.toList()..sort()));
     }
+    if (platformEditing) tools.addAll(PlatformEditor.tools);
     tools.add(viewVideoToolSchema());
     tools.add(readChatFileToolSchema());
     tools.add(inspectImageToolSchema(name: 'inspect_image'));
@@ -4875,32 +5035,6 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
       // Keep this definition present even for text turns; execution validates it.
       tools.add(userImageEditToolSchema());
     }
-    tools.add({
-      'type': 'function',
-      'function': {
-        'name': 'create_future_task',
-        'description':
-            '仅在用户明确要求提醒、定时、稍后执行或安排未来事项时创建未来任务。创建前必须确认当前未来任务中没有同一事项；相同标题、时间或目的的任务不得重复创建。run_at 必须是当地未来时间，格式 YYYY-MM-DD HH:mm。',
-        'parameters': {
-          'type': 'object',
-          'properties': {
-            'title': {'type': 'string', 'description': '简短任务标题'},
-            'prompt': {'type': 'string', 'description': '到时要执行或提醒的完整内容'},
-            'run_at': {
-              'type': 'string',
-              'description': '当地未来时间，YYYY-MM-DD HH:mm',
-            },
-            'frequency': {
-              'type': 'string',
-              'enum': ['once', 'daily'],
-              'description': '一次或每天',
-            },
-          },
-          'required': ['title', 'run_at'],
-          'additionalProperties': false,
-        },
-      },
-    });
     if (await LifeScheduleService.instance.enabled()) {
       tools.add({
         'type': 'function',
@@ -4951,7 +5085,11 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
         tools.add(_requestVoiceReplyToolSchema());
       }
     }
-    tools.addAll(await _buildExternalTools(db, botId));
+    tools.addAll((await _buildExternalTools(db, botId)).where(
+      (tool) => !PlatformEditor.isRobotTool(
+        (tool['function'] as Map?)?['name']?.toString() ?? '',
+      ),
+    ));
 
     // 发起语音通话工具
     tools.add({
@@ -5770,11 +5908,7 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
             throw StateError('完整视频文件不可用，请重新发送视频');
           }
           final bot = await db.getBotById(botId);
-          final modelId =
-              (prefs.getString('video_model_$botId') ??
-                      bot?['video_model']?.toString() ??
-                      '')
-                  .trim();
+          final modelId = bot?['video_model']?.toString().trim() ?? '';
           if (modelId.isNotEmpty) {
             final analysis = await describeVideoForBot(
               videoPath: path,
@@ -6375,68 +6509,6 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
           'result': {'ok': false, 'error': '发起通话失败：$error'},
         };
       }
-    }
-    if (name == 'create_future_task') {
-      final title = args['title']?.toString().trim() ?? '';
-      final prompt = args['prompt']?.toString().trim() ?? title;
-      final rawRunAt = args['run_at']?.toString().trim() ?? '';
-      final parsed = DateTime.tryParse(rawRunAt.replaceFirst(' ', 'T'));
-      if (title.isEmpty || parsed == null) {
-        return {
-          'result': {
-            'ok': false,
-            'error': '缺少 title 或 run_at 格式不正确，应为 YYYY-MM-DD HH:mm',
-          },
-        };
-      }
-      final runAt = parsed.millisecondsSinceEpoch;
-      if (runAt <= DateTime.now().millisecondsSinceEpoch) {
-        return {
-          'result': {'ok': false, 'error': '未来任务必须设置在当前时间之后'},
-        };
-      }
-      final frequency = args['frequency']?.toString() == 'daily'
-          ? 'daily'
-          : 'once';
-      final existingTasks = await db.querySchedules(botId);
-      final normalizedTitle = title
-          .replaceAll(RegExp(r'\s+'), '')
-          .toLowerCase();
-      final duplicate = existingTasks.any((task) {
-        final oldTitle = (task['title']?.toString() ?? '')
-            .replaceAll(RegExp(r'\s+'), '')
-            .toLowerCase();
-        final oldRunAt = (task['run_at'] as num?)?.toInt() ?? 0;
-        return oldTitle == normalizedTitle &&
-            oldRunAt == runAt &&
-            task['status']?.toString() != 'done';
-      });
-      if (duplicate)
-        return {
-          'result': {
-            'ok': true,
-            'duplicate': true,
-            'message': '相同未来任务已存在，未重复创建。',
-          },
-        };
-      final id = 'future_${botId}_${runAt}_${title.hashCode.abs()}';
-      final task = {
-        'id': id,
-        'bot_id': botId,
-        'title': title,
-        'note': prompt,
-        'time': runAt,
-        'is_done': 0,
-        'frequency': frequency,
-        'prompt': prompt,
-        'run_at': runAt,
-        'status': 'pending',
-      };
-      await db.insertFutureTask(task);
-      await FutureTaskScheduler.schedule(task);
-      return {
-        'result': {'ok': true, 'id': id, 'message': '未来任务已创建：$title'},
-      };
     }
     if (name == 'update_life_state') {
       final updated = await LifeScheduleService.instance.updateFromTool(

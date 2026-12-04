@@ -5,6 +5,8 @@ import 'future_task_scheduler.dart';
 import 'future_task_button.dart';
 import 'global_notice.dart';
 import 'theme.dart';
+import 'tide_appearance_surface.dart';
+import 'tide_glass_island.dart';
 import 'ui_components.dart';
 
 int _taskInt(dynamic value) =>
@@ -29,6 +31,7 @@ class FutureTasksPage extends StatefulWidget {
 
 class _FutureTasksPageState extends State<FutureTasksPage>
     with WidgetsBindingObserver {
+  final _scroll = ScrollController();
   List<Map<String, dynamic>> _tasks = [];
   bool _loading = true;
   bool _failed = false;
@@ -46,6 +49,7 @@ class _FutureTasksPageState extends State<FutureTasksPage>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -140,21 +144,29 @@ class _FutureTasksPageState extends State<FutureTasksPage>
     }
   }
 
-  Widget _surface(TideTheme theme, Widget child) => Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-            color: theme.surface,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-                color: theme.border.withValues(alpha: .16), width: .5)),
-        child: AnimatedSize(
-            duration: MediaQuery.disableAnimationsOf(context)
-                ? Duration.zero
-                : const Duration(milliseconds: 240),
-            curve: Curves.easeOutCubic,
-            alignment: Alignment.topCenter,
-            child: child),
-      );
+  Widget _surface(TideTheme theme, Widget child) => tideAppearanceSurface(
+    context,
+    'card',
+    Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: theme.surface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: theme.border.withValues(alpha: .16),
+          width: .5,
+        ),
+      ),
+      child: AnimatedSize(
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 240),
+        curve: Curves.easeOutCubic,
+        alignment: Alignment.topCenter,
+        child: child,
+      ),
+    ),
+  );
 
   Widget _card(TideTheme theme, Map<String, dynamic> task) {
     final time = _taskTime(task);
@@ -168,7 +180,9 @@ class _FutureTasksPageState extends State<FutureTasksPage>
         ? '执行中'
         : failed
             ? '执行失败'
-            : retry > 0
+            : status == 'paused'
+                ? '已暂停'
+                : retry > 0
                 ? '等待重试'
                 : '待执行';
     final disabled = running || _busy.contains(task['id'].toString());
@@ -273,10 +287,26 @@ class _FutureTasksPageState extends State<FutureTasksPage>
     final tasks = _tasks
         .where((t) => _filter == 'all' || t['frequency'] == _filter)
         .toList();
+    final floating = !theme.usesMessagingLayout;
+    final header = floating
+        ? TideGlassIslandHeader(
+            title: '未来任务',
+            onBack: () => Navigator.maybePop(context),
+            scrollController: _scroll,
+            pinTrailing: true,
+            trailing: TideGlassIsland(
+              circular: true,
+              tooltip: '刷新',
+              onPressed: _load,
+              child: Icon(Icons.refresh_rounded,
+                  size: 22, color: theme.textStrong),
+            ),
+          )
+        : null;
     return TideBackground(
         child: Scaffold(
       backgroundColor: Colors.transparent,
-      appBar: AppBar(
+      appBar: floating ? null : AppBar(
           title: const Text('未来任务'),
           backgroundColor: Colors.transparent,
           leading: FutureTaskButton(
@@ -316,15 +346,17 @@ class _FutureTasksPageState extends State<FutureTasksPage>
                         fontFamily: 'TideFont',
                         fontWeight: FontWeight.w700)),
               ]))),
-      body: _loading
+      body: _taskViewport(header, (inset) => _loading
           ? Center(child: CircularProgressIndicator(color: theme.primary))
           : RefreshIndicator(
               onRefresh: _load,
               color: theme.primary,
+              edgeOffset: inset,
               child: ListView(
+                  controller: floating ? _scroll : null,
                   physics: const AlwaysScrollableScrollPhysics(
                       parent: BouncingScrollPhysics()),
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 112),
+                  padding: EdgeInsets.fromLTRB(16, inset + 8, 16, 112),
                   children: [
                     Padding(
                         padding: const EdgeInsets.fromLTRB(2, 6, 2, 18),
@@ -410,7 +442,7 @@ class _FutureTasksPageState extends State<FutureTasksPage>
                                     fontSize: 17,
                                     fontWeight: FontWeight.w600)),
                             const SizedBox(height: 8),
-                            Text('让TA安排一件事，或点击下方添加任务',
+                            Text('也可以在聊天里让 TA 安排任务',
                                 style: TextStyle(
                                     color: theme.textWeak, fontSize: 13)),
                           ]))
@@ -418,9 +450,16 @@ class _FutureTasksPageState extends State<FutureTasksPage>
                       ...tasks.expand((task) =>
                           [_card(theme, task), const SizedBox(height: 12)]),
                   ]),
-            ),
+            )),
     ));
   }
+
+  Widget _taskViewport(
+    TideGlassIslandHeader? header,
+    Widget Function(double topInset) content,
+  ) => header == null
+      ? content(0)
+      : TideGlassIslandViewport(header: header, builder: content);
 }
 
 class _FutureTaskEditor extends StatefulWidget {
@@ -580,20 +619,27 @@ class _FutureTaskEditorState extends State<_FutureTaskEditor> {
   @override
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
+    final title = widget.task == null ? '添加未来任务' : '编辑未来任务';
     return TideBackground(
-        child: Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-          title: Text(widget.task == null ? '添加未来任务' : '编辑未来任务'),
-          backgroundColor: Colors.transparent,
-          leading: FutureTaskButton(
-              tooltip: '返回',
-              foregroundColor: theme.textStrong,
-              onPressed: () => Navigator.maybePop(context),
-              child: const Icon(Icons.arrow_back_rounded, size: 22))),
-      body: Form(
+        child: TideIslandScaffold(
+      header: !theme.usesMessagingLayout
+          ? TideGlassIslandHeader(
+              title: title,
+              onBack: () => Navigator.maybePop(context),
+            )
+          : AppBar(
+              title: Text(title),
+              backgroundColor: Colors.transparent,
+              leading: FutureTaskButton(
+                  tooltip: '返回',
+                  foregroundColor: theme.textStrong,
+                  onPressed: () => Navigator.maybePop(context),
+                  child: const Icon(Icons.arrow_back_rounded, size: 22)),
+            ),
+      body: (topInset) => Form(
           key: _form,
-          child: ListView(padding: const EdgeInsets.all(20), children: [
+          child: ListView(
+              padding: EdgeInsets.fromLTRB(20, topInset + 20, 20, 20), children: [
             Text('在对的时间，记得做这件事',
                 style: TextStyle(
                     color: theme.textStrong,

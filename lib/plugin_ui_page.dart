@@ -9,16 +9,30 @@ import 'plugin_service.dart';
 import 'plugin_system.dart';
 import 'plugin_web_page.dart';
 import 'theme.dart';
+import 'tide_appearance_surface.dart';
+import 'tide_glass_island.dart';
 
 /// Routes package UI to the declared renderer.
-class PluginUiPage extends StatefulWidget {
+class PluginUiPage extends StatelessWidget {
   final TidePluginPackage package;
   const PluginUiPage({super.key, required this.package});
+
   @override
-  State<PluginUiPage> createState() => _PluginUiPageState();
+  Widget build(BuildContext context) => package.manifest['ui']['type'] == 'web'
+      ? PluginWebPage(package: package)
+      : _DeclarativePluginUiPage(package: package);
 }
 
-class _PluginUiPageState extends State<PluginUiPage> {
+class _DeclarativePluginUiPage extends StatefulWidget {
+  final TidePluginPackage package;
+  const _DeclarativePluginUiPage({required this.package});
+
+  @override
+  State<_DeclarativePluginUiPage> createState() =>
+      _DeclarativePluginUiPageState();
+}
+
+class _DeclarativePluginUiPageState extends State<_DeclarativePluginUiPage> {
   Map<String, dynamic>? _layout;
   final _values = <String, dynamic>{};
   final _controllers = <String, TextEditingController>{};
@@ -145,7 +159,7 @@ class _PluginUiPageState extends State<PluginUiPage> {
           ],
         );
       case 'card':
-        return Card(
+        return TideMaterialCard(
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(
@@ -196,36 +210,32 @@ class _PluginUiPageState extends State<PluginUiPage> {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      widget.package.manifest['ui']['type'] == 'web'
-      ? PluginWebPage(package: widget.package)
-      : Scaffold(
-          backgroundColor: TideTheme.of(context).pageBackground,
-          appBar: AppBar(title: Text(widget.package.name)),
-          body: SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (_busy) const LinearProgressIndicator(),
-                if (_error != null)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: Text(
-                      _error!,
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
-                    ),
-                  ),
-                if (_layout != null)
-                  _node(_layout!)
-                else if (_error == null)
-                  const Center(child: CircularProgressIndicator())
-                else
-                  TextButton(onPressed: _load, child: const Text('重试')),
-              ],
-            ),
-          ),
-        );
+  Widget build(BuildContext context) => TideBackground(
+    child: TideIslandScaffold(
+      header: tidePageHeader(context, title: widget.package.name),
+      body: (topInset) => SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(20, topInset + 20, 20, 20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (_busy) const LinearProgressIndicator(),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Text(
+                  _error!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ),
+            if (_layout != null)
+              _node(_layout!)
+            else if (_error == null)
+              const Center(child: CircularProgressIndicator())
+            else
+              TextButton(onPressed: _load, child: const Text('重试')),
+          ],
+        ),
+      ),
+    ),
+  );
 }

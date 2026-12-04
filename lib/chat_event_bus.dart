@@ -5,7 +5,15 @@ import 'dart:async';
 /// Background isolates get their own bus instance. They still publish after
 /// writing SQLite, while the foreground uses the same event contract for
 /// immediate UI updates.
-enum ChatEventType { inserted, updated, failed, retrying, read, unread }
+enum ChatEventType {
+  inserted,
+  updated,
+  replyDisplayUpdated,
+  failed,
+  retrying,
+  read,
+  unread,
+}
 
 class ChatEvent {
   final ChatEventType type;

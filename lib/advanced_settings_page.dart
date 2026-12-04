@@ -1,4 +1,9 @@
+import 'tide_glass_island.dart';
+import 'android_selection_menu.dart';
 import 'package:flutter/material.dart';
+
+import 'tide_button_feedback.dart';
+
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:permission_handler/permission_handler.dart';
 
@@ -23,7 +28,8 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
   bool _videoCompression = true;
   bool _haptics = false;
   bool _extraContext = false;
-  final Map<String, String> _boundBotNames = {};
+  List<Map<String, dynamic>> _bots = const [];
+  String? _boundContextBotName;
 
   @override
   void initState() {
@@ -37,16 +43,16 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
     final capability = DeviceCapabilityService.instance;
     final bots = await DBManager().getAllBots();
     final db = DBManager();
-    final botNames = <String, String>{};
-    const feature = DeviceCapabilityService.contextFeature;
-    final id = await capability.boundBot(feature);
-    if (id != null && id.isNotEmpty) {
-      final bot = bots.cast<Map<String, dynamic>>().firstWhere(
-        (item) => item['id']?.toString() == id,
-        orElse: () => const {},
-      );
-      botNames[feature] = bot['name']?.toString() ?? id;
-    }
+    final boundId = await capability.boundBot(
+      DeviceCapabilityService.contextFeature,
+    );
+    final boundBot = bots.cast<Map<String, dynamic>>().firstWhere(
+      (item) => item['id']?.toString() == boundId,
+      orElse: () => const {},
+    );
+    final boundBotName = boundId == null || boundId.isEmpty
+        ? null
+        : boundBot['name']?.toString() ?? boundId;
     final audioCompression =
         await db.getKV('audio_compression_enabled') != 'false';
     final videoCompression =
@@ -60,9 +66,8 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
         _videoCompression = videoCompression;
         _haptics = prefs.getBool('tide_haptics_enabled') ?? true;
         _extraContext = prefs.getBool('extra_context_enabled') ?? false;
-        _boundBotNames
-          ..clear()
-          ..addAll(botNames);
+        _bots = bots.cast<Map<String, dynamic>>();
+        _boundContextBotName = boundBotName;
       });
     }
   }
@@ -117,10 +122,9 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
             const ListTile(title: Text('选择可使用此能力的机器人')),
             for (final bot in bots)
               ListTile(
-                title: Text(bot['name']?.toString() ?? '未命名机器人'),
-                subtitle: Text(bot['id']?.toString() ?? ''),
+                title: Text(_botPickerLabel(bot)),
                 onTap: () => Navigator.pop(context, bot['id']?.toString()),
-              ),
+              ).withTidePress,
           ],
         ),
       ),
@@ -230,10 +234,9 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
             for (final bot in bots)
               ListTile(
                 selected: bot['id']?.toString() == currentId,
-                title: Text(bot['name']?.toString() ?? '未命名机器人'),
-                subtitle: Text(bot['id']?.toString() ?? ''),
+                title: Text(_botPickerLabel(bot)),
                 onTap: () => Navigator.pop(context, bot['id']?.toString()),
-              ),
+              ).withTidePress,
           ],
         ),
       ),
@@ -285,7 +288,7 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       Text(
-        '启用的机器人：${_boundBotNames[feature] ?? '未绑定'}',
+        '启用的机器人：${_boundContextBotName ?? '未绑定'}',
         style: const TextStyle(fontFamily: 'TideFont', fontSize: 13),
       ),
       const SizedBox(height: 6),
@@ -296,6 +299,18 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
       ),
     ],
   );
+
+  String _botPickerLabel(Map<String, dynamic> bot) {
+    String nameOf(Map<String, dynamic> entry) =>
+        entry['name']?.toString() ?? '未命名机器人';
+    final name = nameOf(bot);
+    final id = bot['id']?.toString() ?? '';
+    final isDuplicate = _bots.any(
+      (entry) => entry['id']?.toString() != id && nameOf(entry) == name,
+    );
+    return isDuplicate && id.isNotEmpty ? '$name · $id' : name;
+  }
+
   Widget _settingToggle({
     required String title,
     required String description,
@@ -334,23 +349,10 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
     return TideBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: AppBar(
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          title: Text(
-            '高级设置',
-            style: TextStyle(
-              fontFamily: 'TideFont',
-              color: theme.textStrong,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          iconTheme: IconThemeData(color: theme.iconMuted),
-        ),
-        body: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+      child: TideIslandScaffold(
+        header: tidePageHeader(context, title: '高级设置'),
+        body: (topInset) => ListView(
+          padding: EdgeInsets.fromLTRB(16, topInset + 8, 16, 28),
           children: [
             FrostCard(
               padding: const EdgeInsets.all(16),
@@ -482,21 +484,9 @@ class LogHistoryPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
     return TideBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: AppBar(
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          title: Text(
-            '历史日志',
-            style: TextStyle(
-              fontFamily: 'TideFont',
-              color: theme.textStrong,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ),
-        body: FutureBuilder<List<AppLogSession>>(
+      child: TideIslandScaffold(
+        header: tidePageHeader(context, title: '历史日志'),
+        body: (topInset) => FutureBuilder<List<AppLogSession>>(
           future: AppLogService.instance.history(),
           builder: (_, snapshot) {
             final logs = snapshot.data ?? const <AppLogSession>[];
@@ -515,7 +505,7 @@ class LogHistoryPage extends StatelessWidget {
                 ),
               );
             return ListView.separated(
-              padding: const EdgeInsets.all(16),
+              padding: EdgeInsets.fromLTRB(16, topInset + 16, 16, 16),
               itemCount: logs.length,
               separatorBuilder: (_, __) => const SizedBox(height: 8),
               itemBuilder: (_, i) {
@@ -525,7 +515,7 @@ class LogHistoryPage extends StatelessWidget {
                   child: Row(
                     children: [
                       Expanded(
-                        child: InkWell(
+                        child: TideInkButton(
                           onTap: () => Navigator.push(
                             context,
                             MaterialPageRoute(

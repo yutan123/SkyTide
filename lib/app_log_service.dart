@@ -102,7 +102,7 @@ class AppLogService {
     // Compare at millisecond precision, matching Android's timestamp precision.
     if (_startedAt != null &&
         at.millisecondsSinceEpoch < _startedAt!.millisecondsSinceEpoch) return;
-    entries.add(AppLogEntry(at, level, _redact(message)));
+    entries.add(AppLogEntry(at, level, redact(message)));
     if (entries.length > 3000) entries.removeRange(0, entries.length - 3000);
     revision.value++;
   }
@@ -110,7 +110,7 @@ class AppLogService {
   void addJson(String level, String title, Object? value) => add(
       level, '$title\n${const JsonEncoder.withIndent('  ').convert(value)}');
 
-  String _redact(String text) {
+  static String redact(String text) {
     var value = text
         .replaceAll(RegExp(r'Bearer\s+[^\s,}]+', caseSensitive: false),
             'Bearer [REDACTED]')

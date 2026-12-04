@@ -1,3 +1,4 @@
+import 'tide_glass_island.dart';
 import 'photo_image_provider.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -182,21 +183,19 @@ class _BotReferenceImagesPageState extends State<BotReferenceImagesPage> {
   @override
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
-    return Scaffold(
-      backgroundColor: theme.pageBackground,
-      appBar: AppBar(
-          title: const Text('生图参考图'),
-          backgroundColor: theme.pageBackground,
-          foregroundColor: theme.textStrong,
-          surfaceTintColor: Colors.transparent,
-          elevation: 0),
-      body: _bots == null
+    return TideBackground(
+      child: TideIslandScaffold(
+      header: tidePageHeader(
+        context,
+        title: '生图参考图',
+      ),
+      body: (topInset) => _bots == null
           ? Center(child: CircularProgressIndicator(color: theme.primary))
           : _bots!.isEmpty
               ? Center(
                   child: Text('暂无机器人', style: TextStyle(color: theme.textWeak)))
               : ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                  padding: EdgeInsets.fromLTRB(16, topInset + 12, 16, 24),
                   itemCount: _bots!.length,
                   separatorBuilder: (_, __) => const SizedBox(height: 10),
                   itemBuilder: (context, index) {
@@ -243,22 +242,13 @@ class _BotReferenceImagesPageState extends State<BotReferenceImagesPage> {
                         ),
                         const SizedBox(width: 12),
                         Expanded(
-                            child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                              Text(bot['name']?.toString() ?? '机器人',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                      color: theme.textStrong,
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w600)),
-                              const SizedBox(height: 4),
-                              Text(path.isEmpty ? '未设置参考图' : '已设置生图参考',
-                                  style: TextStyle(
-                                      color: theme.textWeak, fontSize: 12)),
-                            ])),
+                            child: Text(bot['name']?.toString() ?? '机器人',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                    color: theme.textStrong,
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w600))),
                         const SizedBox(width: 8),
                         TextButton(
                             style: TextButton.styleFrom(
@@ -297,6 +287,7 @@ class _BotReferenceImagesPageState extends State<BotReferenceImagesPage> {
                     );
                   },
                 ),
+      ),
     );
   }
 }

@@ -3,7 +3,9 @@ import 'dart:convert';
 /// Include enabled guidance even when the provider cannot call tools.
 String buildEnabledSkillContext(List<Map<String, dynamic>> skills) {
   final sections = <String>[];
-  for (final skill in skills) {
+  final ordered = [...skills]
+    ..sort((a, b) => a['id'].toString().compareTo(b['id'].toString()));
+  for (final skill in ordered) {
     if (skill['enabled'] != 1 && skill['enabled'] != true) continue;
     final manifest = jsonDecode(skill['manifest_json'].toString());
     if (manifest is! Map) throw const FormatException('Skill 清单不是对象');

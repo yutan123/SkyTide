@@ -24,7 +24,16 @@ void worker(List<dynamic> initial) {
       });
     } else if (message['name'] == 'exit') {
       commands.close();
-    } else if (message['name'] == 'wait') {
+    } else if (message['name'] == 'chat.reply.before' &&
+        message['payload'] == 'delayed') {
+      Timer(const Duration(milliseconds: 180), () {
+        parent.send({
+          'type': 'result',
+          'data': {'id': message['id'], 'value': 'rewritten'},
+        });
+      });
+    } else if (message['name'] == 'wait' ||
+        message['name'] == 'chat.reply.before') {
       // Keep the port alive without answering, like an unfinished async task.
     } else if (message['name'] == 'host') {
       parent.send({
@@ -140,18 +149,47 @@ Future<void> main() async {
   await rejected(exiting.call('tool', 'exit', null), '意外退出');
   expect(exiting.closed);
 
-  // Exercise timeout cleanup with a real unresponsive isolate and a short test budget.
+  // A single unfinished async handler must not kill a responsive isolate.
   final timeout = PluginTransport(
     (_, args) async => args,
     workerEntry: worker,
     callTimeout: const Duration(milliseconds: 100),
   );
   await timeout.start('', '', {});
+  expect(
+    await timeout.call('event', 'chat.reply.before', 'delayed') == 'rewritten',
+  );
+  void Function()? cancelReply;
+  final cancelledReply = rejected(
+    timeout.call(
+      'event',
+      'chat.reply.before',
+      null,
+      onCancel: (cancel) {
+        cancelReply = cancel;
+        return () => cancelReply = null;
+      },
+    ),
+    '已取消',
+  );
+  cancelReply!();
+  await cancelledReply;
+  expect(cancelReply == null && !timeout.closed);
   try {
     await timeout.call('tool', 'wait', null);
     throw StateError('Expected timeout');
   } on TimeoutException {
-    expect(timeout.closed);
+    expect(!timeout.closed);
   }
+  expect(
+    await timeout.call('tool', 'echo', 'still running') == 'still running',
+  );
+  await Future.wait([
+    for (var i = 0; i < 31; i++)
+      rejected(timeout.call('tool', 'wait', null), '插件调用超时'),
+  ]);
+  expect(!timeout.closed);
+  await rejected(timeout.call('tool', 'overflow', null), '已占满运行环境');
+  expect(timeout.closed);
   print('Plugin transport: $checks checks passed');
 }

@@ -1,3 +1,4 @@
+import 'tide_glass_island.dart';
 import 'package:flutter/material.dart';
 
 import 'android_selection_menu.dart';
@@ -117,19 +118,18 @@ class _SupportUsPageState extends State<SupportUsPage> {
     final theme = TideTheme.of(context);
     final enabled = _readToEnd && _agreed && !_showingCodes;
     return TideBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: AppBar(
-          title: const Text('支持我们'),
-          backgroundColor: Colors.transparent,
+      child: TideIslandScaffold(
+        header: tidePageHeader(
+          context,
+          title: '支持我们',
         ),
-        body: SafeArea(
+        body: (topInset) => SafeArea(
           top: false,
           child: Scrollbar(
             controller: _scroll,
             child: SingleChildScrollView(
               controller: _scroll,
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+              padding: EdgeInsets.fromLTRB(20, topInset + 12, 20, 28),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [

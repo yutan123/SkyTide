@@ -1,3 +1,6 @@
+import 'platform_editor.dart';
+import 'plugin_bot_daily_data.dart';
+import 'reply_display_metadata.dart';
 import 'ai.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'dart:io';
@@ -7,6 +10,7 @@ import 'plugin_worker_runner.dart';
 import 'plugin_database.dart';
 import 'plugin_ai.dart';
 import 'plugin_event_policy.dart';
+import 'plugin_reply_draft.dart';
 import 'package:path_provider/path_provider.dart';
 import 'plugin_file_store.dart';
 import 'plugin_file_transfer.dart';
@@ -18,6 +22,7 @@ import 'plugin_crypto.dart';
 import 'plugin_event_store.dart';
 import 'plugin_media_contract.dart';
 import 'chat_event_bus.dart';
+import 'bot_state.dart';
 import 'db.dart';
 import 'plugin_operation.dart';
 import 'dart:async';
@@ -30,11 +35,16 @@ import 'package:http/http.dart' as http;
 
 import 'app_log_service.dart';
 import 'plugin_contract.dart';
+import 'plugin_message_action.dart';
 import 'plugin_chat_session.dart';
 import 'plugin_chat_host.dart';
 import 'plugin_coordinator.dart';
+import 'plugin_error.dart';
 import 'plugin_runtime.dart';
+import 'plugin_runtime_recovery.dart';
+import 'plugin_failure_store.dart';
 import 'plugin_system.dart';
+import 'plugin_conflicts.dart';
 import 'plugin_package_files.dart';
 import 'plugin_device_access.dart';
 import 'package:image_picker/image_picker.dart';
@@ -165,15 +175,20 @@ class PluginService {
           final botId = task['bot_id'] as String;
           final pack = _packages[id];
           final runtime = _running[id];
+          final sendText = task['kind'] == 'sendText';
           if (pack == null ||
               runtime == null ||
               runtime.closed ||
               !(pack.manifest['permissions'] as List? ?? []).contains(
                 'tasks',
               ) ||
-              !(pack.manifest['hooks'] as List? ?? []).contains(
-                'task.trigger',
-              )) {
+              (sendText
+                  ? !(pack.manifest['permissions'] as List? ?? []).contains(
+                      'chat.send',
+                    )
+                  : !(pack.manifest['hooks'] as List? ?? []).contains(
+                      'task.trigger',
+                    ))) {
             throw StateError('任务所属插件已停用或未声明任务能力');
           }
           session = PluginChatSession(
@@ -189,16 +204,33 @@ class PluginService {
           await session.check();
           if (!await const AppPluginChatHost().hasBot(botId))
             throw StateError('任务机器人已删除');
-          await runtime.call('event', 'task.trigger', {
-            '__tideEvent': true,
-            'contextToken': session.token,
-            'payload': {
-              'id': task['id'],
-              'botId': botId,
-              'scheduledAt': task['due_at'],
-              'payload': jsonDecode(task['payload'] as String),
-            },
-          });
+          if (sendText) {
+            final bot = await DBManager().getBotById(botId);
+            if (bot == null || isBotDisabled(bot['is_disabled'])) {
+              throw StateError('任务机器人已停用');
+            }
+            final payload = jsonDecode(task['payload'] as String) as Map;
+            await session.call(
+              'chat.sendText',
+              {
+                'requestId': 'scheduled:${task['id']}:${payload['nonce']}',
+                'text': payload['text'],
+              },
+              pack.manifest['permissions'] as List,
+              const [],
+            );
+          } else {
+            await runtime.call('event', 'task.trigger', {
+              '__tideEvent': true,
+              'contextToken': session.token,
+              'payload': {
+                'id': task['id'],
+                'botId': botId,
+                'scheduledAt': task['due_at'],
+                'payload': jsonDecode(task['payload'] as String),
+              },
+            });
+          }
           await session.check();
         } catch (error) {
           failure = error;
@@ -238,6 +270,7 @@ class PluginService {
 
   final _epochs = <String, int>{};
   final _chatSessions = <String, PluginChatSession>{};
+  final _activeReplyUsage = <String, Map<String, Object?>>{};
   void _cancelChats(String id) {
     for (final session in _chatSessions.values.toList()) {
       if (session.pluginId == id) session.cancel();
@@ -247,6 +280,7 @@ class PluginService {
   void _invalidateLocal(String id, int epoch) {
     if ((_epochs[id] ?? -1) >= epoch) return;
     _epochs[id] = epoch;
+    _recovery.reset(id);
     _stopping.add(id);
     unawaited(PluginDeviceAccess.close(id));
     _cancelChats(id);
@@ -268,6 +302,9 @@ class PluginService {
   final _packages = <String, TidePluginPackage>{};
   final _configSnapshots = <String, String>{};
   final errors = <String, String>{};
+  final _runtimeChanges = StreamController<String>.broadcast();
+  Stream<String> get runtimeChanges => _runtimeChanges.stream;
+  final _recovery = PluginRuntimeRecovery();
   Future<void> _queue = Future.value();
   static const _secure = FlutterSecureStorage();
   final _clients = <String, Set<http.Client>>{};
@@ -304,31 +341,44 @@ class PluginService {
     }
     for (final row in enabled) {
       final id = row['id'] as String;
+      var retrying = false;
       try {
         final epoch = await PluginCoordinator.epoch(id);
         if (_epochs[id] != epoch) _invalidateLocal(id, epoch);
-        if (_running[id]?.closed == true) {
-          errors[id] = '插件运行已停止，请关闭后重新启用';
-          await _stop(id);
-        }
         if (_running.containsKey(id)) {
           // Compare against the saved snapshot. Only stop if the plugin is
           // actually running (snapshot was set at startup) and config changed.
           final config = await PluginSystem.instance.loadConfig(id);
           final snap = _configSnapshots[id];
           if (snap != null && snap != jsonEncode(config)) {
+            _recovery.reset(id);
             await _stop(id);
             _fileTransfers.remove(id)?.close();
             _networks.remove(id)?.close();
             errors.remove(id);
           }
         }
-        if (!_running.containsKey(id) && !errors.containsKey(id)) {
-          await _start(await PluginSystem.instance.packageFor(row));
+        if (_running.containsKey(id)) continue;
+        retrying = _recovery.takeIfDue(id);
+        if (!retrying && errors.containsKey(id)) continue;
+        await _start(await PluginSystem.instance.packageFor(row));
+        if (retrying) _log(id, '插件运行环境已自动恢复');
+      } catch (error, stack) {
+        if (retrying) {
+          _recordRuntimeFailure(
+            id,
+            '自动恢复失败：$error',
+            cause: error,
+            stackTrace: stack,
+          );
+        } else {
+          _recordPluginFailure(
+            id,
+            '启动或配置同步失败：$error',
+            cause: error,
+            stackTrace: stack,
+          );
         }
-      } catch (error) {
-        errors[id] = error.toString();
-        _log(id, '启动或配置同步失败：$error');
       }
     }
   });
@@ -339,25 +389,35 @@ class PluginService {
     PluginOperation? operation,
   }) => _exclusive(() async {
     operation?.check();
+    if (PluginContract.isBuiltIn(id)) {
+      operation?.beginCommit();
+      await PluginSystem.instance.setEnabled(id, enabled);
+      return;
+    }
+    TidePluginPackage? candidate;
+    if (enabled) {
+      final system = PluginSystem.instance;
+      final rows = await system.list();
+      final row = rows.firstWhere((row) => row['id'] == id);
+      if (row['enabled'] == 1) return;
+      candidate = await system.packageFor(row);
+      PluginConflicts.check(candidate.manifest, rows);
+      operation?.check();
+    }
     _fileTransfers.remove(id)?.close();
     _networks.remove(id)?.close();
+    _recovery.reset(id);
     errors.remove(id);
     if (!enabled) {
       await PluginSystem.instance.setEnabled(id, false);
       await _stop(id);
       return;
     }
-    final row = (await PluginSystem.instance.list()).firstWhere(
-      (row) => row['id'] == id,
-    );
     try {
-      await _start(
-        await PluginSystem.instance.packageFor(row),
-        operation: operation,
-      );
+      await _start(candidate!, operation: operation);
       operation?.beginCommit();
       await PluginSystem.instance.setEnabled(id, true);
-    } catch (error) {
+    } catch (error, stack) {
       await _stop(id);
       await PluginSystem.instance.setEnabled(id, false);
       if (operation?.cancelled == true) {
@@ -365,7 +425,12 @@ class PluginService {
         _networks.remove(id)?.close();
         errors.remove(id);
       } else {
-        errors[id] = error.toString();
+        _recordPluginFailure(
+          id,
+          '启用失败：$error',
+          cause: error,
+          stackTrace: stack,
+        );
       }
       rethrow;
     } finally {
@@ -378,7 +443,7 @@ class PluginService {
     PluginOperation? operation,
   }) async {
     operation?.check();
-    if (_running.containsKey(pack.id)) return;
+    if (!pack.hasProgram || _running.containsKey(pack.id)) return;
     await _storageQueues.remove(pack.id);
     _stopping.remove(pack.id);
     _epochs[pack.id] = await PluginCoordinator.epoch(pack.id);
@@ -400,11 +465,8 @@ class PluginService {
         _running.remove(pack.id);
         _packages.remove(pack.id);
         _configSnapshots.remove(pack.id);
-        for (final client in _clients.remove(pack.id) ?? <http.Client>{}) {
-          client.close();
-        }
-        errors[pack.id] = '插件运行已停止，请关闭后重新启用';
-        _log(pack.id, errors[pack.id]!);
+        final error = runtime.closeError ?? PluginEnvironmentError('未知原因');
+        _recordRuntimeFailure(pack.id, '运行环境中断：$error', cause: error);
       },
     );
     final detachCancellation = operation?.listen(() {
@@ -439,10 +501,15 @@ class PluginService {
         '',
         PluginEventPolicy.commands(pack.manifest['commands']),
       );
+      await runtime.call(
+        'validateMessageActions',
+        '',
+        PluginMessageAction.parse(
+          pack.manifest['messageActions'],
+        ).map((action) => action.id).toList(),
+      );
       await runtime.call('event', 'activate', {});
       operation?.check();
-      _running[pack.id] = runtime;
-      _configSnapshots[pack.id] = jsonEncode(config);
       final specs = PluginWorkerPolicy.validate(pack.manifest['workers']);
       await runtime.call(
         'validateWorkers',
@@ -450,7 +517,8 @@ class PluginService {
         specs.map((s) => s['name']).toList(),
       );
       if (specs.isNotEmpty) {
-        final runner = PluginWorkerRunner(
+        late final PluginWorkerRunner runner;
+        runner = PluginWorkerRunner(
           pluginId: pack.id,
           specs: specs,
           check: () => _assertCurrent(pack),
@@ -458,9 +526,10 @@ class PluginService {
               runtime.call('worker', name, {'workerToken': token}),
           log: (message) => _log(pack.id, message),
           lost: () {
+            if (!identical(_workers[pack.id], runner)) return;
             _stopping.add(pack.id);
             _closeExtensions(pack.id);
-            runtime.close();
+            runtime.close(PluginEnvironmentError('插件常驻任务执行租约已失效'));
           },
         );
         _workers[pack.id] = runner;
@@ -469,6 +538,15 @@ class PluginService {
       if ((pack.manifest['hooks'] as List? ?? []).contains('app.ready')) {
         await runtime.call('event', 'app.ready', {'apiVersion': 1});
       }
+      await _assertCurrent(pack);
+      operation?.check();
+      if (runtime.closed) {
+        throw runtime.closeError ?? StateError('插件在启动时停止运行');
+      }
+      _running[pack.id] = runtime;
+      _recovery.started(pack.id);
+      if (errors.remove(pack.id) != null) _runtimeChanges.add(pack.id);
+      _configSnapshots[pack.id] = jsonEncode(config);
     } catch (_) {
       // Mark stopping so any in-flight host callbacks do not proceed, then
       // clean up. The id is removed from _stopping once the entry is gone so a
@@ -491,11 +569,12 @@ class PluginService {
   }
 
   Future<void> _stop(String id) async {
+    _recovery.reset(id);
     _stopping.add(id);
+    final runtime = _running.remove(id);
     await PluginDeviceAccess.close(id);
     _cancelChats(id);
     _closeExtensions(id);
-    final runtime = _running.remove(id);
     _fileTransfers.remove(id)?.close();
     _networks.remove(id)?.close();
     // Cancel network work before invoking teardown; a plugin may be awaiting it.
@@ -519,6 +598,7 @@ class PluginService {
   }
 
   Future<void> delete(String id) => _exclusive(() async {
+    PluginContract.requireExternalPackage(id);
     await PluginSystem.instance.setEnabled(id, false);
     await _stop(id);
     await PluginDatabase.delete(id);
@@ -529,74 +609,70 @@ class PluginService {
     _networks.remove(id)?.close();
     errors.remove(id);
   });
+  final _updating = <String>{};
 
-  /// Replaces the installed package files with a new ZIP while preserving
-  /// private storage.  Stops the plugin first so the files are not in use,
-  /// then re-enables it only if its persisted state was enabled.
+  /// Updates the package without publishing the new row until activation succeeds.
   Future<void> updateZip(
     String id,
     String zipPath, {
+    String? marketSource,
     PluginOperation? operation,
   }) => _exclusive(() async {
     operation?.check();
-    final previous = (await PluginSystem.instance.list()).firstWhere(
-      (row) => row['id'] == id,
-    );
+    PluginContract.requireExternalPackage(id);
+    final system = PluginSystem.instance;
+    final previous = (await system.list()).firstWhere((row) => row['id'] == id);
     final wasEnabled = previous['enabled'] == 1;
-    await PluginCoordinator.invalidate(id);
-    await _stop(id);
-    _fileTransfers.remove(id)?.close();
-    _networks.remove(id)?.close();
-    errors.remove(id);
+    var stoppedPrevious = false;
+    _updating.add(id);
     try {
-      await PluginSystem.instance.installZip(
+      await system.installZip(
         zipPath,
         update: true,
         expectedId: id,
+        marketSource: marketSource,
+        beforeSwap: () async {
+          stoppedPrevious = true;
+          await _stop(id);
+          errors.remove(id);
+        },
+        verifyUpdate: (pack) async {
+          await _start(pack, operation: operation);
+          if (pack.hasProgram && _running[id]?.closed != false) {
+            throw StateError('新版本在启动时停止运行');
+          }
+        },
+        stopCandidate: () async {
+          await PluginCoordinator.invalidate(id);
+          await _stop(id);
+        },
         operation: operation,
       );
-    } catch (error) {
-      if (wasEnabled && operation?.cancelled != true) {
+    } catch (error, stack) {
+      if (stoppedPrevious) {
         try {
-          final recovered = (await PluginSystem.instance.list()).firstWhere(
+          final recovered = (await system.list()).firstWhere(
             (row) => row['id'] == id,
           );
-          await _start(await PluginSystem.instance.packageFor(recovered));
-        } catch (restartError) {
-          await PluginSystem.instance.setEnabled(id, false);
-          errors[id] = '更新失败，旧版恢复失败：$restartError';
-        }
-      }
-      if (operation?.cancelled == true) {
-        await PluginSystem.instance.setEnabled(id, false);
-      }
-      rethrow;
-    }
-    operation?.check();
-    if (wasEnabled) {
-      final rows = await PluginSystem.instance.list();
-      final row = rows.firstWhere((r) => r['id'] == id);
-      try {
-        await _start(
-          await PluginSystem.instance.packageFor(row),
-          operation: operation,
-        );
-        operation?.beginCommit();
-        await PluginSystem.instance.setEnabled(id, true);
-      } catch (error) {
-        await _stop(id);
-        if (operation?.cancelled == true) {
-          _fileTransfers.remove(id)?.close();
-          _networks.remove(id)?.close();
+          if (recovered['updated_at'] != previous['updated_at'] ||
+              recovered['manifest_json'] != previous['manifest_json']) {
+            throw StateError('旧版本未恢复');
+          }
           errors.remove(id);
-        } else {
-          errors[id] = error.toString();
+          if (wasEnabled) await _start(await system.packageFor(recovered));
+        } catch (restartError, restartStack) {
+          _recordPluginFailure(
+            id,
+            '更新失败，旧版恢复失败：$restartError',
+            cause: restartError,
+            stackTrace: restartStack,
+          );
+          throw PluginUpdateRecoveryFailure(error, restartError);
         }
-        await PluginSystem.instance.setEnabled(id, false);
-        rethrow;
-      } finally {
-        operation?.endCommit();
       }
+      Error.throwWithStackTrace(error, stack);
+    } finally {
+      _updating.remove(id);
     }
   });
 
@@ -612,14 +688,20 @@ class PluginService {
       );
       await PluginSystem.instance.saveConfig(id, values);
       if (row['enabled'] == 1) {
+        _recovery.reset(id);
         await _stop(id);
         _fileTransfers.remove(id)?.close();
         _networks.remove(id)?.close();
         errors.remove(id);
         try {
           await _start(pack);
-        } catch (error) {
-          errors[id] = error.toString();
+        } catch (error, stack) {
+          _recordPluginFailure(
+            id,
+            '应用插件配置失败：$error',
+            cause: error,
+            stackTrace: stack,
+          );
           await PluginSystem.instance.setEnabled(id, false);
           rethrow;
         }
@@ -650,6 +732,61 @@ class PluginService {
   Future<void> _assertBotAllowed(TidePluginPackage pack, String botId) async {
     await _assertCurrent(pack);
     if (!await allowsBot(pack.id, botId)) throw StateError('此机器人未启用该插件');
+  }
+
+  Future<List<({TidePluginPackage pack, PluginMessageAction action})>>
+  messageActions(String botId) async {
+    final result = <({TidePluginPackage pack, PluginMessageAction action})>[];
+    for (final pack in _orderedPackages()) {
+      final actions = PluginMessageAction.parse(
+        pack.manifest['messageActions'],
+      );
+      if (actions.isEmpty ||
+          _updating.contains(pack.id) ||
+          _running[pack.id]?.closed != false ||
+          _stopping.contains(pack.id) ||
+          !await allowsBot(pack.id, botId) ||
+          !identical(_packages[pack.id], pack))
+        continue;
+      result.addAll(actions.map((action) => (pack: pack, action: action)));
+    }
+    return result;
+  }
+
+  Future<String?> runMessageAction(
+    TidePluginPackage pack,
+    String action,
+    String botId,
+    Map<String, dynamic> message,
+  ) async {
+    final payload = PluginMessageAction.payload(message);
+    if (payload == null ||
+        !PluginMessageAction.parse(
+          pack.manifest['messageActions'],
+        ).any((item) => item.id == action)) {
+      throw StateError('消息或插件操作不可用');
+    }
+    await _assertBotAllowed(pack, botId);
+    final runtime = _running[pack.id];
+    if (_updating.contains(pack.id) ||
+        runtime == null ||
+        runtime.closed ||
+        !identical(_packages[pack.id], pack)) {
+      throw StateError('插件操作已失效');
+    }
+    final result = await runtime
+        .call('messageAction', action, payload)
+        .catchError((Object error, StackTrace stack) {
+          _log(pack.id, '消息操作 $action 失败：$error');
+          Error.throwWithStackTrace(error, stack);
+        });
+    await _assertBotAllowed(pack, botId);
+    if (result == null) return null;
+    if (result is! String ||
+        result.length > PluginMessageAction.maxResultLength) {
+      throw StateError('插件操作返回值无效');
+    }
+    return result;
   }
 
   static String toolName(String id, String name) =>
@@ -715,6 +852,7 @@ class PluginService {
             'result': {'ok': true, 'data': value},
           };
         } catch (error) {
+          _log(pack.id, '工具 ${tool['name']} 调用失败：$error');
           return {
             'result': {'ok': false, 'error': error.toString()},
           };
@@ -733,6 +871,167 @@ class PluginService {
     return {
       'result': {'ok': false, 'error': '插件工具不存在或已停用'},
     };
+  }
+
+  bool _canInterceptReply(TidePluginPackage pack) =>
+      (pack.manifest['hooks'] as List? ?? []).contains('chat.reply.before') &&
+      (pack.manifest['permissions'] as List? ?? []).contains(
+        'chat.reply.intercept',
+      );
+
+  /// Snapshot before preview starts. A plugin enabled mid-turn joins the next
+  /// turn, not one whose unfiltered text may already have appeared.
+  Future<List<String>> replyInterceptors(String botId) async {
+    try {
+      await initialize();
+      final ids = <String>[];
+      for (final pack in _orderedPackages()) {
+        if (_canInterceptReply(pack) &&
+            _running[pack.id]?.closed == false &&
+            await allowsBot(pack.id, botId)) {
+          ids.add(pack.id);
+        }
+      }
+      return ids;
+    } catch (error) {
+      _log('chat.reply.before', '初始化失败：$error');
+      return const [];
+    }
+  }
+
+  Future<PluginReplyDraft> interceptReply(
+    List<String> ids,
+    PluginReplyDraft draft, {
+    AICancellationToken? cancellationToken,
+  }) async {
+    for (final id in ids) {
+      cancellationToken?.throwIfCancelled();
+      if (draft.cancelled) break;
+      final pack = _packages[id];
+      final runtime = _running[id];
+      if (pack == null ||
+          runtime == null ||
+          runtime.closed ||
+          !_canInterceptReply(pack))
+        continue;
+      final botId = draft.botId;
+      final session = PluginChatSession(
+        host: const AppPluginChatHost(),
+        pluginId: id,
+        botId: botId,
+        assertCurrent: () async {
+          await _assertBotAllowed(pack, botId);
+          cancellationToken?.throwIfCancelled();
+        },
+      );
+      _chatSessions[session.token] = session;
+      try {
+        await session.check();
+        final result = await runtime.call(
+          'event',
+          'chat.reply.before',
+          {
+            '__tideEvent': true,
+            'contextToken': session.token,
+            'payload': draft.payload,
+          },
+          onCancel: cancellationToken == null
+              ? null
+              : (cancelCall) {
+                  cancellationToken.addOnCancel(cancelCall);
+                  return () => cancellationToken.removeOnCancel(cancelCall);
+                },
+        );
+        await session.check();
+        draft = draft.apply(result);
+      } catch (error) {
+        cancellationToken?.throwIfCancelled();
+        _log(id, 'chat.reply.before：$error');
+      } finally {
+        _chatSessions.remove(session.token);
+        session.cancel();
+        unawaited(
+          session.close().catchError((Object error) {
+            _log(id, 'chat.reply.before 清理：$error');
+          }),
+        );
+      }
+    }
+    return draft;
+  }
+
+  /// A failing hook cannot prevent other plugins or the host from progressing.
+  Future<List<Object>> replyFooters(
+    String botId,
+    String roundId,
+    Map<String, Object?> usage, {
+    AICancellationToken? cancellationToken,
+  }) async {
+    try {
+      await initialize();
+    } catch (error) {
+      _log('chat.reply.footer', '初始化失败：$error');
+      return const [];
+    }
+    final results = await Future.wait(
+      _orderedPackages().where((pack) {
+        return (pack.manifest['hooks'] as List? ?? []).contains('chat.reply.footer') &&
+            (pack.manifest['permissions'] as List? ?? []).contains('chat.reply.footer');
+      }).map((pack) async {
+        final id = pack.id;
+        final runtime = _running[id];
+        if (runtime == null || runtime.closed) return null;
+        final session = PluginChatSession(
+          host: const AppPluginChatHost(),
+          pluginId: id,
+          botId: botId,
+          assertCurrent: () async {
+            await _assertBotAllowed(pack, botId);
+            cancellationToken?.throwIfCancelled();
+          },
+        );
+        _chatSessions[session.token] = session;
+        _activeReplyUsage[session.token] = usage;
+        try {
+          if (!await allowsBot(id, botId)) return null;
+          await session.check();
+          void Function()? cancel;
+          final result = await runtime.call('event', 'chat.reply.footer', {
+            '__tideEvent': true,
+            'contextToken': session.token,
+            'payload': {'botId': botId, 'replyId': roundId},
+          }, onCancel: (callback) {
+            cancel = callback;
+            cancellationToken?.addOnCancel(callback);
+            return () => cancellationToken?.removeOnCancel(callback);
+          }).timeout(const Duration(seconds: 2), onTimeout: () {
+            cancel?.call();
+            return null;
+          });
+          await session.check();
+          final card = ReplyFooterCard.parse(
+            result,
+            sourceId: pack.id,
+            sourceVersion: pack.version,
+          );
+          if (card != null) return card.json;
+          final text = ReplyDisplayMetadata.normalizeFooter(result);
+          return text == null ? null : ReplyDisplayMetadata.encodeFooter(text);
+        } catch (error) {
+          _log(id, 'chat.reply.footer：$error');
+          return null;
+        } finally {
+          _activeReplyUsage.remove(session.token);
+          _chatSessions.remove(session.token);
+          session.cancel();
+          unawaited(session.close().catchError((Object error) {
+            _log(id, 'chat.reply.footer 清理：$error');
+          }));
+        }
+      }),
+    );
+    cancellationToken?.throwIfCancelled();
+    return results.nonNulls.toList();
   }
 
   /// A failing hook cannot prevent other plugins or the host from progressing.
@@ -760,8 +1059,9 @@ class PluginService {
           current = next;
         }
       } catch (error) {
-        errors[pack.id] = 'Hook $name：$error';
-        _log(pack.id, errors[pack.id]!);
+        // A rejected event belongs in diagnostics, not the plugin's lifecycle
+        // status. The runtime close callback handles actual process failures.
+        _log(pack.id, 'Hook $name：$error');
       }
     }
     return current;
@@ -1127,8 +1427,97 @@ class PluginService {
     return assets;
   }
 
-  void _log(String id, String message) =>
-      AppLogService.instance.add('PLUGIN', '[$id] $message');
+  void _log(String id, String message) {
+    PluginFailureStore.instance.log(id, message);
+    AppLogService.instance.add('PLUGIN', '[$id] $message');
+  }
+
+  void _recordPluginFailure(
+    String id,
+    String reason, {
+    String? status,
+    StackTrace? stackTrace,
+    required Object cause,
+  }) {
+    errors[id] = status ?? reason;
+    _runtimeChanges.add(id);
+    AppLogService.instance.add('PLUGIN', '[$id] ${errors[id]}');
+    final store = PluginFailureStore.instance;
+    unawaited(
+      store.record(id, reason, stackTrace: stackTrace, cause: cause).catchError(
+        (Object _) {
+          AppLogService.instance.add('PLUGIN', '[$id] 无法保存插件异常记录');
+        },
+      ),
+    );
+    store.clearRecent(id);
+  }
+
+  void _recordRuntimeFailure(
+    String id,
+    String reason, {
+    StackTrace? stackTrace,
+    required Object cause,
+  }) {
+    final retry = _recovery.interrupted(
+      id,
+      onDue: (claim) => unawaited(_retryRuntime(id, claim)),
+    );
+    final detail = reason.length <= 1000 ? reason : reason.substring(0, 1000);
+    _recordPluginFailure(
+      id,
+      reason,
+      status: retry ? '$detail；等待自动恢复' : '$detail；已达到自动恢复上限，可关闭后重新启用',
+      stackTrace: stackTrace,
+      cause: cause,
+    );
+  }
+
+  Future<void> _retryRuntime(String id, bool Function() claim) async {
+    try {
+      await _exclusive(() async {
+        if (!claim() || _running.containsKey(id)) return;
+        final previousEpoch = _epochs[id];
+        try {
+          final epoch = await PluginCoordinator.epoch(id);
+          if (_epochs[id] != epoch) {
+            _invalidateLocal(id, epoch);
+            return;
+          }
+          final rows = await PluginSystem.instance.list();
+          if (_epochs[id] != epoch) return;
+          for (final row in rows) {
+            if (row['id'] != id || row['enabled'] != 1) continue;
+            final pack = await PluginSystem.instance.packageFor(row);
+            if (_epochs[id] != epoch) return;
+            await _start(pack);
+            _log(id, '插件运行环境已自动恢复');
+            return;
+          }
+          _recovery.reset(id);
+        } catch (error, stack) {
+          if (_epochs[id] == previousEpoch) {
+            _recordRuntimeFailure(
+              id,
+              '自动恢复失败：$error',
+              cause: error,
+              stackTrace: stack,
+            );
+          }
+        }
+      });
+    } catch (error, stack) {
+      // A platform coordination failure must not escape the timer callback.
+      if (claim()) {
+        _recordRuntimeFailure(
+          id,
+          '恢复调度失败：$error',
+          cause: PluginEnvironmentError(error.toString()),
+          stackTrace: stack,
+        );
+      }
+    }
+  }
 
   Future<void> _assertCurrent(TidePluginPackage pack) async {
     final epoch = await PluginCoordinator.epoch(pack.id);
@@ -1151,7 +1540,29 @@ class PluginService {
       return _device(pack, method, args);
     }
     final permissions = pack.manifest['permissions'] as List? ?? [];
+    if (method == 'platform.execute') {
+      if (!permissions.contains('platform.editor')) {
+        throw StateError('未声明 platform.editor 权限');
+      }
+      final payload = args['arguments'];
+      if (payload != null && payload is! Map) {
+        throw const FormatException('无效平台编辑器参数');
+      }
+      return PlatformEditor.instance.call(
+        args['operation']?.toString() ?? '',
+        Map<String, dynamic>.from(payload as Map? ?? const {}),
+        source: '插件 · ${pack.id}',
+        check: () => _assertCurrent(pack),
+      );
+    }
     if (method == 'runtime.sleep') {
+      if (args.containsKey('contextToken')) {
+        final session = _chatSessions[args['contextToken']];
+        if (session == null || session.pluginId != pack.id) {
+          throw StateError('等待需要有效的会话上下文');
+        }
+        return session.sleep(args['ms']);
+      }
       return (_waits[pack.id] ??= PluginWaits()).sleep(args['ms'], () async {
         await _assertCurrent(pack);
         if (args['workerToken'] != null) {
@@ -1274,14 +1685,72 @@ class PluginService {
       if (method == 'tasks.cancel') {
         final id = args['id'];
         if (id is! String) throw const FormatException('任务 id 必须是字符串');
-        return PluginTaskStore.cancel(pack.id, session.botId, id);
+        return PluginCoordinator.locked('lifecycle', () async {
+          await session.check();
+          return PluginTaskStore.cancel(pack.id, session.botId, id);
+        });
       }
       throw StateError('未知任务 API');
+    }
+    if (method == 'chat.scheduleText') {
+      final session = _chatSessions[args['contextToken']];
+      if (session == null || session.pluginId != pack.id) {
+        throw StateError('延时发送需要有效的会话上下文');
+      }
+      if (!permissions.contains('chat.send') ||
+          !permissions.contains('tasks')) {
+        throw StateError('延时发送需要 chat.send 和 tasks 权限');
+      }
+      final id = args['id'];
+      if (id is! String || id.length > 85) {
+        throw const FormatException('延时发送任务 id 最长 85 字符');
+      }
+      final text = PluginMediaContract.text(
+        args['text'],
+        'text',
+        4000,
+        required: true,
+      );
+      await PluginCoordinator.locked('lifecycle', () async {
+        await session.check();
+        await PluginTaskStore.schedule(pack.id, session.botId, {
+          'id': id,
+          'at': args['at'],
+          'payload': {
+            'text': text,
+            'nonce': DateTime.now().microsecondsSinceEpoch,
+          },
+        }, sendText: true);
+      });
+      return {'id': id, 'status': 'pending'};
     }
     if (method.startsWith('chat.') || method.startsWith('media.')) {
       final session = _chatSessions[args['contextToken']];
       if (session == null || session.pluginId != pack.id)
         throw StateError('此 API 需要有效的工具调用或事件上下文');
+      if (PluginBotDailyData.methods.contains(method)) {
+        if (!permissions.contains('chat.botData.read')) {
+          throw StateError('未声明 chat.botData.read 权限');
+        }
+        await session.check();
+        final result = await PluginBotDailyData.read(method, session.botId);
+        await session.check();
+        return result;
+      }
+      if (method == 'chat.getReplyUsage') {
+        if (!permissions.contains('chat.usage.read')) {
+          throw StateError('未声明 chat.usage.read 权限');
+        }
+        await session.check();
+        final messageId = args['messageId'];
+        if (messageId == null) return _activeReplyUsage[session.token];
+        if (messageId is! String || messageId.isEmpty || messageId.length > 280) {
+          throw const FormatException('messageId 无效');
+        }
+        final result = await DBManager().getMessageReplyUsage(session.botId, messageId);
+        await session.check();
+        return result;
+      }
       if (method == 'chat.getBotInfo' ||
           method == 'chat.getRecentMessages' ||
           method == 'chat.getUnreadCount') {
@@ -1642,4 +2111,14 @@ class PluginService {
     }
     throw StateError('未知宿主 API：$method');
   }
+}
+
+final class PluginUpdateRecoveryFailure implements Exception {
+  const PluginUpdateRecoveryFailure(this.updateError, this.recoveryError);
+
+  final Object updateError;
+  final Object recoveryError;
+
+  @override
+  String toString() => '更新失败：$updateError；旧版恢复失败：$recoveryError';
 }

@@ -1,5 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+
+import 'tide_button_feedback.dart';
 import 'db.dart';
 import 'theme.dart';
 import 'ui_components.dart';
@@ -49,7 +51,7 @@ class _ToolBotScopeFieldState extends State<ToolBotScopeField> {
       subtitle: Text(label, style: TextStyle(color: theme.textWeak)),
       trailing: Icon(Icons.chevron_right_rounded, color: theme.textWeak),
       onTap: _choose,
-    );
+    ).withTidePress;
   }
 }
 

@@ -1,9 +1,12 @@
+import 'tide_appearance_surface.dart';
 import 'coalesced_refresh.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/material.dart';
+
+import 'tide_button_feedback.dart';
 import 'package:flutter/services.dart';
 import 'chat_event_bus.dart';
 import 'chat_protocol.dart';
@@ -102,7 +105,7 @@ class ChatListPageState extends State<ChatListPage> {
       children: [
         Row(
           children: [
-            InkWell(
+            TideInkButton(
               onTap: _openSidebar,
               child: SkyTideAvatar(
                 name: _qqUserName,
@@ -485,181 +488,200 @@ class ChatListPageState extends State<ChatListPage> {
   @override
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
+    final topInset = MediaQuery.paddingOf(context).top;
+    final emptyState = _bots.isEmpty && _loadFailed
+        ? Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '机器人列表加载失败',
+                  style: TextStyle(color: TideTheme.of(context).textWeak),
+                ),
+                const SizedBox(height: 8),
+                TideDialogs.glassButton(
+                  '重试',
+                  onTap: load,
+                  color: TideTheme.of(context).primary,
+                ),
+              ],
+            ),
+          )
+        : !_hasLoaded
+        ? Center(
+            child: CircularProgressIndicator(
+              color: TideTheme.of(context).primary,
+            ),
+          )
+        : Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.inbox_rounded,
+                  size: 50,
+                  color: Colors.grey.shade400,
+                ),
+                const SizedBox(height: 10),
+                const Text(
+                  '还没有机器人',
+                  style: TextStyle(
+                    color: Color(0xFF8E8E93),
+                    fontSize: 15,
+                    fontFamily: 'TideFont',
+                  ),
+                ),
+                Text(
+                  theme.usesMessagingLayout && !theme.isTelegram
+                      ? '点击右上角 + 创建'
+                      : theme.isTelegram
+                      ? '点击右下角按钮创建机器人'
+                      : '点击右下角 + 创建',
+                  style: const TextStyle(
+                    color: Color(0xFFC7C7CC),
+                    fontSize: 13,
+                    fontFamily: 'TideFont',
+                  ),
+                ),
+              ],
+            ),
+          );
+    // The inset and sidebar entry are scroll content, not a fixed toolbar.
+    final cardList = CustomScrollView(
+      key: const ValueKey('immersive-bot-cards'),
+      primary: false,
+      slivers: [
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(20, topInset + 8, 20, 8),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Semantics(
+                button: true,
+                label: '打开 SkyTide 侧栏',
+                child: TideTapGesture(
+                  onTap: _openSidebar,
+                  child: Text(
+                    'SkyTide',
+                    style: TextStyle(
+                      fontSize: 28,
+                      fontWeight: FontWeight.w800,
+                      fontFamily: 'TideFont',
+                      color: theme.textStrong,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        if (_bots.isEmpty)
+          SliverFillRemaining(hasScrollBody: false, child: emptyState)
+        else
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 100),
+            sliver: SliverList.builder(
+              itemCount: _bots.length,
+              itemBuilder: _botListItem,
+            ),
+          ),
+      ],
+    );
     Widget content = TideBackground(
       child: Scaffold(
         backgroundColor: Colors.transparent,
         body: SafeArea(
-          top: !theme.isWechat,
-          child: Column(
-            children: [
-              if (theme.isTelegram)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: GestureDetector(
-                      onTap: _openSidebar,
-                      child: Text(
-                        'SkyTide',
-                        style: TextStyle(
-                          fontSize: 25,
-                          fontWeight: FontWeight.w700,
-                          color: theme.isDark ? Colors.white : Colors.black,
-                        ),
-                      ),
-                    ),
-                  ),
-                )
-              else if (theme.isQq)
-                _qqHeader(theme)
-              else if (theme.isWechat)
-                Container(
-                  height: 56 + MediaQuery.paddingOf(context).top,
-                  decoration: BoxDecoration(
-                    color: theme.wechatBar,
-                    border: Border(
-                      bottom: BorderSide(color: theme.divider, width: .5),
-                    ),
-                  ),
-                  padding: EdgeInsets.only(
-                    left: 20,
-                    right: 8,
-                    top: MediaQuery.paddingOf(context).top,
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Semantics(
-                          button: true,
-                          label: '打开 SkyTide 侧栏',
-                          child: GestureDetector(
+          top: theme.usesMessagingLayout && !theme.isWechat,
+          child: !theme.usesMessagingLayout
+              ? cardList
+              : Column(
+                  children: [
+                    if (theme.isTelegram)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: TideTapGesture(
                             onTap: _openSidebar,
                             child: Text(
                               'SkyTide',
                               style: TextStyle(
-                                fontSize: 22,
-                                fontWeight: FontWeight.w600,
+                                fontSize: 25,
+                                fontWeight: FontWeight.w700,
+                                color: theme.isDark
+                                    ? Colors.white
+                                    : Colors.black,
+                              ),
+                            ),
+                          ),
+                        ),
+                      )
+                    else if (theme.isQq)
+                      _qqHeader(theme)
+                    else if (theme.isWechat)
+                      Container(
+                        height: 56 + MediaQuery.paddingOf(context).top,
+                        decoration: BoxDecoration(
+                          color: theme.wechatBar,
+                          border: Border(
+                            bottom: BorderSide(color: theme.divider, width: .5),
+                          ),
+                        ),
+                        padding: EdgeInsets.only(
+                          left: 20,
+                          right: 8,
+                          top: MediaQuery.paddingOf(context).top,
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Semantics(
+                                button: true,
+                                label: '打开 SkyTide 侧栏',
+                                child: TideTapGesture(
+                                  onTap: _openSidebar,
+                                  child: Text(
+                                    'SkyTide',
+                                    style: TextStyle(
+                                      fontSize: 22,
+                                      fontWeight: FontWeight.w600,
+                                      color: theme.textStrong,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: '添加机器人',
+                              icon: WechatIcon(
+                                kind: 'add',
                                 color: theme.textStrong,
+                                size: 26,
                               ),
+                              onPressed: () async {
+                                final result = await Navigator.push<bool>(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => const CreateBotPage(),
+                                  ),
+                                );
+                                if (result == true && mounted) load();
+                              },
                             ),
-                          ),
+                          ],
                         ),
                       ),
-                      IconButton(
-                        tooltip: '添加机器人',
-                        icon: WechatIcon(
-                          kind: 'add',
-                          color: theme.textStrong,
-                          size: 26,
-                        ),
-                        onPressed: () async {
-                          final result = await Navigator.push<bool>(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => const CreateBotPage(),
-                            ),
-                          );
-                          if (result == true && mounted) load();
-                        },
-                      ),
-                    ],
-                  ),
-                )
-              else
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: Semantics(
-                      button: true,
-                      label: '打开 SkyTide 侧栏',
-                      child: GestureDetector(
-                        onTap: _openSidebar,
-                        child: Text(
-                          'SkyTide',
-                          style: TextStyle(
-                            fontSize: 28,
-                            fontWeight: FontWeight.w800,
-                            fontFamily: 'TideFont',
-                            color: TideTheme.of(context).textStrong,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
+                    Expanded(child: _bots.isEmpty ? emptyState : _list()),
+                  ],
                 ),
-              Expanded(
-                child: _bots.isEmpty && _loadFailed
-                    ? Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              '机器人列表加载失败',
-                              style: TextStyle(
-                                color: TideTheme.of(context).textWeak,
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            TideDialogs.glassButton(
-                              '重试',
-                              onTap: load,
-                              color: TideTheme.of(context).primary,
-                            ),
-                          ],
-                        ),
-                      )
-                    : !_hasLoaded
-                    ? Center(
-                        child: CircularProgressIndicator(
-                          color: TideTheme.of(context).primary,
-                        ),
-                      )
-                    : _bots.isEmpty
-                    ? Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.inbox_rounded,
-                              size: 50,
-                              color: Colors.grey.shade400,
-                            ),
-                            const SizedBox(height: 10),
-                            const Text(
-                              '还没有机器人',
-                              style: TextStyle(
-                                color: Color(0xFF8E8E93),
-                                fontSize: 15,
-                                fontFamily: 'TideFont',
-                              ),
-                            ),
-                            Text(
-                              theme.usesMessagingLayout && !theme.isTelegram
-                                  ? '点击右上角 + 创建'
-                                  : theme.isTelegram
-                                  ? '点击右下角按钮创建机器人'
-                                  : '点击右下角 + 创建',
-                              style: const TextStyle(
-                                color: Color(0xFFC7C7CC),
-                                fontSize: 13,
-                                fontFamily: 'TideFont',
-                              ),
-                            ),
-                          ],
-                        ),
-                      )
-                    : _list(),
-              ),
-            ],
-          ),
         ),
       ),
     );
-    if (theme.isWechat) {
+    if (theme.isWechat || !theme.usesMessagingLayout) {
       content = AnnotatedRegion<SystemUiOverlayStyle>(
         value: SystemUiOverlayStyle(
-          statusBarColor: theme.wechatBar,
+          statusBarColor: theme.isWechat ? theme.wechatBar : Colors.transparent,
+          systemStatusBarContrastEnforced: theme.isWechat ? null : false,
           statusBarIconBrightness: theme.isDark
               ? Brightness.light
               : Brightness.dark,
@@ -711,90 +733,93 @@ class ChatListPageState extends State<ChatListPage> {
           )
         : const EdgeInsets.fromLTRB(16, 4, 16, 100),
     itemCount: _bots.length,
-    itemBuilder: (ctx, i) {
-      final bot = _bots[i];
-      final id = bot['id']?.toString() ?? 'bot_$i';
-      final key = _botCardKeys.putIfAbsent(id, GlobalKey.new);
-      return GestureDetector(
-        key: key,
-        onTap: () => _openChat(bot),
-        onLongPress: () => showTideSheet(
-          context: context,
-          height: 232,
-          child: Column(
-            children: [
-              const SizedBox(height: 10),
-              ListTile(
-                leading: Icon(
-                  Icons.push_pin_rounded,
-                  color: TideTheme.of(context).primary,
-                ),
-                title: Text(
-                  ((bot['is_pinned'] as int?) ?? 0) == 1 ? '取消置顶' : '置顶',
-                  style: const TextStyle(fontFamily: 'TideFont'),
-                ),
-                onTap: () {
-                  Navigator.pop(context);
-                  final pin = ((bot['is_pinned'] as int?) ?? 0) == 1 ? 0 : 1;
-                  DBManager().toggleBotPin(bot['id'] as String, pin);
-                  load();
-                },
+    itemBuilder: _botListItem,
+  );
+
+  Widget _botListItem(BuildContext ctx, int i) {
+    final bot = _bots[i];
+    final id = bot['id']?.toString() ?? 'bot_$i';
+    final key = _botCardKeys.putIfAbsent(id, GlobalKey.new);
+    return TideTapGesture(
+      key: key,
+      scaleAmount: TidePressScale.card,
+      onTap: () => _openChat(bot),
+      onLongPress: () => showTideSheet(
+        context: context,
+        height: 232,
+        child: Column(
+          children: [
+            const SizedBox(height: 10),
+            ListTile(
+              leading: Icon(
+                Icons.push_pin_rounded,
+                color: TideTheme.of(context).primary,
               ),
-              ListTile(
-                leading: Icon(
-                  (bot['is_disabled'] == 1 || bot['is_disabled'] == true)
-                      ? Icons.play_circle_outline_rounded
-                      : Icons.pause_circle_outline_rounded,
-                  color: const Color(0xFFF39C12),
-                ),
-                title: Text(
-                  (bot['is_disabled'] == 1 || bot['is_disabled'] == true)
-                      ? '启用机器人'
-                      : '禁用机器人',
-                  style: const TextStyle(fontFamily: 'TideFont'),
-                ),
-                subtitle: const Text(
-                  '禁用后机器人不会回复、执行日程或主动消息。',
-                  style: TextStyle(fontFamily: 'TideFont', fontSize: 11),
-                ),
-                onTap: () async {
-                  Navigator.pop(context);
-                  final disabled = isBotDisabled(bot['is_disabled']);
-                  await DBManager().updateBot(bot['id'] as String, {
-                    'is_disabled': disabled ? 0 : 1,
-                  });
-                  load();
-                },
+              title: Text(
+                ((bot['is_pinned'] as int?) ?? 0) == 1 ? '取消置顶' : '置顶',
+                style: const TextStyle(fontFamily: 'TideFont'),
               ),
-              ListTile(
-                leading: const Icon(
-                  Icons.delete_rounded,
+              onTap: () {
+                Navigator.pop(context);
+                final pin = ((bot['is_pinned'] as int?) ?? 0) == 1 ? 0 : 1;
+                DBManager().toggleBotPin(bot['id'] as String, pin);
+                load();
+              },
+            ).withTidePress,
+            ListTile(
+              leading: Icon(
+                (bot['is_disabled'] == 1 || bot['is_disabled'] == true)
+                    ? Icons.play_circle_outline_rounded
+                    : Icons.pause_circle_outline_rounded,
+                color: const Color(0xFFF39C12),
+              ),
+              title: Text(
+                (bot['is_disabled'] == 1 || bot['is_disabled'] == true)
+                    ? '启用机器人'
+                    : '禁用机器人',
+                style: const TextStyle(fontFamily: 'TideFont'),
+              ),
+              subtitle: const Text(
+                '禁用后机器人不会回复、执行日程或主动消息。',
+                style: TextStyle(fontFamily: 'TideFont', fontSize: 11),
+              ),
+              onTap: () async {
+                Navigator.pop(context);
+                final disabled = isBotDisabled(bot['is_disabled']);
+                await DBManager().updateBot(bot['id'] as String, {
+                  'is_disabled': disabled ? 0 : 1,
+                });
+                load();
+              },
+            ).withTidePress,
+            ListTile(
+              leading: const Icon(
+                Icons.delete_rounded,
+                color: Color(0xFFE74C3C),
+              ),
+              title: const Text(
+                '删除机器人',
+                style: TextStyle(
+                  fontFamily: 'TideFont',
                   color: Color(0xFFE74C3C),
                 ),
-                title: const Text(
-                  '删除机器人',
-                  style: TextStyle(
-                    fontFamily: 'TideFont',
-                    color: Color(0xFFE74C3C),
-                  ),
-                ),
-                onTap: () {
-                  Navigator.pop(context);
-                  _deleteBot(bot, key);
-                },
               ),
-            ],
-          ),
+              onTap: () {
+                Navigator.pop(context);
+                _deleteBot(bot, key);
+              },
+            ).withTidePress,
+          ],
         ),
-        child: Padding(
-          padding: EdgeInsets.only(
-            bottom: TideTheme.of(context).usesMessagingLayout ? 0 : 10,
-          ),
-          child: _card(bot),
+      ),
+      child: Padding(
+        padding: EdgeInsets.only(
+          bottom: TideTheme.of(context).usesMessagingLayout ? 0 : 10,
         ),
-      );
-    },
-  );
+        child: _card(bot),
+      ),
+    );
+  }
 
   Widget _wechatRow(Map<String, dynamic> bot) {
     final theme = TideTheme.of(context);
@@ -807,112 +832,119 @@ class ChatListPageState extends State<ChatListPage> {
                     : const Color(0xFFECEEF5))
               : theme.surface)
         : (pinned ? theme.wechatBar : theme.surface);
-    return Container(
-      color: color,
-      padding: const EdgeInsets.only(left: 16),
-      child: Row(
-        children: [
-          Stack(
-            clipBehavior: Clip.none,
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(
-                  (theme.isQq || theme.isTelegram)
-                      ? (theme.isTelegram ? 28 : 26)
-                      : 5,
-                ),
-                child: SkyTideAvatar(
-                  name: bot['name']?.toString() ?? '',
-                  path: bot['avatar']?.toString(),
-                  size: (theme.isQq || theme.isTelegram)
-                      ? (theme.isTelegram ? 56 : 52)
-                      : 42,
-                  radius: (theme.isQq || theme.isTelegram)
-                      ? (theme.isTelegram ? 28 : 26)
-                      : 5,
-                ),
-              ),
-              if (bot['unread'] == true)
-                Positioned(
-                  right: -4,
-                  top: -4,
-                  child: Container(
-                    width: 10,
-                    height: 10,
-                    decoration: const BoxDecoration(
-                      color: Color(0xFFFA5151),
-                      shape: BoxShape.circle,
-                    ),
+    return tideAppearanceSurface(
+      context,
+      'card.bot',
+      Container(
+        color: color,
+        padding: const EdgeInsets.only(left: 16),
+        child: Row(
+          children: [
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(
+                    (theme.isQq || theme.isTelegram)
+                        ? (theme.isTelegram ? 28 : 26)
+                        : 5,
+                  ),
+                  child: SkyTideAvatar(
+                    name: bot['name']?.toString() ?? '',
+                    path: bot['avatar']?.toString(),
+                    size: (theme.isQq || theme.isTelegram)
+                        ? (theme.isTelegram ? 56 : 52)
+                        : 42,
+                    radius: (theme.isQq || theme.isTelegram)
+                        ? (theme.isTelegram ? 28 : 26)
+                        : 5,
                   ),
                 ),
-            ],
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Container(
-              constraints: BoxConstraints(
-                minHeight: (theme.isQq || theme.isTelegram) ? 78 : 76,
-              ),
-              padding: const EdgeInsets.only(top: 13, bottom: 13, right: 16),
-              decoration: BoxDecoration(
-                border: (theme.isQq || theme.isTelegram)
-                    ? null
-                    : Border(
-                        bottom: BorderSide(color: theme.divider, width: .5),
+                if (bot['unread'] == true)
+                  Positioned(
+                    right: -4,
+                    top: -4,
+                    child: Container(
+                      width: 10,
+                      height: 10,
+                      decoration: const BoxDecoration(
+                        color: Color(0xFFFA5151),
+                        shape: BoxShape.circle,
                       ),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Container(
+                constraints: BoxConstraints(
+                  minHeight: (theme.isQq || theme.isTelegram) ? 78 : 76,
+                ),
+                padding: const EdgeInsets.only(top: 13, bottom: 13, right: 16),
+                decoration: BoxDecoration(
+                  border: (theme.isQq || theme.isTelegram)
+                      ? null
+                      : Border(
+                          bottom: BorderSide(color: theme.divider, width: .5),
+                        ),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            bot['name']?.toString() ?? '',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 15,
+                              color: theme.textStrong,
+                            ),
+                          ),
+                          const SizedBox(height: 5),
+                          Text(
+                            bot['preview']?.toString().isNotEmpty == true
+                                ? bot['preview'].toString()
+                                : '点击开始对话',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: theme.textWeak,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
                         Text(
-                          bot['name']?.toString() ?? '',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 15,
-                            color: theme.textStrong,
+                          fmtTime(bot['lastTime'] as int? ?? 0),
+                          style: TextStyle(fontSize: 11, color: theme.textWeak),
+                        ),
+                        if (disabled)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: Icon(
+                              Icons.notifications_off_outlined,
+                              size: 16,
+                              color: theme.textWeak,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 5),
-                        Text(
-                          bot['preview']?.toString().isNotEmpty == true
-                              ? bot['preview'].toString()
-                              : '点击开始对话',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 13, color: theme.textWeak),
-                        ),
                       ],
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text(
-                        fmtTime(bot['lastTime'] as int? ?? 0),
-                        style: TextStyle(fontSize: 11, color: theme.textWeak),
-                      ),
-                      if (disabled)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 8),
-                          child: Icon(
-                            Icons.notifications_off_outlined,
-                            size: 16,
-                            color: theme.textWeak,
-                          ),
-                        ),
-                    ],
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -921,6 +953,7 @@ class ChatListPageState extends State<ChatListPage> {
     final av = (bot['avatar'] as String?) ?? '';
     if (TideTheme.of(context).usesMessagingLayout) return _wechatRow(bot);
     return GlassCard(
+      appearanceTarget: 'card.bot',
       liquid: true,
       padding: const EdgeInsets.all(14),
       onTap: () => _openChat(bot),

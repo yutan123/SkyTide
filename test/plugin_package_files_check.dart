@@ -70,8 +70,24 @@ Future<void> main() async {
     await rejects(() => files.text('../escape'));
     await rejects(() => files.text('/etc/passwd'));
     await rejects(() => files.text('data.json', maxBytes: 2));
-    await Link('${root.path}/escape').create('/etc/hosts');
-    await rejects(() => files.text('escape'));
+    final outside = await root.parent.createTemp('tide-outside-');
+    try {
+      final target = await File(
+        '${outside.path}/secret.txt',
+      ).writeAsString('outside');
+      final link = Link('${root.path}/escape');
+      try {
+        await link.create(target.path);
+        await rejects(() => files.text('escape'));
+      } on FileSystemException catch (error) {
+        if (!Platform.isWindows || error.osError?.errorCode != 1314) rethrow;
+        print(
+          'Skipped symlink escape check: Windows symlink privilege unavailable',
+        );
+      }
+    } finally {
+      await outside.delete(recursive: true);
+    }
     await write('legacy.js', 'globalThis.legacy=7;');
     check(
       (await files.program('legacy.js')).contains('globalThis.legacy=7;'),
@@ -114,6 +130,27 @@ Future<void> main() async {
     response = await request(server.url);
     await response.drain<void>();
     check(response.statusCode == 404, 'epoch invalidation');
+    await server.close();
+    server = PluginWebServer(
+      files,
+      'web/index.html',
+      () async {},
+      inlineDataJson: jsonEncode({'text': '</script><script>bad</script>'}),
+    );
+    await server.start();
+    response = await request(server.url);
+    final inlineHtml = await utf8.decoder.bind(response).join();
+    check(
+      response.statusCode == 200 &&
+          inlineHtml.contains('tideFooterData') &&
+          !inlineHtml.contains('tideUI') &&
+          !inlineHtml.contains('<script>bad') &&
+          inlineHtml.contains(r'\u003C/script>'),
+      'inline web card escapes data and exposes no UI bridge',
+    );
+    response = await request(server.url.resolve('app.js'));
+    await response.drain<void>();
+    check(response.statusCode == 200, 'inline web card relative CSS/JS assets');
     final manifest = <String, dynamic>{
       'id': 'skytide_package_test',
       'name': 'test',

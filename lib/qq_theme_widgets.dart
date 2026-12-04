@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+
+import 'tide_button_feedback.dart';
 import 'theme.dart';
 
 const qqBlue = Color(0xFF0099FF);
@@ -49,7 +51,7 @@ class QqNavigationBar extends StatelessWidget {
               final selected = index == i;
               final color = selected ? qqBlue : theme.textStrong;
               return Expanded(
-                child: InkWell(
+                child: TideInkButton(
                   onTap: () => onTap(i),
                   child: Semantics(
                     selected: selected,
@@ -339,7 +341,11 @@ class QqBubble extends StatelessWidget {
     constraints: const BoxConstraints(minHeight: 40),
     padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
     decoration: BoxDecoration(
-      color: isUser ? qqBlue : TideTheme.of(context).surface,
+      color:
+          TideTheme.of(
+            context,
+          ).appearanceColor(isUser ? 'bubbleUser' : 'bubbleAi') ??
+          (isUser ? qqBlue : TideTheme.of(context).surface),
       borderRadius: BorderRadius.circular(10),
     ),
     child: child,
@@ -385,7 +391,7 @@ class QqChatSettingsPage extends StatelessWidget {
                     Navigator.pop(context);
                     action.onTap();
                   },
-                ),
+                ).withTidePress,
               ),
             ),
         ],

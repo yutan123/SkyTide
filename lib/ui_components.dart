@@ -1,114 +1,37 @@
+import 'tide_appearance_surface.dart';
 import 'dart:io';
 import 'dart:math';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'theme.dart';
 import 'tide_liquid_glass.dart';
+import 'tide_button_feedback.dart';
 
-// ========== 全局弹性点击包装器 ==========
-class TideHaptics {
-  TideHaptics._();
-  static bool _enabled = true;
-  static bool _loaded = false;
+export 'tide_haptics.dart';
 
-  static Future<void> load() async {
-    if (_loaded) return;
-    _enabled =
-        (await SharedPreferences.getInstance()).getBool(
-          'tide_haptics_enabled',
-        ) ??
-        true;
-    _loaded = true;
-  }
-
-  static Future<void> setEnabled(bool value) async {
-    _enabled = value;
-    _loaded = true;
-    await (await SharedPreferences.getInstance()).setBool(
-      'tide_haptics_enabled',
-      value,
-    );
-  }
-
-  static const MethodChannel _channel = MethodChannel('skytide.native.channel');
-
-  static void _impact(int duration, int amplitude, Future<void> fallback) {
-    if (!_enabled) return;
-    _channel
-        .invokeMethod<bool>('vibrate', {
-          'duration': duration,
-          'amplitude': amplitude,
-        })
-        .catchError((_) => false);
-    fallback.catchError((_) => HapticFeedback.vibrate());
-  }
-
-  static void tap() => _impact(18, 105, HapticFeedback.selectionClick());
-  static void selection() => _impact(16, 90, HapticFeedback.selectionClick());
-  static void confirm() => _impact(30, 145, HapticFeedback.lightImpact());
-  static void warning() => _impact(44, 175, HapticFeedback.mediumImpact());
-  static void error() => _impact(70, 220, HapticFeedback.heavyImpact());
-  static void longPress() => _impact(38, 155, HapticFeedback.mediumImpact());
-}
-
-class BouncyTap extends StatefulWidget {
-  final Widget child;
-  final VoidCallback? onTap;
-  final double scaleAmount;
+/// A surface that owns its action; keep the hit region stable as it moves.
+class BouncyTap extends StatelessWidget {
   const BouncyTap({
     super.key,
     required this.child,
     this.onTap,
-    this.scaleAmount = 0.05,
+    this.scaleAmount = .05,
   });
-  @override
-  State<BouncyTap> createState() => _BouncyTapState();
-}
 
-class _BouncyTapState extends State<BouncyTap>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _c;
-  late Animation<double> _scale;
-  @override
-  void initState() {
-    super.initState();
-    _c = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 120),
-    );
-    _scale = Tween<double>(
-      begin: 1.0,
-      end: 1.0 - widget.scaleAmount,
-    ).animate(CurvedAnimation(parent: _c, curve: Curves.easeOutCubic));
-    _c.addStatusListener((s) {
-      if (s == AnimationStatus.completed) _c.reverse();
-    });
-  }
-
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
+  final Widget child;
+  final VoidCallback? onTap;
+  final double scaleAmount;
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTapDown: (_) {
-        _c.forward();
-        TideHaptics.tap();
-      },
-      onTapUp: (_) {
-        _c.reverse();
-        widget.onTap?.call();
-      },
-      onTapCancel: () => _c.reverse(),
-      child: AnimatedBuilder(
-        animation: _scale,
-        builder: (c, child) =>
-            Transform.scale(scale: _scale.value, child: child),
-        child: widget.child,
+    if (onTap == null) return child;
+    return Material(
+      type: MaterialType.transparency,
+      child: TideInkButton(
+        onTap: onTap,
+        haptic: true,
+        scaleAmount: scaleAmount,
+        repaintGlass: true,
+        child: child,
       ),
     );
   }
@@ -118,6 +41,7 @@ class _BouncyTapState extends State<BouncyTap>
 class SkyTideAvatar extends StatelessWidget {
   final String name;
   final String? path;
+  final ImageProvider? image;
   final double size;
   final double? radius;
 
@@ -125,6 +49,7 @@ class SkyTideAvatar extends StatelessWidget {
     super.key,
     required this.name,
     this.path,
+    this.image,
     this.size = 52,
     this.radius,
   });
@@ -150,16 +75,17 @@ class SkyTideAvatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final file = path == null || path!.isEmpty ? null : File(path!);
-    final exists = file != null && file.existsSync();
+    final provider =
+        image ?? (file != null && file.existsSync() ? FileImage(file) : null);
 
     return SizedBox(
       width: size,
       height: size,
       child: ClipRRect(
         borderRadius: BorderRadius.circular(radius ?? size / 2),
-        child: exists
-            ? Image.file(
-                file,
+        child: provider != null
+            ? Image(
+                image: provider,
                 fit: BoxFit.cover,
                 errorBuilder: (_, __, ___) => _fallback(),
               )
@@ -206,7 +132,118 @@ Future<T?> showTideDialog<T>({
 
 /// A consistent, app-owned dialog shell. It provides the inset and handles
 /// safe-area behavior while callers supply their own content.
+enum TideDialogKind { confirm, notice, choice, form, progress }
+
+/// Styles the physical Material dialog without changing its route or insets.
+class TideAlertDialog extends AlertDialog {
+  const TideAlertDialog({
+    super.key,
+    super.title,
+    super.content,
+    super.actions,
+    super.backgroundColor,
+    super.shape,
+    super.contentPadding,
+    super.titlePadding,
+    super.actionsPadding,
+    super.scrollable,
+    super.insetPadding,
+    super.clipBehavior,
+    super.titleTextStyle,
+    super.contentTextStyle,
+    this.kind = TideDialogKind.confirm,
+  });
+  final TideDialogKind kind;
+
+  @override
+  Widget build(BuildContext context) {
+    final original = super.build(context);
+    final target = 'dialog.${kind.name}';
+    if (content is TideDialogBody) {
+      return _DialogBodyTarget(target, child: original);
+    }
+    final style = TideTheme.of(context).appearanceSurface(target, 'normal');
+    if (style == null ||
+        style.isEmpty ||
+        original is! Dialog ||
+        original.child == null)
+      return original;
+    final resolvedShape = original.shape ?? DialogTheme.of(context).shape;
+    return Dialog(
+      backgroundColor: style.fill == null
+          ? original.backgroundColor
+          : Color(style.fill!),
+      elevation: original.elevation,
+      shadowColor: original.shadowColor,
+      surfaceTintColor: style.fill == null
+          ? original.surfaceTintColor
+          : Colors.transparent,
+      insetAnimationDuration: original.insetAnimationDuration,
+      insetAnimationCurve: original.insetAnimationCurve,
+      insetPadding: original.insetPadding,
+      clipBehavior: original.clipBehavior,
+      shape: original.shape,
+      alignment: original.alignment,
+      constraints: original.constraints,
+      semanticsRole: original.semanticsRole,
+      child: tideAppearanceSurface(
+        context,
+        target,
+        original.child!,
+        paintFill: false,
+        radius: resolvedShape is RoundedRectangleBorder
+            ? resolvedShape.borderRadius
+            : BorderRadius.circular(28),
+      ),
+    );
+  }
+}
+
+class _DialogBodyTarget extends InheritedWidget {
+  const _DialogBodyTarget(this.target, {required super.child});
+  final String target;
+
+  @override
+  bool updateShouldNotify(_DialogBodyTarget oldWidget) =>
+      target != oldWidget.target;
+}
+
+/// Marks a pre-decorated dialog body as the physical surface to style.
+class TideDialogBody extends StatelessWidget {
+  const TideDialogBody(this.content, {super.key});
+  final Widget content;
+  @override
+  Widget build(BuildContext context) => tideAppearanceSurface(
+    context,
+    context.dependOnInheritedWidgetOfExactType<_DialogBodyTarget>()?.target ??
+        'dialog',
+    content,
+  );
+}
+
+/// Constrains a custom overlay to the area above the keyboard. Consume the
+/// inset once so a nested dialog surface doesn't add the same space again.
+class TideKeyboardInset extends StatelessWidget {
+  const TideKeyboardInset({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final bottom = MediaQuery.viewInsetsOf(context).bottom;
+    return Padding(
+      padding: EdgeInsets.only(bottom: bottom),
+      child: MediaQuery.removeViewInsets(
+        context: context,
+        removeBottom: true,
+        child: child,
+      ),
+    );
+  }
+}
+
 class TideDialogSurface extends StatelessWidget {
+  final TideDialogKind? kind;
   final Widget? child;
   final Widget? content;
   final Widget? title;
@@ -230,6 +267,7 @@ class TideDialogSurface extends StatelessWidget {
     this.backgroundColor,
     this.alignment = Alignment.center,
     this.maxHeightFactor,
+    this.kind,
   }) : assert(
          maxHeightFactor == null ||
              (maxHeightFactor > 0 && maxHeightFactor <= 1),
@@ -237,6 +275,7 @@ class TideDialogSurface extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final inner = content;
     final body =
         child ??
         Container(
@@ -251,7 +290,10 @@ class TideDialogSurface extends StatelessWidget {
             children: [
               if (title != null) title!,
               if (title != null && content != null) const SizedBox(height: 14),
-              if (content != null) Flexible(child: content!),
+              if (inner != null)
+                Flexible(
+                  child: inner is TideDialogBody ? inner.content : inner,
+                ),
               if (actions != null && actions!.isNotEmpty) ...[
                 const SizedBox(height: 14),
                 Row(
@@ -262,23 +304,36 @@ class TideDialogSurface extends StatelessWidget {
             ],
           ),
         );
-    final material = Material(type: MaterialType.transparency, child: body);
+    final target = kind == null ? 'dialog' : 'dialog.${kind!.name}';
+    final material = Material(
+      type: MaterialType.transparency,
+      child: tideAppearanceSurface(
+        context,
+        target,
+        body is TideDialogBody ? body.content : body,
+        radius: body is TideDialogBody || body is Container
+            ? null
+            : BorderRadius.circular(22),
+      ),
+    );
     final heightFactor = maxHeightFactor;
-    return SafeArea(
-      child: Align(
-        alignment: alignment,
-        child: Padding(
-          padding: margin,
-          child: heightFactor == null
-              ? material
-              : LayoutBuilder(
-                  builder: (_, constraints) => ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxHeight: constraints.maxHeight * heightFactor,
+    return TideKeyboardInset(
+      child: SafeArea(
+        child: Align(
+          alignment: alignment,
+          child: Padding(
+            padding: margin,
+            child: heightFactor == null
+                ? material
+                : LayoutBuilder(
+                    builder: (_, constraints) => ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxHeight: constraints.maxHeight * heightFactor,
+                      ),
+                      child: material,
                     ),
-                    child: material,
                   ),
-                ),
+          ),
         ),
       ),
     );
@@ -328,9 +383,17 @@ class TideDialogs {
     required BuildContext context,
     required WidgetBuilder builder,
     bool barrierDismissible = true,
+  }) => Navigator.of(
+    context,
+    rootNavigator: true,
+  ).push(route<T>(builder: builder, barrierDismissible: barrierDismissible));
+
+  /// Exposes the same SkyTide dialog route for flows that own cancellation.
+  static RawDialogRoute<T> route<T>({
+    required WidgetBuilder builder,
+    bool barrierDismissible = true,
   }) {
-    return showGeneralDialog<T>(
-      context: context,
+    return RawDialogRoute<T>(
       barrierDismissible: barrierDismissible,
       barrierLabel: '',
       barrierColor: Colors.black.withValues(alpha: 0.35),
@@ -376,7 +439,7 @@ class TideDialogs {
         ),
       ),
     );
-    return content;
+    return TideDialogBody(content);
   }
 
   static Widget glassButton(
@@ -428,62 +491,60 @@ Future<T?> showTideSheet<T>({
     backgroundColor: Colors.transparent,
     barrierColor: Colors.black.withValues(alpha: 0.35),
     builder: (ctx) {
-      final keyboardInset = MediaQuery.viewInsetsOf(ctx).bottom;
-      final availableHeight = screenH - keyboardInset;
-      final effectiveHeight = height == null
-          ? screenH * 0.55
-          : sheetH.clamp(0.0, availableHeight);
-      return GestureDetector(
-        onTap: () => Navigator.pop(ctx),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          curve: Curves.easeOutCubic,
-          height: availableHeight,
-          color: Colors.transparent,
-          alignment: Alignment.bottomCenter,
-          child: GestureDetector(
-            onTap: () {},
-            child: Builder(
-              builder: (sheetContext) {
-                final theme = TideTheme.of(sheetContext);
-                final sheet = Container(
-                  height: effectiveHeight,
-                  width: double.infinity,
-                  decoration: BoxDecoration(
-                    color: theme.surface.withValues(
-                      alpha: theme.useLiquidGlass ? 0.97 : 0.96,
-                    ),
-                    borderRadius: const BorderRadius.vertical(
-                      top: Radius.circular(24),
-                    ),
-                    border: Border.all(color: theme.border, width: 0.5),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.28),
-                        blurRadius: 28,
-                        offset: const Offset(0, -6),
+      return TideKeyboardInset(
+        child: GestureDetector(
+          onTap: () => Navigator.pop(ctx),
+          child: Container(
+            color: Colors.transparent,
+            alignment: Alignment.bottomCenter,
+            child: GestureDetector(
+              onTap: () {},
+              child: Builder(
+                builder: (sheetContext) {
+                  final theme = TideTheme.of(sheetContext);
+                  final sheet = Container(
+                    height: sheetH,
+                    width: double.infinity,
+                    decoration: BoxDecoration(
+                      color: theme.surface.withValues(
+                        alpha: theme.useLiquidGlass ? 0.97 : 0.96,
                       ),
-                    ],
-                  ),
-                  child: Column(
-                    children: [
-                      const SizedBox(height: 8),
-                      Container(
-                        width: 40,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: theme.useLiquidGlass
-                              ? Colors.white.withValues(alpha: 0.55)
-                              : Colors.grey.shade300,
-                          borderRadius: BorderRadius.circular(2),
+                      borderRadius: const BorderRadius.vertical(
+                        top: Radius.circular(24),
+                      ),
+                      border: Border.all(color: theme.border, width: 0.5),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.28),
+                          blurRadius: 28,
+                          offset: const Offset(0, -6),
                         ),
-                      ),
-                      Expanded(child: child),
-                    ],
-                  ),
-                );
-                return sheet;
-              },
+                      ],
+                    ),
+                    child: Column(
+                      children: [
+                        const SizedBox(height: 8),
+                        Container(
+                          width: 40,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: theme.useLiquidGlass
+                                ? Colors.white.withValues(alpha: 0.55)
+                                : Colors.grey.shade300,
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                        Expanded(child: child),
+                      ],
+                    ),
+                  );
+                  return tideAppearanceSurface(
+                    sheetContext,
+                    'dialog.sheet',
+                    sheet,
+                  );
+                },
+              ),
             ),
           ),
         ),
@@ -620,6 +681,7 @@ class _ParticleOverlayState extends State<ParticleOverlay>
 // ========== 毛玻璃卡片 ==========
 class GlassCard extends StatelessWidget {
   final Widget child;
+  final String appearanceTarget;
   final EdgeInsetsGeometry padding;
   final double radius;
   final VoidCallback? onTap;
@@ -628,6 +690,7 @@ class GlassCard extends StatelessWidget {
   const GlassCard({
     super.key,
     required this.child,
+    this.appearanceTarget = 'card.glass',
     this.padding = const EdgeInsets.all(16),
     this.radius = 20,
     this.onTap,
@@ -637,81 +700,17 @@ class GlassCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
-    final content = GestureDetector(
+    final content = TideTapGesture(
       onTap: onTap,
       onLongPress: onLongPress,
-      child: Container(
-        padding: padding,
-        decoration: BoxDecoration(
-          color: theme.isWechat
-              ? theme.surface
-              : theme.glass.withValues(alpha: 0.7),
-          borderRadius: BorderRadius.circular(theme.isWechat ? 5 : radius),
-          border: Border.all(color: TideTheme.of(context).border, width: 0.5),
-          boxShadow: theme.isWechat
-              ? []
-              : [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.03),
-                    blurRadius: 10,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
-        ),
-        child: child,
-      ),
-    );
-    if (!liquid || !TideTheme.of(context).useLiquidGlass) return content;
-    return TideLiquidGlass(
-      radius: radius,
-      child: GestureDetector(
-        onTap: onTap,
-        onLongPress: onLongPress,
-        child: Padding(padding: padding, child: child),
-      ),
-    );
-  }
-}
-
-class FrostCard extends StatelessWidget {
-  final Widget child;
-  final EdgeInsetsGeometry padding;
-  final EdgeInsetsGeometry margin;
-  final double radius;
-  final VoidCallback? onTap;
-  final VoidCallback? onLongPress;
-  final bool liquid;
-  final bool transparent;
-  final bool premiumGlass;
-  const FrostCard({
-    super.key,
-    required this.child,
-    this.padding = const EdgeInsets.all(16),
-    this.margin = EdgeInsets.zero,
-    this.radius = 20,
-    this.onTap,
-    this.onLongPress,
-    this.liquid = false,
-    this.transparent = false,
-    this.premiumGlass = true,
-  });
-  @override
-  Widget build(BuildContext context) {
-    final theme = TideTheme.of(context);
-    final card = Padding(
-      padding: margin,
-      child: GestureDetector(
-        onTap: onTap,
-        onLongPress: onLongPress,
-        child: Container(
+      child: tideAppearanceSurface(
+        context,
+        appearanceTarget,
+        Container(
           padding: padding,
           decoration: BoxDecoration(
             color: theme.isWechat
                 ? theme.surface
-                : transparent
-                ? Colors.transparent
-                : theme.useLiquidGlass
-                ? theme.glass.withValues(alpha: theme.isDark ? 0.36 : 0.48)
                 : theme.glass.withValues(alpha: 0.7),
             borderRadius: BorderRadius.circular(theme.isWechat ? 5 : radius),
             border: Border.all(color: TideTheme.of(context).border, width: 0.5),
@@ -719,13 +718,98 @@ class FrostCard extends StatelessWidget {
                 ? []
                 : [
                     BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.04),
-                      blurRadius: 12,
-                      offset: const Offset(0, 3),
+                      color: Colors.black.withValues(alpha: 0.03),
+                      blurRadius: 10,
+                      offset: const Offset(0, 2),
                     ),
                   ],
           ),
           child: child,
+        ),
+        material: theme.isWechat ? 'normal' : 'frosted',
+      ),
+    );
+    if (!liquid || !TideTheme.of(context).useLiquidGlass) return content;
+    return TideLiquidGlass(
+      radius: radius,
+      child: TideTapGesture(
+        onTap: onTap,
+        onLongPress: onLongPress,
+        child: tideAppearanceSurface(
+          context,
+          appearanceTarget,
+          Padding(padding: padding, child: child),
+          material: 'liquid',
+          radius: BorderRadius.circular(radius),
+        ),
+      ),
+    );
+  }
+}
+
+class FrostCard extends StatelessWidget {
+  final Widget child;
+  final String appearanceTarget;
+  final EdgeInsetsGeometry padding;
+  final EdgeInsetsGeometry margin;
+  final double radius;
+  final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
+  final bool liquid;
+  final bool transparent;
+  const FrostCard({
+    super.key,
+    required this.child,
+    this.appearanceTarget = 'card.frost',
+    this.padding = const EdgeInsets.all(16),
+    this.margin = EdgeInsets.zero,
+    this.radius = 20,
+    this.onTap,
+    this.onLongPress,
+    this.liquid = false,
+    this.transparent = false,
+  });
+  @override
+  Widget build(BuildContext context) {
+    final theme = TideTheme.of(context);
+    // List tiles and other ink controls need a surface above the card's tint.
+    final content = Material(type: MaterialType.transparency, child: child);
+    final card = Padding(
+      padding: margin,
+      child: TideTapGesture(
+        onTap: onTap,
+        onLongPress: onLongPress,
+        child: tideAppearanceSurface(
+          context,
+          appearanceTarget,
+          Container(
+            padding: padding,
+            decoration: BoxDecoration(
+              color: theme.isWechat
+                  ? theme.surface
+                  : transparent
+                  ? Colors.transparent
+                  : theme.useLiquidGlass
+                  ? theme.glass.withValues(alpha: theme.isDark ? 0.36 : 0.48)
+                  : theme.glass.withValues(alpha: 0.7),
+              borderRadius: BorderRadius.circular(theme.isWechat ? 5 : radius),
+              border: Border.all(
+                color: TideTheme.of(context).border,
+                width: 0.5,
+              ),
+              boxShadow: theme.isWechat
+                  ? []
+                  : [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.04),
+                        blurRadius: 12,
+                        offset: const Offset(0, 3),
+                      ),
+                    ],
+            ),
+            child: content,
+          ),
+          material: theme.isWechat ? 'normal' : 'frosted',
         ),
       ),
     );
@@ -734,11 +818,16 @@ class FrostCard extends StatelessWidget {
       padding: margin,
       child: TideLiquidGlass(
         radius: radius,
-        premium: premiumGlass,
-        child: GestureDetector(
+        child: TideTapGesture(
           onTap: onTap,
           onLongPress: onLongPress,
-          child: Padding(padding: padding, child: child),
+          child: tideAppearanceSurface(
+            context,
+            appearanceTarget,
+            Padding(padding: padding, child: content),
+            material: 'liquid',
+            radius: BorderRadius.circular(radius),
+          ),
         ),
       ),
     );

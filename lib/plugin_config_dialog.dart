@@ -6,6 +6,8 @@ import 'plugin_config_ui.dart';
 import 'plugin_config_resources.dart';
 import 'package:flutter/material.dart';
 
+import 'tide_button_feedback.dart';
+
 import 'plugin_contract.dart';
 import 'theme.dart';
 import 'ui_components.dart';
@@ -109,100 +111,89 @@ class _PluginConfigDialogState extends State<PluginConfigDialog> {
           onSurface: theme.textStrong,
         ),
       ),
-      child: AnimatedPadding(
-        duration: const Duration(milliseconds: 180),
-        curve: Curves.easeOutCubic,
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.viewInsetsOf(context).bottom,
+      child: TideDialogSurface(
+        kind: TideDialogKind.form,
+        title: Text(
+          widget.title,
+          style: TextStyle(
+            color: theme.textStrong,
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+            fontFamily: 'TideFont',
+          ),
         ),
-        child: TideDialogSurface(
-          title: Text(
-            widget.title,
-            style: TextStyle(
-              color: theme.textStrong,
-              fontSize: 18,
-              fontWeight: FontWeight.w700,
-              fontFamily: 'TideFont',
+        content: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.only(top: 12),
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                AbsorbPointer(
+                  absorbing: _testing || _saving || _picking,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: _formFields(),
+                  ),
+                ),
+                if (_testMessage != null)
+                  Text(_testMessage!, style: TextStyle(color: theme.textWeak)),
+                if (_error != null)
+                  Text(
+                    _error!,
+                    style: TextStyle(color: materialTheme.colorScheme.error),
+                  ),
+              ],
             ),
           ),
-          content: SizedBox(
-            width: double.maxFinite,
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.only(top: 12),
-              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  AbsorbPointer(
-                    absorbing: _testing || _saving || _picking,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: _formFields(),
+        ),
+        actions: [
+          Flexible(
+            child: Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                if (widget.onTest != null)
+                  TextButton(
+                    onPressed: _testing || _saving || _picking ? null : _test,
+                    child: Text(
+                      _testing
+                          ? '测试中…'
+                          : PluginConfigUi.ui(widget.schema)['testLabel']
+                                    as String? ??
+                                '测试连接',
+                      textAlign: TextAlign.center,
                     ),
                   ),
-                  if (_testMessage != null)
-                    Text(
-                      _testMessage!,
-                      style: TextStyle(color: theme.textWeak),
-                    ),
-                  if (_error != null)
-                    Text(
-                      _error!,
-                      style: TextStyle(color: materialTheme.colorScheme.error),
-                    ),
-                ],
-              ),
-            ),
-          ),
-          actions: [
-            Flexible(
-              child: Wrap(
-                alignment: WrapAlignment.end,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 8,
-                runSpacing: 4,
-                children: [
-                  if (widget.onTest != null)
+                Wrap(
+                  alignment: WrapAlignment.end,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  children: [
                     TextButton(
-                      onPressed: _testing || _saving || _picking ? null : _test,
-                      child: Text(
-                        _testing
-                            ? '测试中…'
-                            : PluginConfigUi.ui(widget.schema)['testLabel']
-                                      as String? ??
-                                  '测试连接',
-                        textAlign: TextAlign.center,
-                      ),
+                      onPressed: () => Navigator.pop(context),
+                      child: const Text('取消'),
                     ),
-                  Wrap(
-                    alignment: WrapAlignment.end,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 8,
-                    children: [
-                      TextButton(
-                        onPressed: () => Navigator.pop(context),
-                        child: const Text('取消'),
-                      ),
-                      FilledButton(
-                        onPressed: _testing || _saving || _picking
-                            ? null
-                            : _save,
-                        style: FilledButton.styleFrom(
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
+                    FilledButton(
+                      onPressed: _testing || _saving || _picking ? null : _save,
+                      style: FilledButton.styleFrom(
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
                         ),
-                        child: const Text('保存'),
                       ),
-                    ],
-                  ),
-                ],
-              ),
+                      child: const Text('保存'),
+                    ),
+                  ],
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -240,6 +231,7 @@ class _PluginConfigDialogState extends State<PluginConfigDialog> {
     final index = await TideDialogs.show<int>(
       context: context,
       builder: (ctx) => TideDialogSurface(
+        kind: TideDialogKind.notice,
         title: Text(
           title,
           style: TextStyle(
@@ -263,7 +255,7 @@ class _PluginConfigDialogState extends State<PluginConfigDialog> {
                           ? theme.primary.withValues(alpha: .12)
                           : Colors.transparent,
                       borderRadius: BorderRadius.circular(14),
-                      child: InkWell(
+                      child: TideInkButton(
                         borderRadius: BorderRadius.circular(14),
                         onTap: () => Navigator.pop(ctx, i),
                         child: Padding(
@@ -381,7 +373,7 @@ class _PluginConfigDialogState extends State<PluginConfigDialog> {
       return Semantics(
         button: true,
         label: title,
-        child: InkWell(
+        child: TideInkButton(
           borderRadius: BorderRadius.circular(14),
           onTap: () => _selectOption(key, title, options),
           child: InputDecorator(
@@ -412,7 +404,7 @@ class _PluginConfigDialogState extends State<PluginConfigDialog> {
       return Semantics(
         label: title,
         toggled: enabled,
-        child: InkWell(
+        child: TideInkButton(
           borderRadius: BorderRadius.circular(14),
           onTap: () => setState(() => _values[key] = !enabled),
           child: Padding(
@@ -683,6 +675,7 @@ class _PluginConfigDialogState extends State<PluginConfigDialog> {
               )
               .toList();
           return TideDialogSurface(
+            kind: TideDialogKind.choice,
             title: Text(multiple ? '$title（已选 ${selected.length}）' : title),
             content: SizedBox(
               width: double.maxFinite,
@@ -753,7 +746,7 @@ class _PluginConfigDialogState extends State<PluginConfigDialog> {
                                 }
                               });
                             },
-                          );
+                          ).withTidePress;
                         },
                       ),
                     ),
@@ -796,7 +789,7 @@ class _PluginConfigDialogState extends State<PluginConfigDialog> {
     bool clearable = true,
   }) {
     final theme = TideTheme.of(context);
-    return InkWell(
+    return TideInkButton(
       borderRadius: BorderRadius.circular(14),
       onTap: _testing ? null : onTap,
       child: InputDecorator(
@@ -920,6 +913,7 @@ class _PluginConfigDialogState extends State<PluginConfigDialog> {
             final name = await TideDialogs.show<String>(
               context: context,
               builder: (ctx) => TideDialogSurface(
+                kind: TideDialogKind.form,
                 title: const Text('新建插件目录'),
                 content: TextField(
                   controller: input,
@@ -964,6 +958,7 @@ class _PluginConfigDialogState extends State<PluginConfigDialog> {
         value = await TideDialogs.show<String>(
           context: context,
           builder: (ctx) => TideDialogSurface(
+            kind: TideDialogKind.choice,
             title: Text(field['title']?.toString() ?? key),
             content: SizedBox(
               width: 320,
@@ -998,6 +993,7 @@ class _PluginConfigDialogState extends State<PluginConfigDialog> {
           context: context,
           builder: (ctx) => StatefulBuilder(
             builder: (ctx, refresh) => TideDialogSurface(
+              kind: TideDialogKind.choice,
               title: Text(field['title']?.toString() ?? key),
               content: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -1081,7 +1077,7 @@ class _PluginConfigSectionState extends State<_PluginConfigSection> {
       children: [
         Semantics(
           expanded: _expanded,
-          child: InkWell(
+          child: TideInkButton(
             borderRadius: BorderRadius.circular(14),
             onTap: () => setState(() => _expanded = !_expanded),
             child: ConstrainedBox(

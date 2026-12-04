@@ -40,6 +40,7 @@ void main() {
           List<String>? images,
           bool streaming = true,
           bool callTool = false,
+          bool nativeOwnsDelivery = false,
           AIRequestTask task = AIRequestTask.chat,
           String response = '正常回复。'}) =>
       http.runWithClient(
@@ -48,6 +49,7 @@ void main() {
                 task: task,
                 text: text,
                 persistResponse: false,
+                nativeOwnsDelivery: nativeOwnsDelivery,
                 enableAutoSummary: false,
                 skipLifeState: true,
                 extraSystemPrompt: extra,
@@ -130,7 +132,7 @@ void main() {
                                           },
                                         ],
                                       }
-                                    : {'content': '正常回复。'},
+                                    : {'content': response},
                                 'finish_reason': null
                               }
                             ]
@@ -157,6 +159,20 @@ void main() {
                       'x-request-id': 'upstream-$index',
                     });
               }));
+
+  for (final streaming in [false, true]) {
+    test('reply metadata counts initial and follow-up calls (stream: $streaming)',
+        () async {
+      final result = await send('看一下图片',
+          streaming: streaming, callTool: true, nativeOwnsDelivery: true);
+      expect(result['success'], isTrue, reason: result.toString());
+      final display = jsonDecode(result['reply_display_json'] as String) as Map;
+      expect(display['usage'], containsPair('requestCount', 2));
+      expect(display['usage'], containsPair('totalTokens', 51676));
+      expect(display['usage'], containsPair('cacheHitTokens', 19456));
+      expect(display['footers'], isEmpty);
+    });
+  }
 
   test(
       'ended call summary reaches the next chat request after background update',
@@ -209,16 +225,17 @@ void main() {
     expect(messages.first, normalMessages.first);
     expect(messages.first['content'], contains('共同技能指引'));
     expect(proactive['tools'], normal['tools']);
-    final history = messages.where((m) => m['role'] != 'system').toList();
+    final turns = messages.where((m) => m['role'] != 'system').toList();
+    final trigger = turns.removeLast();
+    final history = turns;
     expect(history, hasLength(17));
     expect(history,
         normalMessages.where((m) => m['role'] != 'system').take(17).toList());
     expect(jsonEncode(history), contains('周五看海'));
-    expect(messages.last['role'], 'system');
-    expect(
-        messages
-            .where((m) => m['role'] == 'system' && m['content'] == '内部主动触发'),
-        hasLength(1));
+    expect(trigger['role'], 'user');
+    expect(trigger['content'], contains('不是用户发言'));
+    expect(trigger['content'], contains('内部主动触发'));
+    expect(jsonEncode(history), isNot(contains('内部主动触发')));
     expect(result['reply_segments'], ['想到周五就开心。', '一起去看海吧！']);
     await db.setKV('segmented_reply_enabled', 'false');
     final single = await send('内部主动触发',

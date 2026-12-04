@@ -1,12 +1,14 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'glass_motion_repaint.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+
+import 'glass_motion_repaint.dart';
+import 'tide_live_glass.dart';
 
 import 'theme.dart';
 
-enum TideGlassPreset { base, dock, accentCapsule }
+enum TideGlassPreset { base, dock, accentCapsule, island }
 
 class TideLiquidGlass extends StatefulWidget {
   const TideLiquidGlass.base({
@@ -16,8 +18,21 @@ class TideLiquidGlass extends StatefulWidget {
     this.padding,
     this.interactive = false,
     this.clipExpansion = EdgeInsets.zero,
-  })  : premium = false,
-        preset = TideGlassPreset.base;
+    this.enabled,
+  }) : tint = null,
+       preset = TideGlassPreset.base;
+
+  /// A lightly tinted lens tuned for scrolling chat surfaces.
+  const TideLiquidGlass.chat({
+    super.key,
+    required this.child,
+    required this.tint,
+    required this.radius,
+  }) : enabled = true,
+       padding = null,
+       interactive = false,
+       clipExpansion = EdgeInsets.zero,
+       preset = TideGlassPreset.base;
 
   const TideLiquidGlass.dock({
     super.key,
@@ -26,8 +41,9 @@ class TideLiquidGlass extends StatefulWidget {
     this.padding,
     this.interactive = false,
     this.clipExpansion = EdgeInsets.zero,
-  })  : premium = false,
-        preset = TideGlassPreset.dock;
+  }) : tint = null,
+       enabled = null,
+       preset = TideGlassPreset.dock;
 
   const TideLiquidGlass.accentCapsule({
     super.key,
@@ -36,8 +52,9 @@ class TideLiquidGlass extends StatefulWidget {
     this.padding,
     this.interactive = false,
     this.clipExpansion = EdgeInsets.zero,
-  })  : premium = false,
-        preset = TideGlassPreset.accentCapsule;
+  }) : tint = null,
+       enabled = null,
+       preset = TideGlassPreset.accentCapsule;
 
   const TideLiquidGlass({
     super.key,
@@ -45,18 +62,21 @@ class TideLiquidGlass extends StatefulWidget {
     this.radius = 24,
     this.padding,
     this.interactive = false,
-    this.premium = false,
     this.preset = TideGlassPreset.base,
     this.clipExpansion = EdgeInsets.zero,
-  });
+    this.enabled,
+  }) : tint = null;
+
+  static const chatTintAlpha = .10;
 
   final Widget child;
   final double radius;
   final EdgeInsetsGeometry? padding;
   final bool interactive;
-  final bool premium;
   final TideGlassPreset preset;
   final EdgeInsets clipExpansion;
+  final bool? enabled;
+  final Color? tint;
 
   @override
   State<TideLiquidGlass> createState() => _TideLiquidGlassState();
@@ -83,13 +103,16 @@ class _TideLiquidGlassState extends State<TideLiquidGlass>
 
   bool get _glassEnabled {
     final theme = TideTheme.of(context);
+    if (!theme.enableLiquidGlass) return false;
+    if (widget.enabled case final enabled?) return enabled;
     return widget.preset == TideGlassPreset.dock
         ? theme.useDockLiquidGlass
         : theme.useLiquidGlass;
   }
 
   void _syncFlow() {
-    final enabled = widget.preset == TideGlassPreset.dock &&
+    final enabled =
+        widget.preset == TideGlassPreset.dock &&
         _glassEnabled &&
         !MediaQuery.disableAnimationsOf(context) &&
         TickerMode.valuesOf(context).enabled;
@@ -120,15 +143,12 @@ class _TideLiquidGlassState extends State<TideLiquidGlass>
     if (!_glassEnabled) {
       return _content();
     }
-    final isPremium = widget.premium || widget.preset != TideGlassPreset.base;
-    // Animate the actual glass lighting, keeping navigation content out of
-    // per-frame rebuilds. The rotating light also moves the refracted rim.
     final route = ModalRoute.of(context);
-    final motion = <Listenable>[
-      _press,
-      if (route?.animation != null) route!.animation!,
-      if (route?.secondaryAnimation != null) route!.secondaryAnimation!,
-    ];
+    final primary = route?.animation;
+    final secondary = route?.secondaryAnimation;
+    final gesture = Navigator.maybeOf(context)?.userGestureInProgressNotifier;
+    final routeMotion = Listenable.merge([primary, secondary, gesture]);
+    final motion = <Listenable>[_press, routeMotion];
     // Include outer scrolling too: a shrink-wrapped grid has its own idle position.
     context.visitAncestorElements((element) {
       if (element is StatefulElement && element.state is ScrollableState) {
@@ -136,28 +156,30 @@ class _TideLiquidGlassState extends State<TideLiquidGlass>
       }
       return true;
     });
-    // Keep glass shader within the widget's own coordinate space so it moves
-    // correctly during page transitions and scrolling
-    final glass = GlassMotionRepaint(
+    final radius = BorderRadius.circular(widget.radius);
+    final shader = GlassMotionRepaint(
       motion: Listenable.merge(motion),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(widget.radius),
-        clipBehavior:
-            widget.clipExpansion == EdgeInsets.zero ? Clip.hardEdge : Clip.none,
-        child: AnimatedBuilder(
-          animation: _flow,
-          child: _content(),
-          builder: (context, child) => AdaptiveGlass(
-            shape: LiquidRoundedRectangle(borderRadius: widget.radius),
-            settings: _settingsFor(theme),
-            quality: isPremium ? GlassQuality.premium : GlassQuality.minimal,
-            useOwnLayer: true,
-            allowElevation: isPremium,
-            isInteractive: widget.interactive,
-            clipExpansion: widget.clipExpansion,
-            child: child!,
-          ),
+      child: AnimatedBuilder(
+        animation: _flow,
+        builder: (_, _) => TideLiveGlass(
+          radius: widget.radius,
+          settings: _settingsFor(theme),
+          clipExpansion: widget.clipExpansion,
         ),
+      ),
+    );
+    final glass = ClipRRect(
+      borderRadius: radius,
+      clipBehavior: widget.clipExpansion == EdgeInsets.zero
+          ? Clip.hardEdge
+          : Clip.none,
+      child: Stack(
+        fit: StackFit.passthrough,
+        clipBehavior: Clip.none,
+        children: [
+          Positioned.fill(child: IgnorePointer(child: shader)),
+          _content(),
+        ],
       ),
     );
     if (!widget.interactive) return glass;
@@ -181,42 +203,58 @@ class _TideLiquidGlassState extends State<TideLiquidGlass>
   }
 
   LiquidGlassSettings _settingsFor(TideTheme theme) {
-    final isPremium = widget.premium || widget.preset != TideGlassPreset.base;
+    if (widget.tint case final tint?) {
+      return LiquidGlassSettings(
+        glassColor: tint.withValues(alpha: TideLiquidGlass.chatTintAlpha),
+        thickness: 20,
+        blur: .6,
+        refractiveIndex: 1.42,
+        chromaticAberration: .12,
+        fresnelStrength: .95,
+        lightIntensity: .85,
+        lightAngle: 5.35,
+      );
+    }
     final (
       thickness,
       blur,
       refractiveIndex,
       chromaticAberration,
       lightIntensity,
-      fresnelStrength
+      fresnelStrength,
     ) = switch (widget.preset) {
-      TideGlassPreset.base => (18.0, 1.7, 1.18, .10, .58, .68),
-      TideGlassPreset.dock => (20.0, 1.9, 1.21, .12, .64, .74),
-      TideGlassPreset.accentCapsule => (18.0, 1.7, 1.19, .11, .60, .70),
+      TideGlassPreset.base => (19.0, .8, 1.39, .12, .82, .92),
+      TideGlassPreset.dock => (21.0, 1.2, 1.37, .12, .80, .90),
+      TideGlassPreset.accentCapsule => (18.0, .9, 1.39, .12, .82, .92),
+      TideGlassPreset.island => (19.0, .35, 1.39, .12, .82, .92),
     };
+    final isIsland = widget.preset == TideGlassPreset.island;
     return LiquidGlassSettings(
-      glassColor: theme.isDark
-          ? const Color(0x4D1B2028)
+      glassColor: isIsland
+          ? (theme.isDark ? const Color(0x101B2028) : const Color(0x10F8FBFF))
+          : theme.isDark
+          ? const Color(0x241B2028)
           : widget.preset == TideGlassPreset.accentCapsule
-              ? theme.primary.withValues(alpha: .16)
-              : const Color(0x38F8FBFF),
-      thickness: isPremium ? thickness : 9,
-      blur: isPremium ? blur : 2.2,
-      refractiveIndex: isPremium ? refractiveIndex : 1.06,
-      chromaticAberration: isPremium ? chromaticAberration : .002,
+          ? theme.primary.withValues(alpha: .16)
+          : const Color(0x24F8FBFF),
+      thickness: thickness,
+      blur: blur,
+      refractiveIndex: refractiveIndex,
+      chromaticAberration: chromaticAberration,
       lightAngle: 5.35 + _flow.value * math.pi * 2,
-      lightIntensity: isPremium ? lightIntensity : .28,
-      fresnelStrength: isPremium ? fresnelStrength : .34,
+      lightIntensity: lightIntensity,
+      fresnelStrength: fresnelStrength,
       saturation: 1.08,
       ambientStrength: .05,
       glowIntensity: widget.interactive ? .12 : 0,
-      backerColor:
-          theme.isDark ? const Color(0x52151A22) : const Color(0x30FFFFFF),
+      backerColor: isIsland
+          ? (theme.isDark ? const Color(0x22151A22) : const Color(0x14FFFFFF))
+          : theme.isDark
+          ? const Color(0x52151A22)
+          : const Color(0x30FFFFFF),
     );
   }
 
-  Widget _content() => Padding(
-        padding: widget.padding ?? EdgeInsets.zero,
-        child: widget.child,
-      );
+  Widget _content() =>
+      Padding(padding: widget.padding ?? EdgeInsets.zero, child: widget.child);
 }

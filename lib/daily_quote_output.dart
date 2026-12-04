@@ -1,5 +1,8 @@
 /// Return exactly one quote, including for old multi-item cached responses.
-String singleDailyQuote(String raw) {
+String singleDailyQuote(String raw) =>
+    parseDailyQuote(raw) ?? '今天也要认真照顾自己。';
+
+String? parseDailyQuote(String raw) {
   var text = raw
       .replaceAll(
           RegExp(
@@ -22,5 +25,5 @@ String singleDailyQuote(String raw) {
     if (end != null) line = line.substring(0, end.start + 1);
     return line;
   }
-  return '今天也要认真照顾自己。';
+  return null;
 }

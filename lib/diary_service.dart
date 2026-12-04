@@ -110,12 +110,13 @@ class DiaryService {
             continue;
           }
           final job = 'diary_${botId}_$dateKey';
-          if (!await db.claimBackgroundJob(job)) continue;
+          final lease = await db.claimBackgroundJob(job);
+          if (lease == null) continue;
           var completed = false;
           try {
             completed =
                 await db.getDiary(botId, dateKey) != null ||
-                await _writeDiary(botId, dateKey, messages);
+                await _writeDiary(botId, dateKey, messages, lease);
           } catch (error) {
             AppLogService.instance.add(
               'DIARY',
@@ -126,13 +127,13 @@ class DiaryService {
                 !await BuiltinGenerationSettings.enabled(
                   BuiltinGenerationSettings.diary,
                 )) {
-              await db.releaseBackgroundJob(job);
+              await db.releaseBackgroundJob(job, lease);
             } else {
               // Preserve a cooldown across foreground events and app restarts.
-              final retryAt = DateTime.now().add(const Duration(minutes: 30));
-              await db.setKV(
-                'job_lease_$job',
-                '${retryAt.millisecondsSinceEpoch}',
+              await db.releaseBackgroundJob(
+                job,
+                lease,
+                cooldown: const Duration(minutes: 30),
               );
               AppLogService.instance.add(
                 'DIARY',
@@ -163,11 +164,12 @@ class DiaryService {
     String botId,
     String dateKey,
     List<Map<String, dynamic>> messages,
+    String lease,
   ) async {
     final db = DBManager();
     final schedule = await db.getLifeSchedule(botId, dateKey);
     final transcript = messages
-        .where((m) => m['type'] == 'text' || m['type'] == 'audio')
+        .where(isDiaryConversationMessage)
         .map((m) {
           final stamp = (m['timestamp'] as num?)?.toInt();
           final timeStr = stamp != null
@@ -221,7 +223,10 @@ class DiaryService {
       return false;
     final content = result['reply']?.toString().trim() ?? '';
     if (result['success'] == true && content.isNotEmpty) {
-      await db.upsertDiary(botId: botId, dateKey: dateKey, content: content);
+      final saved = await db.saveGeneratedDiary(
+        botId: botId, dateKey: dateKey, content: content, lease: lease,
+      );
+      if (!saved) return false;
       AppLogService.instance.add('DIARY', '已补写 $botId $dateKey 日记');
       return true;
     } else {

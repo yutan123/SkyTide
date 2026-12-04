@@ -62,6 +62,7 @@ class MainActivity: FlutterActivity() {
         super.onActivityResult(requestCode, resultCode, data)
     }
     private val backgroundCoordinator = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val galleryWriter = java.util.concurrent.Executors.newSingleThreadExecutor()
 
     private fun backgroundResult(result: MethodChannel.Result, code: String, action: () -> Any?) {
         backgroundCoordinator.execute {
@@ -79,6 +80,7 @@ class MainActivity: FlutterActivity() {
     private var selectionMenu: NativeSelectionMenu? = null
     private var pluginOverlay: TidePluginOverlay? = null
     private var pendingInstallApk: File? = null
+    private val otaDownloads by lazy { TideOtaDownloads(applicationContext) }
 
 
     override fun onNewIntent(intent: Intent) {
@@ -96,6 +98,7 @@ class MainActivity: FlutterActivity() {
         // The service owns bounded request leases. Activity teardown alone is
         // not proof that the Flutter engine's network request has finished.
         backgroundCoordinator.shutdown()
+        galleryWriter.shutdown()
         autoBackup?.dispose()
         autoBackup = null
         super.onDestroy()
@@ -128,10 +131,14 @@ class MainActivity: FlutterActivity() {
     }
 
     private fun openApkInstaller(apk: File) {
-        val directory = File(cacheDir, "shared_files/apk/${java.util.UUID.randomUUID()}")
-        check(directory.mkdirs()) { "无法准备安装包" }
-        val shared = File(directory, "SkyTide.apk")
-        apk.copyTo(shared)
+        val otaRoot = getExternalFilesDir(null)?.let { File(it, "ota").canonicalPath }
+        val shared = if (otaRoot != null && apk.canonicalPath.startsWith("$otaRoot/")) {
+            apk
+        } else {
+            val directory = File(cacheDir, "shared_files/apk/${java.util.UUID.randomUUID()}")
+            check(directory.mkdirs()) { "无法准备安装包" }
+            File(directory, "SkyTide.apk").also { apk.copyTo(it) }
+        }
         val uri = androidx.core.content.FileProvider.getUriForFile(
             this, "$packageName.fileprovider", shared)
         val intent = Intent(Intent.ACTION_VIEW).apply {
@@ -168,6 +175,26 @@ class MainActivity: FlutterActivity() {
                 "importChatGallery" -> backgroundResult(result, "GALLERY_IMPORT_FAILED") {
                     ChatGallery.importImages(applicationContext, call.argument<List<String>>("ids") ?: emptyList(),
                         call.argument<String>("kind") ?: "img")
+                }
+                "saveChatMediaToGallery" -> {
+                    val path = call.argument<String>("path")
+                    val kind = call.argument<String>("kind")
+                    if (path.isNullOrBlank() || kind == null) {
+                        result.error("GALLERY_SAVE_FAILED", "缺少媒体路径或类型", null)
+                    } else {
+                        galleryWriter.execute {
+                            try {
+                                ChatMediaGallery.save(applicationContext, path, kind) { uri ->
+                                    runOnUiThread {
+                                        if (uri == null) result.error("GALLERY_SAVE_FAILED", "系统媒体扫描失败", null)
+                                        else result.success(uri.toString())
+                                    }
+                                }
+                            } catch (error: Exception) {
+                                runOnUiThread { result.error("GALLERY_SAVE_FAILED", error.message, null) }
+                            }
+                        }
+                    }
                 }
                 "openChatFile" -> {
                     try {
@@ -441,6 +468,19 @@ class MainActivity: FlutterActivity() {
                 "openLocationSettings" -> {
                     startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
                     result.success(null)
+                }
+                "otaDownloadStatus" -> backgroundResult(result, "OTA_DOWNLOAD_FAILED") {
+                    otaDownloads.status()
+                }
+                "otaDownloadStart" -> backgroundResult(result, "OTA_DOWNLOAD_FAILED") {
+                    otaDownloads.start(checkNotNull(call.argument<String>("record")))
+                }
+                "otaDownloadCancel" -> backgroundResult(result, "OTA_DOWNLOAD_FAILED") {
+                    otaDownloads.cancel()
+                    null
+                }
+                "otaVerifiedApk" -> backgroundResult(result, "OTA_INSTALL_FAILED") {
+                    otaDownloads.verifiedApk()
                 }
                 "openUpdateInBrowser" -> {
                     val uri = call.argument<String>("url")?.let { Uri.parse(it) }

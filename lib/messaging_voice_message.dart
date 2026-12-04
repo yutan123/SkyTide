@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'tide_button_feedback.dart';
+
 import 'qq_theme_widgets.dart';
 import 'theme.dart';
 import 'wechat_theme_widgets.dart';
@@ -50,7 +52,7 @@ class MessagingVoiceMessage extends StatelessWidget {
                 button: true,
                 label:
                     '${playing ? '暂停' : '播放'}语音${known ? '，$seconds 秒' : ''}',
-                child: GestureDetector(
+                child: TideTapGesture(
                   behavior: HitTestBehavior.opaque,
                   onTap: onToggle,
                   child: theme.isQq
@@ -171,7 +173,7 @@ class MessagingVoiceMessage extends StatelessWidget {
         Semantics(
           button: true,
           label: playing ? '暂停语音' : '播放语音',
-          child: GestureDetector(
+          child: TideTapGesture(
             behavior: HitTestBehavior.opaque,
             onTap: onToggle,
             child: _playButton(accent, size: 38),

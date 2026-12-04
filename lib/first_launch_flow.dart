@@ -1,15 +1,32 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_android/shared_preferences_android.dart';
 
 import 'daily_launch_animation.dart';
 import 'legal_pages.dart';
 import 'main.dart' show TideMainScaffold;
+import 'plugin_launch_animation.dart';
+import 'plugin_system.dart';
+
+Future<TidePluginPackage?> _resolveLaunch() async {
+  try {
+    return await PluginSystem.instance.launchAnimationPackage().timeout(
+      const Duration(milliseconds: 600),
+    );
+  } catch (_) {
+    // Plugin lookup must not prevent the built-in opening from playing.
+    return null;
+  }
+}
 
 const _agreementKey = 'legal_agreement_accepted';
 const _ageKey = 'legal_age_confirmed';
 const _animationDateKey = 'launch_animation_moon_v1_date';
+// Temporary visual-tuning switch for fresh launches only. Turn off to
+// restore one play per day.
+const _previewEveryLaunch = true;
 
 typedef _StartupSettings = ({
   bool accepted,
@@ -72,6 +89,7 @@ class _FirstLaunchFlowState extends State<FirstLaunchFlow> {
   _StartupSettings? _settings;
   Object? _error;
   bool _accepted = false;
+  TidePluginPackage? _launchPackage;
   @override
   void initState() {
     super.initState();
@@ -81,15 +99,18 @@ class _FirstLaunchFlowState extends State<FirstLaunchFlow> {
   Future<void> _load() async {
     if (_error != null) setState(() => _error = null);
     final elapsed = Stopwatch()..start();
+    final launchLookup = _resolveLaunch();
     try {
       final settings = await _readStartupSettings().timeout(
         const Duration(seconds: 3),
       );
       debugPrint('[startup] settings read in ${elapsed.elapsedMilliseconds}ms');
+      final launch = await launchLookup;
       if (!mounted) return;
       setState(() {
         _settings = settings;
         _accepted = settings.accepted;
+        _launchPackage = launch;
       });
     } catch (error) {
       debugPrint(
@@ -104,24 +125,38 @@ class _FirstLaunchFlowState extends State<FirstLaunchFlow> {
   Widget build(BuildContext context) {
     final settings = _settings;
     if (settings == null) {
-      return Scaffold(
-        body: Center(
-          child: _error == null
-              ? const CircularProgressIndicator()
-              : TextButton(onPressed: _load, child: const Text('重新读取启动设置')),
+      return AnnotatedRegion<SystemUiOverlayStyle>(
+        value: DailyLaunchAnimation.systemUiStyle,
+        child: Scaffold(
+          backgroundColor: DailyLaunchAnimation.background,
+          body: _error == null
+              ? null
+              : Center(
+                  child: TextButton(
+                    onPressed: _load,
+                    style: TextButton.styleFrom(foregroundColor: Colors.white),
+                    child: const Text('重新读取启动设置'),
+                  ),
+                ),
         ),
       );
+    }
+    final destination = _accepted
+        ? _ReadyHome(onReady: widget.onReady)
+        : LegalAgreementPage(
+            requiredAcceptance: true,
+            onAccepted: () => setState(() => _accepted = true),
+          );
+    final package = _launchPackage;
+    if (package != null) {
+      return PluginLaunchAnimation(package: package, child: destination);
     }
     return DailyLaunchAnimation(
       lastPlayedDate: settings.animationDate,
       savePlayedDate: settings.saveAnimationDate,
       force: !_accepted,
-      child: _accepted
-          ? _ReadyHome(onReady: widget.onReady)
-          : LegalAgreementPage(
-              requiredAcceptance: true,
-              onAccepted: () => setState(() => _accepted = true),
-            ),
+      playEveryLaunch: _previewEveryLaunch,
+      child: destination,
     );
   }
 }

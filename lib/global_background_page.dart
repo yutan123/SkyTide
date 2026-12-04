@@ -1,7 +1,12 @@
+import 'tide_glass_island.dart';
+import 'tide_appearance_surface.dart';
 import 'dart:io';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+
+import 'tide_button_feedback.dart';
+import 'tide_haptics.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -110,23 +115,25 @@ class _GlobalBackgroundPageState extends State<GlobalBackgroundPage> {
     final hasImage = _path.isNotEmpty && File(_path).existsSync();
     return TideBackground(
       excludeGlobalBackground: true,
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        body: Stack(
-          fit: StackFit.expand,
-          children: [
-            SafeArea(
-              child: Column(
-                children: [
-                  _TopBar(
-                    title: '全局背景图',
-                    primary: theme.primary,
-                    onBack: () => Navigator.pop(context),
-                    onSave: () => _save(theme),
-                  ),
+      child: TideIslandScaffold(
+        header: tidePageHeader(
+          context,
+          title: '全局背景图',
+          actions: [
+            IconButton(
+              tooltip: '保存',
+              onPressed: () => _save(theme),
+              icon: Icon(Icons.check_rounded, color: theme.primary),
+            ),
+          ],
+        ),
+        body: (topInset) => SafeArea(
+          top: false,
+          child: Column(
+            children: [
                   Expanded(
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
+                      padding: EdgeInsets.fromLTRB(20, topInset + 10, 20, 12),
                       child: _BackgroundAppPreview(
                         theme: theme,
                         hasImage: hasImage,
@@ -151,10 +158,8 @@ class _GlobalBackgroundPageState extends State<GlobalBackgroundPage> {
                           setState(() => _enableLiquidGlass = value),
                     ),
                   ),
-                ],
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -263,48 +268,6 @@ class _BackgroundAppPreviewState extends State<_BackgroundAppPreview> {
   }
 }
 
-class _TopBar extends StatelessWidget {
-  const _TopBar({
-    required this.title,
-    required this.primary,
-    required this.onBack,
-    required this.onSave,
-  });
-
-  final String title;
-  final Color primary;
-  final VoidCallback onBack;
-  final VoidCallback onSave;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-      child: Row(
-        children: [
-          IconButton(
-            tooltip: '返回',
-            onPressed: onBack,
-            icon: Icon(Icons.arrow_back_ios_new_rounded, color: primary),
-          ),
-          Expanded(
-            child: Text(
-              title,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-            ),
-          ),
-          IconButton(
-            tooltip: '保存',
-            onPressed: onSave,
-            icon: Icon(Icons.check_rounded, color: primary),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _ControlSurface extends StatelessWidget {
   const _ControlSurface({
     required this.theme,
@@ -331,64 +294,78 @@ class _ControlSurface extends StatelessWidget {
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(16),
     );
-    return Material(
-      color: theme.surface.withValues(alpha: theme.isDark ? 0.94 : 0.92),
-      elevation: 10,
-      shadowColor: Colors.black.withValues(alpha: 0.28),
-      shape: shape,
-      child: Padding(
-        padding: const EdgeInsets.all(8),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: Icon(Icons.image_outlined, color: theme.primary),
-              title: Text(hasImage ? '替换图片' : '选择图片'),
-              onTap: onPick,
-            ),
-            if (hasImage)
+    return tideAppearanceSurface(
+      context,
+      'card.control',
+      Material(
+        color:
+            tideAppearanceFill(context, 'card.control') ??
+            theme.surface.withValues(alpha: theme.isDark ? 0.94 : 0.92),
+        elevation: 10,
+        shadowColor: Colors.black.withValues(alpha: 0.28),
+        shape: shape,
+        child: Padding(
+          padding: const EdgeInsets.all(8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
               ListTile(
-                leading: const Icon(
-                  Icons.delete_outline_rounded,
-                  color: Color(0xFFFF3B30),
-                ),
-                title: const Text('清除全局背景图'),
-                onTap: onClear,
-              ),
-            if (hasImage)
+                leading: Icon(Icons.image_outlined, color: theme.primary),
+                title: Text(hasImage ? '替换图片' : '选择图片'),
+                onTap: onPick,
+              ).withTidePress,
+              if (hasImage)
+                ListTile(
+                  leading: const Icon(
+                    Icons.delete_outline_rounded,
+                    color: Color(0xFFFF3B30),
+                  ),
+                  title: const Text('清除全局背景图'),
+                  onTap: onClear,
+                ).withTidePress,
               SwitchListTile(
                 secondary: Icon(Icons.blur_on_rounded, color: theme.primary),
                 title: const Text('启用液态玻璃'),
                 subtitle: const Text('开启流光折射；关闭后保留常规卡片和按钮样式'),
                 value: enableLiquidGlass,
-                onChanged: onLiquidGlassChanged,
+                onChanged: (value) {
+                  TideHaptics.selection();
+                  onLiquidGlassChanged(value);
+                },
               ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-              child: Row(
-                children: [
-                  Icon(Icons.contrast_rounded, color: theme.primary, size: 20),
-                  Expanded(
-                    child: SliderTheme(
-                      data: SliderTheme.of(context).copyWith(
-                        activeTrackColor: theme.primary,
-                        thumbColor: theme.primary,
-                        overlayColor: theme.primary.withValues(alpha: 0.16),
-                      ),
-                      child: Slider(
-                        value: opacity,
-                        min: .18,
-                        max: .70,
-                        onChanged: onOpacityChanged,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.contrast_rounded,
+                      color: theme.primary,
+                      size: 20,
+                    ),
+                    Expanded(
+                      child: SliderTheme(
+                        data: SliderTheme.of(context).copyWith(
+                          activeTrackColor: theme.primary,
+                          thumbColor: theme.primary,
+                          overlayColor: theme.primary.withValues(alpha: 0.16),
+                        ),
+                        child: Slider(
+                          value: opacity,
+                          min: .18,
+                          max: .70,
+                          onChanged: onOpacityChanged,
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
+      radius: BorderRadius.circular(16),
+      paintFill: false,
     );
   }
 }

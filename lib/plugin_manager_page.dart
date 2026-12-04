@@ -2,24 +2,38 @@ import 'plugin_market.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollDirection;
+
+import 'tide_button_feedback.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:path/path.dart' as p;
+import 'package:package_info_plus/package_info_plus.dart';
+import 'plugin_market_version.dart';
 
 import 'db.dart';
+import 'glass_motion_repaint.dart';
+import 'plugin_contract.dart';
+import 'plugin_conflicts.dart';
 import 'plugin_package_files.dart';
+import 'plugin_launch_spec.dart';
 import 'plugin_config_dialog.dart';
 import 'plugin_config_resources.dart';
 import 'plugin_config_ui.dart';
 import 'plugin_service.dart';
+import 'plugin_failure_page.dart';
+import 'plugin_failure_store.dart';
 import 'plugin_device_access.dart';
 import 'plugin_operation.dart';
 import 'transfer_progress.dart';
 import 'plugin_system.dart';
 import 'plugin_ui_page.dart';
 import 'theme.dart';
+import 'tide_glass_island.dart';
 import 'ui_components.dart';
 
 class PluginManagerPage extends StatefulWidget {
@@ -30,15 +44,31 @@ class PluginManagerPage extends StatefulWidget {
 
 class _PluginManagerPageState extends State<PluginManagerPage> {
   var _tab = 0;
+  var _tabsCollapsed = false;
+  final _tabRecoil = TideButtonRecoil();
+  var _tabsOpenedManually = false;
+  bool? _pendingTabsCollapsed;
+  var _tabLayoutQueued = false;
   var _loading = true;
   var _busy = false;
   PluginOperation? _operation;
+  StreamSubscription<String>? _runtimeChanges;
+  StreamSubscription<String>? _failureChanges;
+  Timer? _failurePoll;
+  Set<String> _failureIds = {};
+  int _failureRevision = 0;
 
   @override
   void dispose() {
+    _tabRecoil.dispose();
+    unawaited(_runtimeChanges?.cancel());
+    unawaited(_failureChanges?.cancel());
+    _failurePoll?.cancel();
     PluginMarket.instance.removeListener(_marketChanged);
     _marketScrollController.dispose();
     _marketSearchController.dispose();
+    _marketSearchFocus.dispose();
+    _marketSearchRecoil.dispose();
     _operation?.cancel();
     _cleanTemp();
     super.dispose();
@@ -51,6 +81,21 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
   @override
   void initState() {
     super.initState();
+    _runtimeChanges = PluginService.instance.runtimeChanges.listen((id) {
+      if (mounted && _plugins.any((row) => row['id'] == id)) setState(() {});
+    });
+    _failureChanges = PluginFailureStore.instance.changes.listen((_) {
+      unawaited(_refreshFailureIds());
+    });
+    // A background Flutter engine writes to the same DB, not this stream.
+    _failurePoll = Timer.periodic(const Duration(seconds: 3), (_) {
+      if (_tab == 0 &&
+          ModalRoute.of(context)?.isCurrent == true &&
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        unawaited(_refreshFailureIds());
+      }
+    });
+    unawaited(_refreshFailureIds());
     _syncMarketOrder();
     _marketScrollController.addListener(_queueMarketScrollCheck);
     _reload();
@@ -58,10 +103,37 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
     unawaited(PluginMarket.instance.refresh());
   }
 
+  Future<void> _refreshFailureIds() async {
+    final revision = ++_failureRevision;
+    try {
+      final ids = await PluginFailureStore.instance.pluginIds();
+      if (!mounted || revision != _failureRevision) return;
+      if (ids.length != _failureIds.length || !ids.containsAll(_failureIds)) {
+        setState(() => _failureIds = ids);
+      }
+    } catch (_) {
+      // Diagnostics must not prevent the regular plugin list from loading.
+    }
+  }
+
+  Future<void> _showFailureLogs(String id, String name) async {
+    await TideDialogs.show<void>(
+      context: context,
+      builder: (_) => PluginFailureDialog(id: id, name: name),
+    );
+    if (mounted) await _refreshFailureIds();
+  }
+
   String _query = '';
   static const _marketPageSize = 20;
+  static const _searchPageSize = 10;
+  bool get _searching => _query.trim().isNotEmpty;
+  var _searchPage = 0;
+  var _marketSearchCollapsed = false;
   final _marketScrollController = ScrollController(keepScrollOffset: false);
   final _marketSearchController = TextEditingController();
+  final _marketSearchFocus = FocusNode();
+  final _marketSearchRecoil = TideButtonRecoil();
   final _marketOrder = <String>[];
   int _marketVisibleCount = _marketPageSize;
   int _marketGeneration = 0;
@@ -77,23 +149,78 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
     final known = _marketOrder.toSet();
     final added = ids.where((id) => !known.contains(id)).toList()..shuffle();
     _marketOrder.addAll(added);
+    if (added.isNotEmpty || reshuffle) {
+      PluginMarket.instance.warmIcons(_filteredMarketEntries, limit: 24);
+    }
   }
 
   List<MarketPlugin> get _filteredMarketEntries {
-    final byId = {for (final p in PluginMarket.instance.plugins) p.id: p};
+    final plugins = PluginMarket.instance.plugins;
     final query = _query.trim().toLowerCase();
+    if (query.isNotEmpty) {
+      // The published index defines the stable order for search results.
+      return plugins
+          .where(
+            (plugin) => '${plugin.name} ${plugin.author} ${plugin.description}'
+                .toLowerCase()
+                .contains(query),
+          )
+          .toList();
+    }
+    final byId = {for (final plugin in plugins) plugin.id: plugin};
     return [
       for (final id in _marketOrder)
-        if (byId[id] case final plugin?)
-          if ('${plugin.name} ${plugin.author} ${plugin.description}'
-              .toLowerCase()
-              .contains(query))
-            plugin,
+        if (byId[id] case final plugin?) plugin,
     ];
+  }
+
+  int _searchPageCount(int count) =>
+      (count + _searchPageSize - 1) ~/ _searchPageSize;
+
+  void _showSearchPage(int page) {
+    if (page == _searchPage) return;
+    _marketSearchFocus.unfocus();
+    setState(() {
+      _searchPage = page;
+      PluginMarket.instance.warmIcons(
+        _filteredMarketEntries.skip((page + 1) * _searchPageSize),
+        limit: _searchPageSize,
+      );
+      _marketSearchCollapsed = false;
+      if (_marketScrollController.hasClients) {
+        _marketScrollController.jumpTo(0);
+      }
+    });
+  }
+
+  bool _onMarketSearchScroll(ScrollUpdateNotification notice) {
+    if (notice.depth != 0 ||
+        notice.metrics.axisDirection != AxisDirection.down ||
+        notice.metrics.outOfRange ||
+        SchedulerBinding.instance.schedulerPhase ==
+            SchedulerPhase.persistentCallbacks) {
+      return false;
+    }
+    final delta = notice.scrollDelta ?? 0;
+    final atTop = notice.metrics.extentBefore <= 1;
+    final userScrolling =
+        _marketScrollController.hasClients &&
+        _marketScrollController.position.userScrollDirection !=
+            ScrollDirection.idle;
+    // Ignore programmatic jumps (typing and pagination), and don't change
+    // direction when an overscroll bounce crosses back into the list.
+    if (!atTop && (delta == 0 || !userScrolling)) return false;
+    final collapsed = !atTop && delta > 0;
+    if (collapsed != _marketSearchCollapsed) {
+      if (collapsed) _marketSearchFocus.unfocus();
+      setState(() => _marketSearchCollapsed = collapsed);
+    }
+    return false;
   }
 
   void _resetMarketPages({bool reshuffle = false}) {
     _marketGeneration++;
+    _searchPage = 0;
     _marketLoadingMore = false;
     _marketVisibleCount = _marketPageSize;
     _syncMarketOrder(reshuffle: reshuffle);
@@ -104,20 +231,73 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
 
   void _selectTab(int index) {
     if (_tab == index) return;
+    TideHaptics.selection();
     setState(() {
       if (index == 1) _resetMarketPages(reshuffle: true);
       _tab = index;
+      _tabsCollapsed = false;
+      _marketSearchCollapsed = false;
+      _tabsOpenedManually = false;
+      _pendingTabsCollapsed = null;
     });
+  }
+
+  bool _onTabScroll(Notification notice) {
+    final position = switch (notice) {
+      ScrollUpdateNotification(:final metrics, :final depth) => (
+        metrics,
+        depth,
+      ),
+      ScrollMetricsNotification(:final metrics, :final depth) => (
+        metrics,
+        depth,
+      ),
+      _ => null,
+    };
+    if (position == null) return false;
+    final (metrics, depth) = position;
+    if (depth != 0 || metrics.axisDirection != AxisDirection.down) return false;
+    // Changing header height can update the viewport without scrolling it.
+    // Keep a manually opened switcher until the list actually moves again.
+    if (notice is ScrollUpdateNotification && (notice.scrollDelta ?? 0) != 0) {
+      _tabsOpenedManually = false;
+    }
+    _pendingTabsCollapsed =
+        !_tabsOpenedManually && metrics.pixels - metrics.minScrollExtent > 1;
+    if (SchedulerBinding.instance.schedulerPhase !=
+        SchedulerPhase.persistentCallbacks) {
+      _updateTabLayout();
+    } else if (!_tabLayoutQueued) {
+      _tabLayoutQueued = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _tabLayoutQueued = false;
+        if (mounted) _updateTabLayout();
+      });
+    }
+    return false;
+  }
+
+  void _updateTabLayout() {
+    final collapsed = _pendingTabsCollapsed;
+    _pendingTabsCollapsed = null;
+    if (collapsed != null && collapsed != _tabsCollapsed) {
+      setState(() => _tabsCollapsed = collapsed);
+    }
   }
 
   void _checkMarketScroll() {
     if (!mounted ||
         _tab != 1 ||
+        _searching ||
         _marketLoadingMore ||
         !_marketScrollController.hasClients ||
         _marketScrollController.position.extentAfter > 240 ||
         _marketVisibleCount >= _filteredMarketEntries.length)
       return;
+    PluginMarket.instance.warmIcons(
+      _filteredMarketEntries.skip(_marketVisibleCount),
+      limit: _marketPageSize,
+    );
     final generation = _marketGeneration;
     setState(() => _marketLoadingMore = true);
     // Render the loading footer before revealing the next local index batch.
@@ -146,10 +326,18 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
   int _downloaded = 0, _downloadTotal = 0;
 
   void _marketChanged() {
-    if (mounted) setState(_syncMarketOrder);
+    if (!mounted) return;
+    setState(() {
+      _syncMarketOrder();
+      if (_searching) {
+        final pages = _searchPageCount(_filteredMarketEntries.length);
+        _searchPage = pages == 0 ? 0 : _searchPage.clamp(0, pages - 1);
+      }
+    });
   }
 
   MarketPlugin? _marketUpdate(Map<String, dynamic> row) {
+    if (PluginContract.isBuiltIn(row['id'] as String)) return null;
     for (final plugin in PluginMarket.instance.plugins) {
       if (plugin.id == row['id'] &&
           plugin.newerThan(row['version'].toString())) {
@@ -163,6 +351,65 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
     if (_tab == 1) setState(() => _resetMarketPages(reshuffle: true));
     await PluginMarket.instance.refresh();
     await _reload();
+  }
+
+  bool _confirmingMarketDownload = false;
+  Future<void> _downloadMarket(
+    MarketPlugin plugin, {
+    required bool update,
+  }) async {
+    if (!mounted || _busy || _confirmingMarketDownload) return;
+    final minimum = plugin.minSkyTideVersion;
+    if (minimum != null) {
+      _confirmingMarketDownload = true;
+      try {
+        String? current;
+        try {
+          current = (await PackageInfo.fromPlatform()).version;
+        } catch (_) {
+          // An unreadable version does not prevent the user from proceeding.
+        }
+        if (!mounted) return;
+        if (!PluginMarketVersion.meetsMinimum(current ?? '', minimum)) {
+          final confirmed = await showTideDialog<bool>(
+            context: context,
+            builder: (ctx) {
+              final theme = TideTheme.of(ctx);
+              return TideDialogSurface(
+                kind: TideDialogKind.confirm,
+                title: const Text('下载兼容性提示'),
+                content: Text(
+                  '当前插件最低支持版本为 $minimum。\n'
+                  '当前 SkyTide 版本为 ${current?.isNotEmpty == true ? current : '未知'}。\n'
+                  '下载后可能会出现不支持的情况，确认下载吗？',
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(ctx, false),
+                    child: Text('取消', style: TextStyle(color: theme.textWeak)),
+                  ),
+                  FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: theme.primary,
+                    ),
+                    onPressed: () => Navigator.pop(ctx, true),
+                    child: const Text('继续下载'),
+                  ),
+                ],
+              );
+            },
+          );
+          if (confirmed != true) return;
+        }
+      } finally {
+        _confirmingMarketDownload = false;
+      }
+    }
+    await _operate(
+      () => _installMarket(plugin),
+      cancellable: true,
+      label: update ? '正在下载并更新插件…' : '正在下载插件…',
+    );
   }
 
   Future<void> _installMarket(MarketPlugin plugin) async {
@@ -190,20 +437,23 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
         },
       );
       _operation!.check();
+      var installedLaunchAnimation = false;
       if (row == null) {
-        await PluginSystem.instance.installZip(
+        installedLaunchAnimation = await PluginSystem.instance.installZip(
           file.path,
           operation: _operation,
+          marketSource: plugin.sourceRecord,
         );
       } else {
         await PluginService.instance.updateZip(
           plugin.id,
           file.path,
           operation: _operation,
+          marketSource: plugin.sourceRecord,
         );
       }
-      await PluginMarket.instance.saveSource(plugin);
       if (row == null) {
+        if (installedLaunchAnimation && mounted) _noticeLaunchInstalled();
         _pendingReadmeId = plugin.id;
       } else {
         _pendingMarketDetails = plugin;
@@ -217,7 +467,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
   Future<void> _reload() async {
     try {
       await PluginService.instance.initialize();
-      final rows = await PluginSystem.instance.list();
+      final rows = await PluginSystem.instance.list(includeBuiltIn: true);
       final packs = <String, TidePluginPackage>{};
       for (final row in rows) {
         try {
@@ -230,6 +480,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
       }
       final readmes = <String, File>{};
       for (final entry in packs.entries) {
+        if (PluginContract.isBuiltIn(entry.key)) continue;
         await for (final entity in entry.value.directory.list(
           followLinks: false,
         )) {
@@ -242,18 +493,26 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
       }
       if (!mounted) return;
       setState(() {
+        final installed = <Map<String, dynamic>>[];
+        final builtIns = <Map<String, dynamic>>[];
+        for (final row in rows) {
+          (PluginContract.isBuiltIn(row['id'] as String) ? builtIns : installed)
+              .add(row);
+        }
         if (_loading) {
           _plugins = [
-            ...rows.where((row) => row['enabled'] == 1),
-            ...rows.where((row) => row['enabled'] != 1),
+            ...installed.where((row) => row['enabled'] == 1),
+            ...installed.where((row) => row['enabled'] != 1),
+            ...builtIns,
           ];
         } else {
           // Keep card positions stable until the page is opened again.
-          final remaining = {for (final row in rows) row['id']: row};
+          final remaining = {for (final row in installed) row['id']: row};
           _plugins = [
             for (final previous in _plugins)
               if (remaining.remove(previous['id']) case final row?) row,
             ...remaining.values,
+            ...builtIns,
           ];
         }
         _readmes
@@ -301,7 +560,26 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
       );
     } catch (error) {
       if (mounted) {
-        if (operation?.cancelled == true) {
+        if (error is PluginConflictException) {
+          await TideDialogs.show<void>(
+            context: context,
+            builder: (dialogContext) => TideDialogSurface(
+              kind: TideDialogKind.notice,
+              title: const Text('插件冲突'),
+              maxHeightFactor: .65,
+              content: SingleChildScrollView(
+                child: Text('请先停用以下冲突插件：\n\n${error.conflicts.join('\n\n')}'),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  child: const Text('知道了'),
+                ),
+              ],
+            ),
+          );
+        } else if (operation?.cancelled == true &&
+            error is! PluginUpdateRecoveryFailure) {
           try {
             operation?.check();
           } catch (reason) {
@@ -358,11 +636,29 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
     }
   }
 
+  void _noticeLaunchInstalled() => _notice('启动动画插件已安装，启用后将于下次启动时应用');
+
+  Future<void> _setEnabled(TidePluginPackage pack, bool enabled) async {
+    await PluginService.instance.setEnabled(
+      pack.id,
+      enabled,
+      operation: _operation,
+    );
+    if (mounted) TideHaptics.selection();
+    if (mounted && pluginLaunchDeclaration(pack.manifest) != null) {
+      _notice(enabled ? '启动动画已启用，重新打开应用后生效' : '启动动画插件已停用，下次启动时生效');
+    }
+  }
+
   Future<void> _install() async {
     try {
       final path = await _pickZip();
       if (path == null || !mounted) return;
-      await PluginSystem.instance.installZip(path, operation: _operation);
+      final launch = await PluginSystem.instance.installZip(
+        path,
+        operation: _operation,
+      );
+      if (launch && mounted) _noticeLaunchInstalled();
     } finally {
       await _cleanTemp();
     }
@@ -375,7 +671,6 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
       _operation?.check();
       final id = row['id'] as String;
       await PluginService.instance.updateZip(id, path, operation: _operation);
-      await PluginMarket.instance.clearSource(id);
     } finally {
       await _cleanTemp();
     }
@@ -386,6 +681,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
     final confirmed = await TideDialogs.show<bool>(
       context: context,
       builder: (dialogContext) => TideDialogSurface(
+        kind: TideDialogKind.confirm,
         backgroundColor: Colors.transparent,
         contentPadding: EdgeInsets.zero,
         child: TideDialogs.glassContent(
@@ -521,6 +817,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
         context: context,
         builder: (ctx) => StatefulBuilder(
           builder: (ctx, refresh) => TideDialogSurface(
+            kind: TideDialogKind.choice,
             title: const Text('选择启用的机器人'),
             content: SizedBox(
               width: double.maxFinite,
@@ -619,6 +916,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
         context: context,
         builder: (ctx) => StatefulBuilder(
           builder: (ctx, refresh) => TideDialogSurface(
+            kind: TideDialogKind.form,
             title: const Text('系统权限'),
             content: SingleChildScrollView(
               child: Column(
@@ -679,6 +977,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
       final pack = _packages[row['id']];
       final error = PluginService.instance.errors[row['id']];
       return TideDialogSurface(
+        kind: TideDialogKind.notice,
         maxHeightFactor: _detailDialogMaxHeightFactor,
         margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
         title: Row(
@@ -720,26 +1019,26 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                '插件介绍',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: theme.textWeak,
+              if ((row['description']?.toString().trim() ?? '').isNotEmpty) ...[
+                Text(
+                  '插件介绍',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: theme.textWeak,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 9),
-              SelectableText(
-                (row['description']?.toString().trim().isNotEmpty ?? false)
-                    ? row['description'].toString()
-                    : '暂无介绍',
-                style: TextStyle(
-                  fontSize: 14,
-                  height: 1.65,
-                  color: theme.textStrong,
+                const SizedBox(height: 9),
+                SelectableText(
+                  row['description'].toString().trim(),
+                  style: TextStyle(
+                    fontSize: 14,
+                    height: 1.65,
+                    color: theme.textStrong,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 20),
+                const SizedBox(height: 20),
+              ],
               SelectableText(
                 'ID  ${row['id']}',
                 style: TextStyle(fontSize: 12, color: theme.textWeak),
@@ -753,7 +1052,8 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                     : '未启用',
                 style: TextStyle(fontSize: 12, color: theme.textWeak),
               ),
-              if (pack != null) ...[
+              if (pack != null &&
+                  !PluginContract.isBuiltIn(row['id'] as String)) ...[
                 const SizedBox(height: 8),
                 Text(
                   '工具 ${(pack.manifest['tools'] as List? ?? []).length} 个',
@@ -836,6 +1136,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
   }) => TideDialogs.show<void>(
     context: context,
     builder: (ctx) => TideDialogSurface(
+      kind: TideDialogKind.notice,
       maxHeightFactor: maxHeightFactor,
       title: maxHeightFactor == null
           ? Align(alignment: Alignment.centerLeft, child: Text(title))
@@ -899,23 +1200,16 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
   }
 
   Widget _marketIcon(MarketPlugin plugin, Color color) {
-    final fallback = Icon(Icons.extension_rounded, color: color, size: 21);
-    final routes = PluginMarket.iconRoutes(plugin);
-    if (routes.isEmpty) return fallback;
-
-    Widget load(int index) {
-      if (index == routes.length) return fallback;
-      return Image.network(
-        routes[index].toString(),
-        fit: BoxFit.cover,
-        cacheWidth: 128,
-        frameBuilder: (_, child, frame, synchronous) =>
-            synchronous || frame != null ? child : fallback,
-        errorBuilder: (_, _, _) => load(index + 1),
-      );
+    final url = plugin.iconUrl;
+    if (url == null) {
+      return Icon(Icons.extension_rounded, color: color, size: 21);
     }
-
-    return ClipRRect(borderRadius: BorderRadius.circular(11), child: load(0));
+    return _MarketIcon(
+      key: ValueKey(url),
+      url: url,
+      routes: PluginMarket.iconRoutes(plugin),
+      color: color,
+    );
   }
 
   Future<void> _marketDetails(
@@ -925,10 +1219,12 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
     plugin.name,
     [
       '作者：${plugin.author} · 版本：${plugin.version}',
-      plugin.description,
+      if (plugin.minSkyTideVersion case final minimum?)
+        '需要 SkyTide $minimum 或以上',
+      if (plugin.description.trim().isNotEmpty) plugin.description.trim(),
       if (showChangelog) 'ID：${plugin.id}',
-      if (showChangelog)
-        '更新说明\n${plugin.changelog.trim().isEmpty ? '暂无更新说明' : plugin.changelog}',
+      if (showChangelog && plugin.changelog.trim().isNotEmpty)
+        '更新说明\n${plugin.changelog.trim()}',
     ].join('\n\n'),
     maxHeightFactor: _detailDialogMaxHeightFactor,
   );
@@ -956,16 +1252,25 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
     );
   }
 
+  Color _pluginCardSurface(TideTheme theme) => theme.hasGlobalBackground
+      ? theme.surface.withValues(
+          alpha: theme.surface.a * (theme.isDark ? .66 : .72),
+        )
+      : theme.surface;
+
   Widget _card(Map<String, dynamic> row) {
     final theme = TideTheme.of(context);
     final id = row['id'] as String;
+    final builtIn = PluginContract.isBuiltIn(id);
     final pack = _packages[id];
     final update = _marketUpdate(row);
     final enabled = row['enabled'] == 1;
     final error = PluginService.instance.errors[id];
+    final description = row['description']?.toString().trim() ?? '';
     return Container(
+      key: ValueKey(id),
       decoration: BoxDecoration(
-        color: theme.surface,
+        color: _pluginCardSurface(theme),
         borderRadius: BorderRadius.circular(22),
         border: Border.all(
           color: theme.primary.withValues(alpha: .45),
@@ -983,7 +1288,8 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
         color: Colors.transparent,
         borderRadius: BorderRadius.circular(22),
         clipBehavior: Clip.antiAlias,
-        child: InkWell(
+        child: TideInkButton(
+          scaleAmount: TidePressScale.card,
           onTap: () => _details(row),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(14, 13, 8, 9),
@@ -999,52 +1305,62 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                     ),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            row['name']?.toString() ?? id,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                              color: theme.textStrong,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 44),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              row['name']?.toString() ?? id,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                                color: theme.textStrong,
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 5),
-                          Text(
-                            row['description']?.toString() ?? '暂无介绍',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12,
-                              height: 1.4,
-                              color: theme.textWeak,
-                            ),
-                          ),
-                        ],
+                            if (description.isNotEmpty) ...[
+                              const SizedBox(height: 5),
+                              Text(
+                                description,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  height: 1.4,
+                                  color: theme.textWeak,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
                       ),
                     ),
                     const SizedBox(width: 6),
                     Padding(
                       padding: const EdgeInsets.only(top: 2),
                       child: Semantics(
-                        label: '启用插件',
+                        label: builtIn ? '机器人平台编辑工具' : '启用插件',
                         toggled: enabled,
                         button: true,
                         child: Tooltip(
-                          message: enabled ? '停用插件' : '启用插件',
-                          child: InkWell(
+                          message: builtIn
+                              ? enabled
+                                    ? '停用机器人工具'
+                                    : '启用机器人工具'
+                              : enabled
+                              ? '停用插件'
+                              : '启用插件',
+                          child: TideInkButton(
                             borderRadius: BorderRadius.circular(20),
+                            scaleAmount: TidePressScale.compact,
+                            haptic: true,
                             onTap: _busy || pack == null
                                 ? null
                                 : () => _operate(
-                                    () => PluginService.instance.setEnabled(
-                                      id,
-                                      !enabled,
-                                      operation: _operation,
-                                    ),
+                                    () => _setEnabled(pack, !enabled),
                                     cancellable: !enabled,
                                     label: enabled ? '正在关闭插件…' : '正在启用插件…',
                                   ),
@@ -1091,9 +1407,24 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                     ),
                   ],
                 ),
+                if (_failureIds.contains(id)) const SizedBox(height: 4),
                 Row(
                   children: [
-                    const SizedBox(width: 56),
+                    SizedBox(
+                      width: 56,
+                      child: _failureIds.contains(id)
+                          ? Align(
+                              alignment: Alignment.centerLeft,
+                              child: Padding(
+                                padding: const EdgeInsets.only(left: 6),
+                                child: _failureButton(
+                                  id,
+                                  row['name']?.toString() ?? id,
+                                ),
+                              ),
+                            )
+                          : null,
+                    ),
                     Expanded(
                       child: Wrap(
                         spacing: 5,
@@ -1148,6 +1479,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                       ),
                     ),
                     const SizedBox(width: 6),
+                    if (update != null) _marketUpdateButton(update),
                     if (Platform.isAndroid &&
                         pack != null &&
                         PluginDeviceAccess.declared(pack.manifest).isNotEmpty)
@@ -1160,38 +1492,31 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                           _busy ? null : () => _devicePermissions(pack),
                         ),
                       ),
-                    SizedBox(
-                      height: 32,
-                      width: 48,
-                      child: _action(
-                        Icons.upgrade_rounded,
-                        '从本地 ZIP 更新',
-                        _busy
-                            ? null
-                            : () => _operate(
-                                () => _update(row),
-                                cancellable: true,
-                                label: '正在更新插件…',
-                              ),
+                    // Keep the standard action row height without exposing an update button.
+                    if (builtIn)
+                      const SizedBox(width: 48, height: 32)
+                    else
+                      SizedBox(
+                        height: 32,
+                        width: 48,
+                        child: _action(
+                          Icons.upgrade_rounded,
+                          '从本地 ZIP 更新',
+                          _busy
+                              ? null
+                              : () => _operate(
+                                  () => _update(row),
+                                  cancellable: true,
+                                  label: '正在更新插件…',
+                                ),
+                        ),
                       ),
-                    ),
                   ],
                 ),
                 const SizedBox(height: 4),
                 Row(
                   children: [
-                    SizedBox(
-                      width: 56,
-                      child: update == null
-                          ? null
-                          : Align(
-                              alignment: Alignment.centerRight,
-                              child: Padding(
-                                padding: const EdgeInsets.only(right: 6),
-                                child: _marketUpdateButton(update),
-                              ),
-                            ),
-                    ),
+                    const SizedBox(width: 56),
                     Container(
                       width: 5,
                       height: 5,
@@ -1223,7 +1548,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                         '查看自述文件',
                         _busy ? null : () => _showReadme(id),
                       ),
-                    if (pack != null)
+                    if (pack != null && !builtIn)
                       _action(
                         Icons.group_outlined,
                         '选择启用的机器人',
@@ -1251,12 +1576,16 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                                 ),
                               ),
                       ),
-                    _action(
-                      Icons.delete_outline_rounded,
-                      '卸载插件',
-                      _busy ? null : () => _remove(row),
-                      destructive: true,
-                    ),
+                    // Match the space normally occupied by scope and uninstall actions.
+                    if (builtIn)
+                      const SizedBox(width: 80, height: 40)
+                    else
+                      _action(
+                        Icons.delete_outline_rounded,
+                        '卸载插件',
+                        _busy ? null : () => _remove(row),
+                        destructive: true,
+                      ),
                   ],
                 ),
               ],
@@ -1270,6 +1599,30 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
   static const _updateHighlight = Color(0xFFFFD76A);
   static const _updateForeground = Color(0xFF624400);
 
+  Widget _failureButton(String id, String name) {
+    final colors = Theme.of(context).colorScheme;
+    return IconButton(
+      tooltip: '插件异常日志',
+      style: IconButton.styleFrom(
+        fixedSize: const Size.square(36),
+        minimumSize: Size.zero,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        padding: EdgeInsets.zero,
+      ),
+      onPressed: () => _showFailureLogs(id, name),
+      icon: Container(
+        width: 24,
+        height: 24,
+        decoration: BoxDecoration(color: colors.error, shape: BoxShape.circle),
+        child: Icon(
+          Icons.report_gmailerrorred_rounded,
+          size: 15,
+          color: colors.onError,
+        ),
+      ),
+    );
+  }
+
   Widget _marketUpdateButton(MarketPlugin plugin) => IconButton.filled(
     tooltip: '在线更新插件',
     style: IconButton.styleFrom(
@@ -1278,69 +1631,233 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
       minimumSize: const Size.square(32),
       padding: EdgeInsets.zero,
     ),
-    onPressed: _busy
-        ? null
-        : () => _operate(
-            () => _installMarket(plugin),
-            cancellable: true,
-            label: '正在下载并更新插件…',
-          ),
+    onPressed: _busy ? null : () => _downloadMarket(plugin, update: true),
     icon: const Icon(Icons.system_update_alt_rounded, size: 19),
   );
 
-  Widget _marketBody() {
-    final market = PluginMarket.instance;
-    final theme = TideTheme.of(context);
-    final allEntries = _filteredMarketEntries;
-    final entries = allEntries.take(_marketVisibleCount).toList();
-    final hasMore = entries.length < allEntries.length;
-    _queueMarketScrollCheck();
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-          child: TextField(
-            controller: _marketSearchController,
-            onChanged: (v) => setState(() {
-              _query = v;
-              _resetMarketPages();
-            }),
-            decoration: InputDecoration(
-              hintText: '搜索插件、作者',
-              isDense: true,
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 12,
-                vertical: 9,
-              ),
-              prefixIconConstraints: const BoxConstraints(
-                minWidth: 40,
-                minHeight: 40,
-              ),
-              suffixIconConstraints: const BoxConstraints(
-                minWidth: 40,
-                minHeight: 40,
-              ),
-              prefixIcon: const Icon(Icons.search_rounded),
-              suffixIcon: IconButton(
-                onPressed: market.loading ? null : _refreshAll,
-                icon: const Icon(Icons.refresh_rounded),
-              ),
-              filled: true,
-              fillColor: theme.surface,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(16),
-                borderSide: BorderSide.none,
+  Widget _marketSearch(TideTheme theme, PluginMarket market) {
+    final expanded = TideGlassIsland(
+      child: Row(
+        children: [
+          Icon(Icons.search_rounded, size: 21, color: theme.textWeak),
+          const SizedBox(width: 10),
+          Expanded(
+            child: TextField(
+              key: const ValueKey('plugin-market-search'),
+              controller: _marketSearchController,
+              focusNode: _marketSearchFocus,
+              textInputAction: TextInputAction.search,
+              style: TextStyle(fontSize: 14, color: theme.textStrong),
+              onChanged: (value) => setState(() {
+                _query = value;
+                _resetMarketPages();
+              }),
+              decoration: InputDecoration(
+                hintText: '搜索插件、作者',
+                hintStyle: TextStyle(color: theme.textWeak),
+                isDense: true,
+                filled: false,
+                contentPadding: const EdgeInsets.symmetric(vertical: 8),
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
               ),
             ),
           ),
+          if (_query.isNotEmpty)
+            IconButton(
+              tooltip: '清空搜索',
+              onPressed: () => setState(() {
+                _marketSearchController.clear();
+                _query = '';
+                _resetMarketPages();
+              }),
+              icon: const Icon(Icons.close_rounded, size: 18),
+            ),
+          IconButton(
+            tooltip: '刷新插件市场',
+            onPressed: market.loading ? null : _refreshAll,
+            icon: const Icon(Icons.refresh_rounded, size: 20),
+          ),
+        ],
+      ),
+    );
+    final compact = TideGlassIsland(
+      circular: true,
+      recoil: _marketSearchRecoil,
+      tooltip: '展开插件搜索',
+      onPressed: () => setState(() => _marketSearchCollapsed = false),
+      child: Icon(
+        Icons.search_rounded,
+        size: 22,
+        color: _searching ? theme.primary : theme.textStrong,
+      ),
+    );
+    return TweenAnimationBuilder<double>(
+      tween: Tween(end: _marketSearchCollapsed ? 1.0 : 0.0),
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 200),
+      curve: Curves.easeOutCubic,
+      builder: (_, collapse, _) {
+        _marketSearchRecoil.trackReturn(
+          collapse,
+          returning: _marketSearchCollapsed,
+        );
+        return SizedBox(
+          height: TideGlassIsland.size,
+          child: Stack(
+            alignment: AlignmentDirectional.centerEnd,
+            children: [
+              if (collapse < 1)
+                IgnorePointer(
+                  ignoring: _marketSearchCollapsed,
+                  child: ExcludeFocus(
+                    excluding: _marketSearchCollapsed,
+                    child: ExcludeSemantics(
+                      excluding: _marketSearchCollapsed,
+                      child: Opacity(
+                        opacity: 1 - collapse,
+                        child: Transform.scale(
+                          alignment: AlignmentDirectional.centerEnd,
+                          scaleX: 1 - .8 * collapse,
+                          child: expanded,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              if (collapse > 0)
+                IgnorePointer(
+                  ignoring: !_marketSearchCollapsed,
+                  child: ExcludeFocus(
+                    excluding: !_marketSearchCollapsed,
+                    child: ExcludeSemantics(
+                      excluding: !_marketSearchCollapsed,
+                      child: Opacity(opacity: collapse, child: compact),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _marketPagination(TideTheme theme, int pages) => SafeArea(
+    top: false,
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+      child: Center(
+        child: SizedBox(
+          key: const ValueKey('plugin-market-pagination'),
+          width: pages * 48.0,
+          height: 48,
+          child: ListView.builder(
+            scrollDirection: Axis.horizontal,
+            itemExtent: 48,
+            itemCount: pages,
+            itemBuilder: (_, index) {
+              final selected = index == _searchPage;
+              return Semantics(
+                selected: selected,
+                child: Tooltip(
+                  message: '第 ${index + 1} 页',
+                  child: Padding(
+                    padding: const EdgeInsets.all(3),
+                    child: TideGlassIsland(
+                      circular: true,
+                      accent: selected ? theme.primary : null,
+                      onPressed: () => _showSearchPage(index),
+                      child: Text(
+                        '${index + 1}',
+                        style: TextStyle(
+                          color: selected ? theme.primary : theme.textStrong,
+                          fontWeight: selected
+                              ? FontWeight.bold
+                              : FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
         ),
+      ),
+    ),
+  );
+
+  Widget _marketBody(double topInset) {
+    final market = PluginMarket.instance;
+    final theme = TideTheme.of(context);
+    final allEntries = _filteredMarketEntries;
+    final pages = _searching ? _searchPageCount(allEntries.length) : 0;
+    final entries =
+        (_searching
+                ? allEntries
+                      .skip(_searchPage * _searchPageSize)
+                      .take(_searchPageSize)
+                : allEntries.take(_marketVisibleCount))
+            .toList();
+    final hasMore = !_searching && entries.length < allEntries.length;
+    if (!_searching) _queueMarketScrollCheck();
+    final search = _marketSearch(theme, market);
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        NotificationListener<ScrollUpdateNotification>(
+          onNotification: _onMarketSearchScroll,
+          child: _marketResults(
+            theme,
+            market,
+            topInset,
+            entries,
+            hasMore,
+            pages,
+          ),
+        ),
+        PositionedDirectional(
+          top: topInset + 8,
+          start: 16,
+          end: 16,
+          child: theme.useLiquidGlass
+              ? GlassMotionRepaint(
+                  motion: _marketScrollController,
+                  child: search,
+                )
+              : search,
+        ),
+      ],
+    );
+  }
+
+  Widget _marketResults(
+    TideTheme theme,
+    PluginMarket market,
+    double topInset,
+    List<MarketPlugin> entries,
+    bool hasMore,
+    int pages,
+  ) {
+    return Column(
+      children: [
         Expanded(
           child: RefreshIndicator(
+            edgeOffset: topInset + TideGlassIsland.size + 16,
             onRefresh: _refreshAll,
             child: ListView.separated(
+              key: const ValueKey('plugin-market-results'),
               controller: _marketScrollController,
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+              padding: EdgeInsets.fromLTRB(
+                16,
+                topInset + TideGlassIsland.size + 24,
+                16,
+                28,
+              ),
               itemCount: entries.isEmpty
                   ? 1
                   : entries.length + (hasMore ? 1 : 0),
@@ -1363,7 +1880,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                                 ? '正在加载插件市场…'
                                 : market.error != null && !market.hasIndex
                                 ? '暂时无法获取插件市场'
-                                : _query.isNotEmpty
+                                : _searching
                                 ? '没有找到匹配的插件'
                                 : '暂无上架插件',
                             style: TextStyle(color: theme.textWeak),
@@ -1400,10 +1917,11 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                     .firstOrNull;
                 final downloading = _downloadingId == plugin.id;
                 return Material(
-                  color: theme.surface,
+                  color: _pluginCardSurface(theme),
                   borderRadius: BorderRadius.circular(18),
                   clipBehavior: Clip.antiAlias,
-                  child: InkWell(
+                  child: TideInkButton(
+                    scaleAmount: TidePressScale.card,
                     onTap: () => _marketDetails(plugin),
                     child: Padding(
                       padding: const EdgeInsets.all(12),
@@ -1451,17 +1969,19 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                               ),
                             ],
                           ),
-                          const SizedBox(height: 8),
-                          Text(
-                            plugin.description,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12,
-                              height: 1.45,
-                              color: theme.textWeak,
+                          if (plugin.description.trim().isNotEmpty) ...[
+                            const SizedBox(height: 8),
+                            Text(
+                              plugin.description.trim(),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                height: 1.45,
+                                color: theme.textWeak,
+                              ),
                             ),
-                          ),
+                          ],
                           const SizedBox(height: 14),
                           if (downloading)
                             Padding(
@@ -1495,11 +2015,8 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                               ),
                               onPressed: _busy || installed != null
                                   ? null
-                                  : () => _operate(
-                                      () => _installMarket(plugin),
-                                      cancellable: true,
-                                      label: '正在下载插件…',
-                                    ),
+                                  : () =>
+                                        _downloadMarket(plugin, update: false),
                               icon: Icon(
                                 installed == null
                                     ? Icons.download_rounded
@@ -1518,6 +2035,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
             ),
           ),
         ),
+        if (pages > 1) _marketPagination(theme, pages),
       ],
     );
   }
@@ -1567,8 +2085,9 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                     button: true,
                     child: Material(
                       color: Colors.transparent,
-                      child: InkWell(
+                      child: TideInkButton(
                         borderRadius: BorderRadius.circular(13),
+                        scaleAmount: TidePressScale.row,
                         onTap: () => _selectTab(index),
                         child: Center(
                           child: AnimatedDefaultTextStyle(
@@ -1636,59 +2155,275 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
   @override
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
-    return Scaffold(
-      backgroundColor: theme.pageBackground,
-      appBar: AppBar(
-        title: const Text('插件'),
-        backgroundColor: theme.pageBackground,
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(64),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 2, 20, 14),
-            child: _tabs(),
-          ),
-        ),
+    return TideBackground(
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(end: _tabsCollapsed ? 1.0 : 0.0),
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 200),
+        curve: Curves.easeOutCubic,
+        child: _tabs(),
+        builder: (_, collapse, tabs) {
+          _tabRecoil.trackReturn(collapse, returning: _tabsCollapsed);
+          return _buildPage(theme, collapse, tabs!);
+        },
       ),
-      body: _tab == 1
-          ? _marketBody()
-          : _loading
-          ? const Center(child: CircularProgressIndicator())
-          : _error != null
-          ? Center(
-              child: TextButton(
-                onPressed: _reload,
-                child: Text('加载失败，点击重试：$_error'),
-              ),
-            )
-          : Column(
-              children: [
-                Expanded(
-                  child: _plugins.isEmpty
-                      ? const Center(child: Text('暂无已安装插件'))
-                      : RefreshIndicator(
-                          onRefresh: _refreshAll,
-                          child: ListView.separated(
-                            physics: const AlwaysScrollableScrollPhysics(),
-                            padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
-                            itemCount: _plugins.length,
-                            separatorBuilder: (_, __) =>
-                                const SizedBox(height: 12),
-                            itemBuilder: (_, index) => _card(_plugins[index]),
+    );
+  }
+
+  Widget _buildPage(TideTheme theme, double collapse, Widget expandedTabs) {
+    final tabHeight = 64 * (1 - collapse);
+    final tabs = collapse == 1
+        ? const PreferredSize(
+            preferredSize: Size.zero,
+            child: SizedBox.shrink(),
+          )
+        : PreferredSize(
+            preferredSize: Size.fromHeight(tabHeight),
+            child: SizedBox(
+              height: tabHeight,
+              child: ClipRect(
+                child: OverflowBox(
+                  alignment: Alignment.topCenter,
+                  minHeight: 64,
+                  maxHeight: 64,
+                  child: IgnorePointer(
+                    ignoring: _tabsCollapsed,
+                    child: ExcludeFocus(
+                      excluding: _tabsCollapsed,
+                      child: ExcludeSemantics(
+                        excluding: _tabsCollapsed,
+                        child: Opacity(
+                          opacity: 1 - collapse,
+                          child: Transform.scale(
+                            alignment: AlignmentDirectional.centerEnd,
+                            scaleX: 1 - .70 * collapse,
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(20, 2, 20, 14),
+                              child: expandedTabs,
+                            ),
                           ),
                         ),
+                      ),
+                    ),
+                  ),
                 ),
-              ],
+              ),
             ),
-      floatingActionButton: _tab == 0
-          ? FloatingActionButton(
-              onPressed: _busy
+          );
+    final Widget? compact = collapse == 0
+        ? null
+        : IgnorePointer(
+            ignoring: !_tabsCollapsed,
+            child: ExcludeFocus(
+              excluding: !_tabsCollapsed,
+              child: Opacity(
+                opacity: collapse,
+                child: Semantics(
+                  value: _tab == 0 ? '插件列表' : '插件市场',
+                  child: TideGlassIsland(
+                    circular: true,
+                    tooltip: '展开插件切换',
+                    recoil: _tabRecoil,
+                    onPressed: () => setState(() {
+                      _tabsOpenedManually = true;
+                      _pendingTabsCollapsed = null;
+                      _tabsCollapsed = false;
+                    }),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (var i = 0; i < 2; i++) ...[
+                          if (i != 0) const SizedBox(width: 5),
+                          Container(
+                            key: ValueKey('plugin-tab-dot-$i'),
+                            width: 7,
+                            height: 7,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: _tab == i
+                                  ? theme.primary
+                                  : Colors.grey.shade500,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+    final floating = !theme.usesMessagingLayout;
+    return TideIslandScaffold(
+      scrollIdentity: _tab,
+      header: floating
+          ? TideGlassIslandHeader(
+              title: '插件',
+              toolbarHeight: kToolbarHeight,
+              onBack: () => Navigator.maybePop(context),
+              trailing: compact,
+              pinTrailing: true,
+              bottom: tabs,
+            )
+          : AppBar(
+              title: const Text('插件'),
+              backgroundColor: Colors.transparent,
+              scrolledUnderElevation: 0,
+              actions: compact == null
                   ? null
-                  : () =>
-                        _operate(_install, cancellable: true, label: '正在安装插件…'),
-              tooltip: '导入插件 ZIP',
-              child: const Icon(Icons.add_rounded),
+                  : [
+                      Padding(
+                        padding: const EdgeInsets.only(right: 16),
+                        child: compact,
+                      ),
+                    ],
+              bottom: tabs,
+            ),
+      body: (topInset) => NotificationListener<Notification>(
+        onNotification: _onTabScroll,
+        child: SizedBox.expand(
+          child: _tab == 1
+              ? _marketBody(topInset)
+              : _loading
+              ? const Center(child: CircularProgressIndicator())
+              : _error != null
+              ? Center(
+                  child: TextButton(
+                    onPressed: _reload,
+                    child: Text('加载失败，点击重试：$_error'),
+                  ),
+                )
+              : Column(
+                  children: [
+                    Expanded(
+                      child: _plugins.isEmpty
+                          ? const Center(child: Text('暂无已安装插件'))
+                          : RefreshIndicator(
+                              onRefresh: _refreshAll,
+                              child: ListView.separated(
+                                physics: const AlwaysScrollableScrollPhysics(),
+                                padding: EdgeInsets.fromLTRB(
+                                  16,
+                                  topInset + 12,
+                                  16,
+                                  96,
+                                ),
+                                itemCount: _plugins.length,
+                                separatorBuilder: (_, __) =>
+                                    const SizedBox(height: 12),
+                                itemBuilder: (_, index) =>
+                                    _card(_plugins[index]),
+                              ),
+                            ),
+                    ),
+                  ],
+                ),
+        ),
+      ),
+      floatingActionButton: _tab == 0
+          ? TidePressTarget(
+              enabled: !_busy,
+              scaleAmount: TidePressScale.compact,
+              child: FloatingActionButton(
+                onPressed: _busy
+                    ? null
+                    : () {
+                        TideHaptics.tap();
+                        _operate(_install, cancellable: true, label: '正在安装插件…');
+                      },
+                tooltip: '导入插件 ZIP',
+                child: const Icon(Icons.add_rounded),
+              ),
             )
           : null,
+    );
+  }
+}
+
+class _MarketIcon extends StatefulWidget {
+  const _MarketIcon({
+    super.key,
+    required this.url,
+    required this.routes,
+    required this.color,
+  });
+
+  final Uri url;
+  final List<Uri> routes;
+  final Color color;
+
+  @override
+  State<_MarketIcon> createState() => _MarketIconState();
+}
+
+class _MarketIconState extends State<_MarketIcon> {
+  final _cache = PluginMarket.instance.icons;
+  late Future<Uint8List?> _download;
+  Timer? _retry;
+  int _attempt = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  void _load() {
+    final future = _cache.get(widget.url, widget.routes);
+    _download = future;
+    future.then((bytes) {
+      if (!mounted ||
+          !identical(_download, future) ||
+          bytes != null ||
+          _attempt >= 3)
+        return;
+      _attempt++;
+      _retry = Timer(Duration(seconds: 11 * _attempt), () {
+        if (mounted) setState(_load);
+      });
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant _MarketIcon oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.url != widget.url) {
+      _retry?.cancel();
+      _attempt = 0;
+      _load();
+    }
+  }
+
+  @override
+  void dispose() {
+    _retry?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final fallback = Icon(
+      Icons.extension_rounded,
+      color: widget.color,
+      size: 21,
+    );
+    return FutureBuilder(
+      future: _download,
+      initialData: _cache.peek(widget.url),
+      builder: (context, snapshot) {
+        final bytes = snapshot.data;
+        if (bytes == null) return fallback;
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(11),
+          child: Image.memory(
+            bytes,
+            fit: BoxFit.cover,
+            cacheWidth: 128,
+            errorBuilder: (_, _, _) => fallback,
+          ),
+        );
+      },
     );
   }
 }

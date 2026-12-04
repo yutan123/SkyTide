@@ -104,6 +104,13 @@ Future<void> main() async {
   }) => s.call(m, a, permissions, origins);
   try {
     final a = make(), b = make(bot: 'b'), same = make();
+    final waiting = make();
+    final cancelledWait = rejects(() => waiting.sleep(60000), 'cancelled wait');
+    await Future<void>.delayed(Duration.zero);
+    waiting.cancel();
+    await cancelledWait.timeout(const Duration(seconds: 1));
+    await rejects(() => waiting.sleep(1), 'ended context cannot sleep');
+    await b.sleep(1);
     check(
       (await call(a, 'chat.context', {}))['botId'] == 'a',
       'context binding',
@@ -302,13 +309,26 @@ Future<void> main() async {
         'invalid signature $kind',
       );
     }
-    final quota = make();
+    final bulk = make(plugin: 'bulk.plugin');
+    final expected = List.generate(32, (index) => 'batch-$index');
+    final delivered = <String>[];
+    for (final text in expected) {
+      final receipt = await call(bulk, 'chat.sendText', {
+        'text': text,
+        'requestId': text,
+      });
+      delivered.add(host.rows[receipt['messageId']]!['content'] as String);
+    }
+    check(
+      delivered.join(',') == expected.join(','),
+      'more than ten text messages in one session',
+    );
     for (var i = 0; i < 10; i++) {
-      await call(quota, 'chat.sendText', {'text': 'q', 'requestId': 'quota$i'});
+      await call(bulk, 'chat.sendCard', {'title': 'q', 'requestId': 'quota$i'});
     }
     await rejects(
-      () => call(quota, 'chat.sendText', {'text': 'q', 'requestId': 'quota10'}),
-      'message quota',
+      () => call(bulk, 'chat.sendCard', {'title': 'q', 'requestId': 'quota10'}),
+      'non-text quota still enforced',
     );
     await a.close();
     check(await File(imagePath).exists(), 'session cleanup keeps sent media');

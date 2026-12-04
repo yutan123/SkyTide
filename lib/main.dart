@@ -1,3 +1,5 @@
+import 'plugin_system.dart';
+import 'plugin_interface_theme.dart';
 import 'coalesced_refresh.dart';
 import 'telegram_theme_widgets.dart';
 import 'auto_backup_service.dart';
@@ -38,6 +40,7 @@ import 'ui_components.dart';
 import 'tide_liquid_glass.dart';
 import 'app_state.dart';
 import 'app_navigation.dart';
+import 'tide_button_feedback.dart';
 import 'db.dart';
 import 'future_task_scheduler.dart';
 
@@ -51,6 +54,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'ota_update.dart';
 import 'ai.dart';
 import 'media_storage_service.dart';
+import 'message_delivery_service.dart';
 import 'life_schedule_service.dart';
 import 'device_capability_service.dart';
 import 'external_api_service.dart';
@@ -73,6 +77,7 @@ void main() {
   ChatEventBus.instance.foregroundOwner = true;
   WidgetsFlutterBinding.ensureInitialized();
   LinkPreviewService.instance.cacheDirectory = getApplicationSupportDirectory;
+  unawaited(LinkPreviewService.instance.pruneDiskCache());
   SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   runApp(const SkyTideApp());
@@ -107,11 +112,17 @@ Future<void> _startBackgroundServices() async {
     debugPrint('[startup] 外部 API 服务将在后台 isolate 中启动');
   }
   MediaStorageService.instance.startForeground();
+  unawaited(
+    _runStartupTask(
+      'plugin message recovery',
+      MessageDeliveryService.instance.recoverPending,
+    ),
+  );
   NativeBackgroundCoordinator.start();
   unawaited(
     AutoBackupService.config()
         .then((config) async {
-          await AutoBackupService.save(config);
+          await AutoBackupService.syncSchedule(config['enabled'] == true);
           await AutoBackupService.runDue();
         })
         .catchError((Object e) {
@@ -120,8 +131,15 @@ Future<void> _startBackgroundServices() async {
   );
   unawaited(CognitionReviewService.instance.runDue());
   Timer.periodic(const Duration(minutes: 1), (_) {
+    unawaited(LinkPreviewService.instance.pruneDiskCache());
     unawaited(AutoBackupService.runDue());
     unawaited(PluginService.instance.runDueTasks());
+    unawaited(
+      _runStartupTask(
+        'plugin message recovery',
+        MessageDeliveryService.instance.recoverPending,
+      ),
+    );
     unawaited(CognitionReviewService.instance.runDue());
   });
   Timer.periodic(const Duration(minutes: 2), (_) {
@@ -330,6 +348,12 @@ void onStart(ServiceInstance service) async {
       await db.setKV('persistent_service_last_tick_started_at', '$now');
       await db.setKV('persistent_service_heartbeat', '$now');
       unawaited(PluginService.instance.runDueTasks());
+      unawaited(
+        _runStartupTask(
+          'plugin message recovery',
+          MessageDeliveryService.instance.recoverPending,
+        ),
+      );
       final keepRunning =
           await db.getKV('persistent_notification') == 'true' ||
           await db.getKV('external_api_enabled') == 'true';
@@ -855,6 +879,13 @@ class _SkyTideAppState extends State<SkyTideApp> with WidgetsBindingObserver {
   Future<void> _restoreStartupAppearance() =>
       _runStartupTask('theme', () async {
         await tideTheme.loadFromDB();
+        if (mounted) {
+          _appearanceChanges ??= PluginSystem.instance.interfaceThemeChanges
+              .listen((_) {
+                unawaited(_loadPluginAppearance());
+              });
+          await _loadPluginAppearance();
+        }
         if (mounted) await tideTheme.precacheGlobalBackground(context);
       });
 
@@ -875,6 +906,7 @@ class _SkyTideAppState extends State<SkyTideApp> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    unawaited(_appearanceChanges?.cancel());
     unawaited(_otaNetworkSubscription?.cancel());
     InternetReachabilityMonitor.instance.setForeground(false);
     WidgetsBinding.instance.removeObserver(this);
@@ -896,6 +928,24 @@ class _SkyTideAppState extends State<SkyTideApp> with WidgetsBindingObserver {
   }
 
   // 跟随系统日夜变化：手动覆盖后系统变化也触发重取色(不影响手动模式)
+  StreamSubscription<void>? _appearanceChanges;
+  int _appearanceRequest = 0;
+
+  Future<void> _loadPluginAppearance() async {
+    final request = ++_appearanceRequest;
+    try {
+      final pack = await PluginSystem.instance.interfaceThemePackage();
+      if (!mounted || request != _appearanceRequest) return;
+      tideTheme.setPluginAppearance(
+        pack == null ? null : PluginInterfaceTheme.fromManifest(pack.manifest),
+        pack?.directory.path,
+        pack?.manifest['_installedPackage']?.toString(),
+      );
+    } catch (error) {
+      debugPrint('[appearance] $error');
+    }
+  }
+
   @override
   void didChangePlatformBrightness() {
     tideTheme.applySystemBrightness();
@@ -954,9 +1004,7 @@ class _SkyTideAppState extends State<SkyTideApp> with WidgetsBindingObserver {
               scrolledUnderElevation: 0,
             ),
             useMaterial3: true,
-            splashColor: Colors.transparent,
-            highlightColor: Colors.transparent,
-          ),
+          ).withTideButtons(),
           darkTheme: ThemeData(
             switchTheme: tideTheme.usesMessagingLayout
                 ? SwitchThemeData(
@@ -1026,9 +1074,7 @@ class _SkyTideAppState extends State<SkyTideApp> with WidgetsBindingObserver {
               ),
             ),
             useMaterial3: true,
-            splashColor: Colors.transparent,
-            highlightColor: Colors.transparent,
-          ),
+          ).withTideButtons(),
           builder: (context, child) {
             final routeChild = TideEdgeBackGesture(
               child: Overlay(
@@ -1266,13 +1312,15 @@ class _JellyDockState extends State<JellyDock>
                 children: List.generate(_icons.length, (i) {
                   final act = widget.currentIndex == i;
                   return Expanded(
-                    child: GestureDetector(
+                    child: TideTapGesture(
                       behavior: HitTestBehavior.opaque,
-                      onTapDown: (_) => TideHaptics.tap(),
                       onLongPressStart: isDark ? _startDrag : null,
                       onLongPressEnd: isDark ? _endDrag : null,
                       onLongPressCancel: isDark ? _cancelDrag : null,
-                      onTap: () => widget.onTap(i),
+                      onTap: () {
+                        TideHaptics.tap();
+                        widget.onTap(i);
+                      },
                       child: Center(
                         child: Stack(
                           clipBehavior: Clip.none,
@@ -1391,7 +1439,7 @@ class _TideMainScaffoldState extends State<TideMainScaffold>
     final authorize = await TideDialogs.show<bool>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
+        builder: (context, setDialogState) => TideAlertDialog(
           backgroundColor: Colors.transparent,
           contentPadding: EdgeInsets.zero,
           content: TideDialogs.glassContent(
@@ -1465,15 +1513,13 @@ class _TideMainScaffoldState extends State<TideMainScaffold>
   void _onDockTap(int i) {
     if (_idx != i) {
       setState(() {
-        if (i == 1) _pages[i] ??= const SpacePage();
+        if (i == 1 || _idx == 1) _pages[1] = SpacePage(isActive: i == 1);
         if (i == 3) _pages[i] ??= const ProfilePage();
         _idx = i;
       });
       if (i == 0) {
         _chatListKey.currentState?.load();
         Future<void>.delayed(const Duration(milliseconds: 350), _refreshUnread);
-      } else if (i == 1) {
-        // 切换到空间页时，确保停止轮播（离开时会自动停止，但重新进入需要重启）
       }
       if (_pageCtrl.hasClients)
         _pageCtrl.animateToPage(

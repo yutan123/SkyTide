@@ -1,6 +1,7 @@
 import 'plugin_media_pipeline.dart';
 import 'plugin_file_store.dart';
 import 'plugin_operation.dart';
+import 'plugin_worker_policy.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -43,9 +44,10 @@ class PluginChatSession {
   ).join();
   final _resources = <String, Map<String, dynamic>>{};
   final _clients = <http.Client>{};
+  final _waits = PluginWaits();
   Future<void> _queue = Future.value();
   bool _active = true;
-  int _sent = 0;
+  int _sentNonText = 0;
 
   String _encodeCard(Map<String, dynamic> args) {
     final size = args['size'] ?? 'regular';
@@ -83,6 +85,8 @@ class PluginChatSession {
     await assertCurrent();
     if (!_active) throw StateError('调用上下文已结束');
   }
+
+  Future<void> sleep(Object? milliseconds) => _waits.sleep(milliseconds, check);
 
   Future<dynamic> call(
     String method,
@@ -154,7 +158,10 @@ class PluginChatSession {
         await check();
         final existing = await _row(id);
         if (existing != null) return _receipt(existing, duplicate: true);
-        if (_sent >= 10) throw StateError('单次工具调用最多发送 10 条消息');
+        final countsTowardQuota = method != 'chat.sendText';
+        if (countsTowardQuota && _sentNonText >= 10) {
+          throw StateError('单次调用最多发送 10 条非文字消息');
+        }
         if (!await host.hasBot(botId)) throw StateError('会话已不存在');
         final kind = method.substring('chat.send'.length).toLowerCase();
         final content = kind == 'card'
@@ -222,13 +229,13 @@ class PluginChatSession {
             await check();
             await host.insert(row);
           });
-          _sent++;
+          if (countsTowardQuota) _sentNonText++;
           return _receipt(row);
         } catch (_) {
           // Notifications may fail after persistence; never remove committed media.
           final committed = await _row(id);
           if (committed != null) {
-            _sent++;
+            if (countsTowardQuota) _sentNonText++;
             return _receipt(committed);
           }
           if (delivered != null && await delivered.exists())
@@ -642,6 +649,7 @@ class PluginChatSession {
 
   void cancel() {
     _active = false;
+    _waits.close();
     for (final client in _clients.toList()) {
       client.close();
     }

@@ -6,6 +6,7 @@ import 'dart:isolate';
 
 typedef PluginHostCall =
     Future<dynamic> Function(String method, Map<String, dynamic> args);
+typedef PluginCallCancellation = void Function() Function(void Function());
 
 /// One engine and Dart isolate per enabled plugin. Only JSON crosses the bridge.
 class PluginTransport {
@@ -20,6 +21,7 @@ class PluginTransport {
     this.callTimeout = PluginTimeouts.call,
   });
   final _pending = <int, Completer<dynamic>>{};
+  final _timedOut = <int>{};
   final _port = ReceivePort();
   final _ready = Completer<void>();
   Isolate? _isolate;
@@ -27,12 +29,17 @@ class PluginTransport {
   int _sequence = 0;
   int _hostCalls = 0;
   bool _closed = false;
+  bool _started = false;
+  Object? _closeError;
+  Object? get closeError => _closeError;
 
   Future<void> start(
     String sdk,
     String script,
     Map<String, dynamic> config,
   ) async {
+    if (_started || _closed) throw StateError('插件运行环境不可重复启动');
+    _started = true;
     _port.listen((dynamic message) {
       if (message is SendPort) {
         _worker = message;
@@ -45,6 +52,7 @@ class PluginTransport {
         _fail(StateError(message['error'].toString()));
       } else if (message['type'] == 'result') {
         final data = message['data'] as Map;
+        _timedOut.remove(data['id']);
         final completer = _pending.remove(data['id']);
         if (data['error'] != null) {
           completer?.completeError(StateError(data['error'].toString()));
@@ -63,7 +71,7 @@ class PluginTransport {
     final exits = ReceivePort();
     _exits = exits;
     exits.listen((_) {
-      if (!_closed) _fail(StateError('插件运行环境意外退出'));
+      if (!_closed) _fail(PluginEnvironmentError('插件运行环境意外退出'));
     });
     try {
       await Future.wait<void>([
@@ -79,8 +87,8 @@ class PluginTransport {
         }),
         _ready.future,
       ], eagerError: true).timeout(PluginTimeouts.startup);
-    } catch (_) {
-      close();
+    } catch (error) {
+      close(error);
       rethrow;
     }
   }
@@ -114,9 +122,22 @@ class PluginTransport {
     }
   }
 
-  Future<dynamic> call(String kind, String name, dynamic payload) async {
+  Future<dynamic> call(
+    String kind,
+    String name,
+    dynamic payload, {
+    PluginCallCancellation? onCancel,
+  }) async {
     if (_closed || _worker == null) throw StateError('插件未运行');
-    if (_pending.length >= 32) throw StateError('插件调用过多');
+    if (_pending.length >= 32) {
+      // Recycle only when every slot is occupied by already-expired calls.
+      if (_timedOut.length == _pending.length) {
+        final error = StateError('插件未完成的超时调用已占满运行环境');
+        _fail(error);
+        throw error;
+      }
+      throw StateError('插件调用过多');
+    }
     final id = ++_sequence;
     final completer = Completer<dynamic>();
     _pending[id] = completer;
@@ -128,44 +149,54 @@ class PluginTransport {
       _pending.remove(id);
       rethrow;
     }
+    void Function()? unsubscribe;
     try {
-      return await completer.future.timeout(callTimeout);
+      unsubscribe = onCancel?.call(() {
+        _pending.remove(id)?.completeError(const PluginOperationCancelled());
+      });
+      return await (kind == 'event' && name == 'chat.reply.before'
+          ? completer.future
+          : completer.future.timeout(callTimeout));
     } on TimeoutException {
-      close();
-      rethrow;
+      // Timeout does not cancel JS. Keep the slot until its actual reply.
+      if (_pending.containsKey(id)) _timedOut.add(id);
+      throw TimeoutException('插件调用超时：$kind/$name', callTimeout);
     } finally {
-      _pending.remove(id);
+      unsubscribe?.call();
+      if (!_timedOut.contains(id)) _pending.remove(id);
     }
   }
 
   bool get closed => _closed;
 
   void _fail(Object error) {
-    if (!_ready.isCompleted) _ready.completeError(error);
-    for (final completer in _pending.values) {
-      completer.completeError(error);
-    }
-    _pending.clear();
-    close();
+    close(error);
   }
 
-  void close() {
+  void close([Object? error]) {
     if (_closed) return;
+    _closeError = error;
     _closed = true;
+    if (_started && !_ready.isCompleted) {
+      _ready.completeError(error ?? StateError('插件启动已取消'));
+    }
     _worker?.send({'close': true});
     // Give dispose a turn, then terminate a worker even if JS never yields.
     final isolate = _isolate;
-    Timer(
-      const Duration(seconds: 2),
-      () => isolate?.kill(priority: Isolate.immediate),
-    );
+    if (isolate != null) {
+      Timer(
+        const Duration(seconds: 2),
+        () => isolate.kill(priority: Isolate.immediate),
+      );
+    }
     _port.close();
     _errors?.close();
     _exits?.close();
     for (final completer in _pending.values) {
-      completer.completeError(StateError('插件已停止'));
+      completer.completeError(error ?? StateError('插件已停止'));
     }
     _pending.clear();
+    _timedOut.clear();
     onClosed?.call();
   }
 }

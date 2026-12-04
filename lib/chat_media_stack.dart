@@ -1,7 +1,11 @@
+import 'chat_look.dart';
+import 'chat_look_widgets.dart';
 import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+
+import 'tide_button_feedback.dart';
 import 'photo_image_provider.dart';
 import 'theme.dart';
 import 'video_poster.dart';
@@ -102,11 +106,31 @@ class _ChatMediaStackState extends State<ChatMediaStack>
     final theme = TideTheme.of(context);
     return LayoutBuilder(
       builder: (context, constraints) {
-        final width = math.min(300.0, constraints.maxWidth);
-        final deckWidth = math.max(70.0, width - 64);
-        final cardWidth = math.max(54.0, deckWidth - 22);
-        final cardHeight = (cardWidth * 1.32).clamp(110.0, 310.0);
-        return SizedBox(
+        final look = theme.chatLook;
+        final activeItem = widget.items[_index];
+        final field = activeItem.isVideo
+            ? ChatLookMetric.videoScale
+            : ChatLookMetric.imageScale;
+        final scale = look.size(field) / 100;
+        final width = chatLookMediaWidth(
+          look,
+          field,
+          300,
+          constraints.maxWidth,
+        );
+        final actionWidth = math.min(60.0, width * .46);
+        final deckWidth = math.max(0.0, width - actionWidth - 4);
+        final cardWidth = math.max(1.0, deckWidth - 22);
+        final cardHeight = (cardWidth * 1.32).clamp(
+          110.0 * scale,
+          310.0 * scale,
+        );
+        final gap = look.metric(
+          activeItem.isVideo
+              ? ChatLookMetric.videoGap
+              : ChatLookMetric.imageGap,
+        );
+        final deck = SizedBox(
           width: width,
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -115,11 +139,11 @@ class _ChatMediaStackState extends State<ChatMediaStack>
                 button: true,
                 label: '展开全部 ${widget.items.length} 张图片或视频',
                 child: SizedBox(
-                  width: 60,
+                  width: actionWidth,
                   child: Material(
                     color: theme.surface.withValues(alpha: .94),
                     borderRadius: BorderRadius.circular(24),
-                    child: InkWell(
+                    child: TideInkButton(
                       onTap: widget.onExpand,
                       onLongPress: () => widget.onLongPress(_index),
                       borderRadius: BorderRadius.circular(24),
@@ -259,7 +283,8 @@ class _ChatMediaStackState extends State<ChatMediaStack>
                                           : 1 - depth * .055 + progress * .055,
                                       child: Opacity(
                                         opacity: 1,
-                                        child: Container(
+                                        child: _MediaDeckSurface(
+                                          item: widget.items[_itemIndex(depth)],
                                           width: cardWidth,
                                           height: cardHeight,
                                           clipBehavior: Clip.antiAlias,
@@ -342,7 +367,60 @@ class _ChatMediaStackState extends State<ChatMediaStack>
             ],
           ),
         );
+        return gap == null
+            ? deck
+            : Padding(
+                padding: EdgeInsets.only(bottom: gap),
+                child: deck,
+              );
       },
+    );
+  }
+}
+
+class _MediaDeckSurface extends StatelessWidget {
+  const _MediaDeckSurface({
+    required this.item,
+    required this.width,
+    required this.height,
+    required this.clipBehavior,
+    required this.decoration,
+    required this.child,
+  });
+
+  final ChatStackMedia item;
+  final double width, height;
+  final Clip clipBehavior;
+  final BoxDecoration decoration;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = TideTheme.of(context).chatLook;
+    final part = item.isVideo ? ChatLookPart.video : ChatLookPart.image;
+    final radius = look.metric(
+      item.isVideo ? ChatLookMetric.videoRadius : ChatLookMetric.imageRadius,
+    );
+    final tint = look.color(
+      item.isVideo ? ChatLookColor.video : ChatLookColor.image,
+    );
+    return chatLookSurface(
+      context,
+      part,
+      width: width,
+      height: height,
+      clipBehavior: clipBehavior,
+      padding: tint != null || look.style(part) == ChatLookStyle.outline
+          ? EdgeInsets.all(item.isVideo && tint != null ? 5 : 2)
+          : null,
+      decoration: decoration.copyWith(
+        borderRadius: radius == null ? null : BorderRadius.circular(radius),
+        color: item.isVideo ? tint : null,
+        border: !item.isVideo && tint != null
+            ? Border.all(color: tint, width: 2)
+            : null,
+      ),
+      child: child,
     );
   }
 }
@@ -386,6 +464,12 @@ class _StackPreviewState extends State<_StackPreview> {
 
   @override
   Widget build(BuildContext context) {
+    final look = TideTheme.of(context).chatLook;
+    final fit = chatLookMediaFit(
+      look,
+      widget.item.isVideo ? ChatLookPart.video : ChatLookPart.image,
+      BoxFit.cover,
+    );
     if (!widget.item.isVideo) {
       return Image(
         image: ResizeImage.resizeIfNeeded(
@@ -393,7 +477,7 @@ class _StackPreviewState extends State<_StackPreview> {
           null,
           photoImageProvider(widget.item.path),
         ),
-        fit: BoxFit.cover,
+        fit: fit,
         errorBuilder: (_, __, ___) => _unavailable(),
       );
     }
@@ -402,11 +486,13 @@ class _StackPreviewState extends State<_StackPreview> {
       builder: (context, snapshot) => Stack(
         fit: StackFit.expand,
         children: [
-          const ColoredBox(color: Color(0xFF191C20)),
+          ColoredBox(
+            color: look.color(ChatLookColor.video) ?? const Color(0xFF191C20),
+          ),
           if (snapshot.hasData)
             Image.file(
               File(snapshot.data!.path),
-              fit: BoxFit.cover,
+              fit: fit,
               cacheWidth: 640,
               errorBuilder: (_, __, ___) => _unavailable(),
             )

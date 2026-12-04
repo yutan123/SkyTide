@@ -19,6 +19,124 @@ http.Response _response(
 );
 
 void main() {
+  test(
+    'disk sweep removes expired files and caps entries without touching other files',
+    () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'skytide-preview-prune-',
+      );
+      addTearDown(() => directory.delete(recursive: true));
+      final now = DateTime.now();
+      final metadata = await Directory(
+        '${directory.path}/link_previews/metadata',
+      ).create(recursive: true);
+      final thumbnails = await Directory(
+        '${directory.path}/link_previews/thumbnails',
+      ).create(recursive: true);
+      Future<File> cached(
+        Directory group,
+        int id,
+        String extension,
+        Duration age,
+        String data,
+      ) async {
+        final file = File(
+          '${group.path}/${id.toRadixString(16).padLeft(64, '0')}.$extension',
+        );
+        await file.writeAsString(data);
+        await file.setLastModified(now.subtract(age));
+        return file;
+      }
+
+      final oldPlatform = await cached(
+        metadata,
+        0,
+        'json',
+        const Duration(hours: 13),
+        '{"type":"douyin"}',
+      );
+      final freshWeb = await cached(
+        metadata,
+        1,
+        'json',
+        const Duration(hours: 13),
+        '{"type":"web"}',
+      );
+      final oldWeb = await cached(
+        metadata,
+        2,
+        'json',
+        const Duration(days: 2),
+        '{"type":"web"}',
+      );
+      final oldThumbnail = await cached(
+        thumbnails,
+        0,
+        'bin',
+        const Duration(days: 8),
+        'image',
+      );
+      for (var i = 1; i <= 130; i++) {
+        await cached(thumbnails, i, 'bin', Duration(minutes: i), 'image');
+      }
+      final unrelated = await File(
+        '${metadata.path}/keep.txt',
+      ).writeAsString('keep');
+      final service = LinkPreviewService.withClient(
+        MockClient((_) async => throw StateError('no network')),
+        cacheDirectory: () async => directory,
+        now: () => now,
+      );
+      await service.pruneDiskCache();
+      expect(await oldPlatform.exists(), isFalse);
+      expect(await oldWeb.exists(), isFalse);
+      expect(await oldThumbnail.exists(), isFalse);
+      expect(await freshWeb.exists(), isTrue);
+      expect(await unrelated.exists(), isTrue);
+      expect(await thumbnails.list().length, 128);
+    },
+  );
+
+  test(
+    'media previews loaded from disk keep their original expiry in memory',
+    () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'skytide-preview-ttl-',
+      );
+      addTearDown(() => directory.delete(recursive: true));
+      var requests = 0;
+      var now = DateTime.now();
+      final service = LinkPreviewService.withClient(
+        MockClient((request) async {
+          if (request.url.host != 'api.bilibili.com') {
+            return _response('<title>页面</title>', 200);
+          }
+          requests++;
+          return _response(
+            jsonEncode({
+              'code': 0,
+              'data': {
+                'title': 'title-$requests',
+                'pic': 'https://img.example.com/cover.jpg',
+              },
+            }),
+            200,
+          );
+        }),
+        cacheDirectory: () async => directory,
+        now: () => now,
+      );
+      const url = 'https://www.bilibili.com/video/BV1xx411c7mD';
+      expect((await service.fetchPreview(url)).title, 'title-1');
+      service.clearCache();
+      now = now.add(const Duration(hours: 11));
+      expect((await service.fetchPreview(url)).title, 'title-1');
+      now = now.add(const Duration(hours: 2));
+      expect((await service.fetchPreview(url)).title, 'title-2');
+      expect(requests, 2);
+    },
+  );
+
   test('自动视频解析仅接受作品与短链，不处理主页或个人空间', () {
     final links = PlatformVideoResolver().extractLinks(
       'https://www.douyin.com/user/person https://www.bilibili.com/ '

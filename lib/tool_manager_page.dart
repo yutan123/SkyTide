@@ -1,3 +1,4 @@
+import 'tide_glass_island.dart';
 import 'tool_bot_scope_field.dart';
 import 'android_selection_menu.dart';
 import 'dart:convert';
@@ -5,6 +6,8 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+
+import 'tide_button_feedback.dart';
 import 'native_selectable_text.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path_provider/path_provider.dart';
@@ -75,7 +78,7 @@ class _ToolManagerPageState extends State<ToolManagerPage> {
               for (final entry in choice.entries)
                 ListTile(
                     title: Text(entry),
-                    onTap: () => Navigator.pop(dialogContext, entry)),
+                    onTap: () => Navigator.pop(dialogContext, entry)).withTidePress,
             ]),
           ),
         );
@@ -106,9 +109,6 @@ class _ToolManagerPageState extends State<ToolManagerPage> {
                     borderSide: BorderSide(color: theme.primary)),
               );
           return TideDialogSurface(
-              child: Padding(
-            padding: EdgeInsets.only(
-                bottom: MediaQuery.viewInsetsOf(dialogContext).bottom),
             child: TideDialogs.glassContent(context: dialogContext, children: [
               Text('导入 Skill',
                   style: TextStyle(
@@ -158,7 +158,7 @@ class _ToolManagerPageState extends State<ToolManagerPage> {
                 })),
               ]),
             ]),
-          ));
+          );
         },
       );
       if (accepted == true) {
@@ -304,135 +304,131 @@ class _ToolManagerPageState extends State<ToolManagerPage> {
                     borderSide: BorderSide(color: theme.primary)),
               );
           return TideDialogSurface(
-            child: Padding(
-              padding: EdgeInsets.only(
-                  bottom: MediaQuery.viewInsetsOf(dialogContext).bottom),
-              child: Form(
-                key: formKey,
-                child: TideDialogs.glassContent(
-                  context: dialogContext,
-                  children: [
-                    Text(editing ? '编辑 MCP 服务' : '添加 MCP 服务',
-                        style: TextStyle(
-                            color: theme.textStrong,
-                            fontSize: 20,
-                            fontWeight: FontWeight.w700)),
-                    const SizedBox(height: 20),
-                    TextFormField(
-                        contextMenuBuilder: androidTextContextMenu,
-                        initialValue: name,
-                        onChanged: (value) => name = value,
-                        style: TextStyle(color: theme.textStrong),
-                        cursorColor: theme.primary,
-                        decoration: decoration('名称'),
-                        validator: (value) =>
-                            value == null || value.trim().isEmpty
-                                ? '请输入名称'
-                                : null),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                        contextMenuBuilder: androidTextContextMenu,
-                        initialValue: packageDescription,
-                        onChanged: (value) => packageDescription = value,
-                        minLines: 2,
-                        maxLines: 4,
-                        style: TextStyle(color: theme.textStrong),
-                        cursorColor: theme.primary,
-                        decoration: decoration('工具包描述（留空使用服务说明或工具摘要）')),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                        contextMenuBuilder: androidTextContextMenu,
-                        initialValue: url,
-                        onChanged: (value) => url = value,
-                        keyboardType: TextInputType.url,
-                        autocorrect: false,
-                        style: TextStyle(color: theme.textStrong),
-                        cursorColor: theme.primary,
-                        decoration: decoration('Streamable HTTP URL'),
-                        validator: (value) {
-                          final uri = Uri.tryParse(value?.trim() ?? '');
-                          return uri != null &&
-                                  (uri.scheme == 'https' ||
-                                      uri.scheme == 'http') &&
-                                  uri.host.isNotEmpty
-                              ? null
-                              : '请输入有效的 HTTP 或 HTTPS 地址';
-                        }),
-                    const SizedBox(height: 12),
-                    StatefulBuilder(
-                      builder: (context, setTokenState) => TextFormField(
-                        contextMenuBuilder: androidTextContextMenu,
-                        initialValue: token,
-                        onChanged: (value) => token = value,
-                        obscureText: !showToken,
-                        autocorrect: false,
-                        enableSuggestions: false,
-                        style: TextStyle(color: theme.textStrong),
-                        cursorColor: theme.primary,
-                        decoration: decoration('Bearer Token（可选）').copyWith(
-                          suffixIcon: IconButton(
-                            tooltip: showToken ? '隐藏 Token' : '显示 Token',
-                            color: theme.textWeak,
-                            icon: Icon(showToken
-                                ? Icons.visibility_off_outlined
-                                : Icons.visibility_outlined),
-                            onPressed: () =>
-                                setTokenState(() => showToken = !showToken),
-                          ),
+            child: Form(
+              key: formKey,
+              child: TideDialogs.glassContent(
+                context: dialogContext,
+                children: [
+                  Text(editing ? '编辑 MCP 服务' : '添加 MCP 服务',
+                      style: TextStyle(
+                          color: theme.textStrong,
+                          fontSize: 20,
+                          fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 20),
+                  TextFormField(
+                      contextMenuBuilder: androidTextContextMenu,
+                      initialValue: name,
+                      onChanged: (value) => name = value,
+                      style: TextStyle(color: theme.textStrong),
+                      cursorColor: theme.primary,
+                      decoration: decoration('名称'),
+                      validator: (value) =>
+                          value == null || value.trim().isEmpty
+                              ? '请输入名称'
+                              : null),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                      contextMenuBuilder: androidTextContextMenu,
+                      initialValue: packageDescription,
+                      onChanged: (value) => packageDescription = value,
+                      minLines: 2,
+                      maxLines: 4,
+                      style: TextStyle(color: theme.textStrong),
+                      cursorColor: theme.primary,
+                      decoration: decoration('工具包描述（留空使用服务说明或工具摘要）')),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                      contextMenuBuilder: androidTextContextMenu,
+                      initialValue: url,
+                      onChanged: (value) => url = value,
+                      keyboardType: TextInputType.url,
+                      autocorrect: false,
+                      style: TextStyle(color: theme.textStrong),
+                      cursorColor: theme.primary,
+                      decoration: decoration('Streamable HTTP URL'),
+                      validator: (value) {
+                        final uri = Uri.tryParse(value?.trim() ?? '');
+                        return uri != null &&
+                                (uri.scheme == 'https' ||
+                                    uri.scheme == 'http') &&
+                                uri.host.isNotEmpty
+                            ? null
+                            : '请输入有效的 HTTP 或 HTTPS 地址';
+                      }),
+                  const SizedBox(height: 12),
+                  StatefulBuilder(
+                    builder: (context, setTokenState) => TextFormField(
+                      contextMenuBuilder: androidTextContextMenu,
+                      initialValue: token,
+                      onChanged: (value) => token = value,
+                      obscureText: !showToken,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      style: TextStyle(color: theme.textStrong),
+                      cursorColor: theme.primary,
+                      decoration: decoration('Bearer Token（可选）').copyWith(
+                        suffixIcon: IconButton(
+                          tooltip: showToken ? '隐藏 Token' : '显示 Token',
+                          color: theme.textWeak,
+                          icon: Icon(showToken
+                              ? Icons.visibility_off_outlined
+                              : Icons.visibility_outlined),
+                          onPressed: () =>
+                              setTokenState(() => showToken = !showToken),
                         ),
                       ),
                     ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                        contextMenuBuilder: androidTextContextMenu,
-                        initialValue: timeoutSeconds,
-                        onChanged: (value) => timeoutSeconds = value,
-                        keyboardType: TextInputType.number,
-                        style: TextStyle(color: theme.textStrong),
-                        cursorColor: theme.primary,
-                        decoration: decoration('超时秒数（5–120）'),
-                        validator: (value) {
-                          final seconds = int.tryParse(value?.trim() ?? '');
-                          return seconds != null &&
-                                  seconds >= 5 &&
-                                  seconds <= 120
-                              ? null
-                              : '请输入 5 到 120 之间的整数';
-                        }),
-                    const SizedBox(height: 12),
-                    ToolBotScopeField(
-                        initialScope: botScope,
-                        onChanged: (value) => botScope = value),
-                    StatefulBuilder(
-                      builder: (context, setDialogState) => Row(children: [
-                        Expanded(
-                            child: Text('保存后自动连接',
-                                style: TextStyle(color: theme.textStrong))),
-                        Switch.adaptive(
-                            activeTrackColor: theme.primary,
-                            activeThumbColor: Colors.white,
-                            value: autoConnect,
-                            onChanged: (value) =>
-                                setDialogState(() => autoConnect = value)),
-                      ]),
-                    ),
-                    const SizedBox(height: 20),
-                    Row(children: [
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                      contextMenuBuilder: androidTextContextMenu,
+                      initialValue: timeoutSeconds,
+                      onChanged: (value) => timeoutSeconds = value,
+                      keyboardType: TextInputType.number,
+                      style: TextStyle(color: theme.textStrong),
+                      cursorColor: theme.primary,
+                      decoration: decoration('超时秒数（5–120）'),
+                      validator: (value) {
+                        final seconds = int.tryParse(value?.trim() ?? '');
+                        return seconds != null &&
+                                seconds >= 5 &&
+                                seconds <= 120
+                            ? null
+                            : '请输入 5 到 120 之间的整数';
+                      }),
+                  const SizedBox(height: 12),
+                  ToolBotScopeField(
+                      initialScope: botScope,
+                      onChanged: (value) => botScope = value),
+                  StatefulBuilder(
+                    builder: (context, setDialogState) => Row(children: [
                       Expanded(
-                          child: TideDialogs.glassButton('取消',
-                              onTap: () => Navigator.pop(dialogContext, false),
-                              color: theme.surfaceVariant,
-                              textColor: theme.textStrong)),
-                      const SizedBox(width: 10),
-                      Expanded(
-                          child: TideDialogs.glassButton('保存', onTap: () {
-                        if (formKey.currentState?.validate() == true) {
-                          Navigator.pop(dialogContext, true);
-                        }
-                      })),
+                          child: Text('保存后自动连接',
+                              style: TextStyle(color: theme.textStrong))),
+                      Switch.adaptive(
+                          activeTrackColor: theme.primary,
+                          activeThumbColor: Colors.white,
+                          value: autoConnect,
+                          onChanged: (value) =>
+                              setDialogState(() => autoConnect = value)),
                     ]),
-                  ],
-                ),
+                  ),
+                  const SizedBox(height: 20),
+                  Row(children: [
+                    Expanded(
+                        child: TideDialogs.glassButton('取消',
+                            onTap: () => Navigator.pop(dialogContext, false),
+                            color: theme.surfaceVariant,
+                            textColor: theme.textStrong)),
+                    const SizedBox(width: 10),
+                    Expanded(
+                        child: TideDialogs.glassButton('保存', onTap: () {
+                      if (formKey.currentState?.validate() == true) {
+                        Navigator.pop(dialogContext, true);
+                      }
+                    })),
+                  ]),
+                ],
               ),
             ),
           );
@@ -602,16 +598,11 @@ class _ToolManagerPageState extends State<ToolManagerPage> {
                 Text(
                     '工具包 · ${tools.where((t) => t['enabled'] == 1 && (!_isSkill || t['risk_level'] != 'sensitive' || t['authorized'] == 1)).length} 个可用工具'),
                 if (!_isSkill)
-                  Text((item['description']?.toString().trim().isNotEmpty ??
-                          false)
-                      ? item['description'].toString()
-                      : (item['service_description']
-                                  ?.toString()
-                                  .trim()
-                                  .isNotEmpty ??
-                              false)
-                          ? item['service_description'].toString()
-                          : '机器人根据包内工具摘要选择此包，查看后按需调用。'),
+                  for (final description in [
+                    item['description']?.toString().trim() ?? '',
+                    item['service_description']?.toString().trim() ?? '',
+                  ].where((value) => value.isNotEmpty).take(1))
+                    Text(description),
                 const SizedBox(height: 16),
                 if (_isSkill) ...[
                   const Text('指引与附带文件'),
@@ -742,11 +733,10 @@ class _ToolManagerPageState extends State<ToolManagerPage> {
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
     return TideBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: AppBar(
-          backgroundColor: Colors.transparent,
-          title: Text(_isSkill ? 'Skill 管理' : 'MCP 管理'),
+      child: TideIslandScaffold(
+        header: tidePageHeader(
+          context,
+          title: _isSkill ? 'Skill 管理' : 'MCP 管理',
           actions: [
             IconButton(
               tooltip: '添加',
@@ -755,12 +745,12 @@ class _ToolManagerPageState extends State<ToolManagerPage> {
             ),
           ],
         ),
-        body: _loading
+        body: (topInset) => _loading
             ? const Center(child: CircularProgressIndicator())
             : _items.isEmpty
                 ? Center(child: Text(_isSkill ? '暂无 Skill' : '暂无 MCP 服务'))
                 : ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                    padding: EdgeInsets.fromLTRB(16, topInset + 12, 16, 24),
                     itemCount: _items.length,
                     separatorBuilder: (_, __) => const SizedBox(height: 8),
                     itemBuilder: (context, index) {
@@ -776,7 +766,7 @@ class _ToolManagerPageState extends State<ToolManagerPage> {
                                 offset: const Offset(0, 5)),
                           ],
                         ),
-                        child: InkWell(
+                        child: TideInkButton(
                           borderRadius: BorderRadius.circular(16),
                           onTap: () => _showDetails(item),
                           onLongPress: _isSkill ? null : () => _editMcp(item),
@@ -980,7 +970,7 @@ class _ToolToggleRow extends StatelessWidget {
         type: MaterialType.transparency,
         borderRadius: BorderRadius.circular(20),
         clipBehavior: Clip.antiAlias,
-        child: InkWell(
+        child: TideInkButton(
           onTap: onTap,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 16, 12, 14),

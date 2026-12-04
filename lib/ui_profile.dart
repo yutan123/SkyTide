@@ -1,3 +1,4 @@
+import 'tide_glass_island.dart';
 import 'builtin_generation_settings.dart';
 import 'chat_api_endpoint.dart';
 import 'chat_provider_cache.dart';
@@ -13,6 +14,9 @@ import 'bot_reference_images_page.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import 'tide_button_feedback.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
@@ -106,7 +110,8 @@ class _ProfilePageState extends State<ProfilePage> {
     final ctrl = TextEditingController(text: _userName);
     final name = await TideDialogs.show<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => TideAlertDialog(
+        kind: TideDialogKind.form,
         backgroundColor: Colors.transparent,
         contentPadding: EdgeInsets.zero,
         content: TideDialogs.glassContent(
@@ -148,55 +153,78 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   @override
-  Widget build(BuildContext context) => TideBackground(
-    child: SafeArea(
-      child: SingleChildScrollView(
-        physics: TideTheme.of(context).isTelegram
-            ? const BouncingScrollPhysics(
-                parent: AlwaysScrollableScrollPhysics(),
-              )
-            : const BouncingScrollPhysics(),
-        padding: TideTheme.of(context).isWechat
-            ? const EdgeInsets.only(bottom: 24)
-            : const EdgeInsets.fromLTRB(16, 16, 16, 92),
-        child: Column(
-          children: [
-            _buildProfileCard(),
-            SizedBox(
-              height: TideTheme.of(context).isTelegram
-                  ? 8
-                  : (TideTheme.of(context).isWechat ? 12 : 24),
-            ),
-            if (TideTheme.of(context).isTelegram)
-              Container(
-                decoration: BoxDecoration(
-                  color: TideTheme.of(context).surface,
-                  borderRadius: BorderRadius.circular(24),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: Column(
-                  children: [
-                    for (final s in _settings)
-                      InkWell(
-                        onTap: () => _onSetting(s),
-                        child: _buildSettingItem(s),
-                      ),
-                  ],
-                ),
-              )
-            else
-              ..._settings.map(
-                (s) => BouncyTap(
-                  onTap: () => _onSetting(s),
-                  child: _buildSettingItem(s),
-                ),
+  Widget build(BuildContext context) {
+    final theme = TideTheme.of(context);
+    final statusBarInset = MediaQuery.paddingOf(context).top;
+    final scrollPadding = theme.isWechat
+        ? const EdgeInsets.only(bottom: 24)
+        : const EdgeInsets.fromLTRB(16, 16, 16, 92);
+    final page = TideBackground(
+      child: SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          physics: theme.isTelegram
+              ? const BouncingScrollPhysics(
+                  parent: AlwaysScrollableScrollPhysics(),
+                )
+              : const BouncingScrollPhysics(),
+          // Keep the initial clearance inside the scrollable, not above it.
+          padding: scrollPadding.copyWith(
+            top: scrollPadding.top + statusBarInset,
+          ),
+          child: Column(
+            children: [
+              _buildProfileCard(),
+              SizedBox(
+                height: theme.isTelegram
+                    ? 8
+                    : (theme.isWechat ? 12 : 24),
               ),
-            const SizedBox(height: 20),
-          ],
+              if (theme.isTelegram)
+                Container(
+                  decoration: BoxDecoration(
+                    color: TideTheme.of(context).surface,
+                    borderRadius: BorderRadius.circular(24),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: Column(
+                    children: [
+                      for (final s in _settings)
+                        TideInkButton(
+                          scaleAmount: TidePressScale.row,
+                          onTap: () => _onSetting(s),
+                          child: _buildSettingItem(s),
+                        ),
+                    ],
+                  ),
+                )
+              else
+                ..._settings.map(
+                  (s) => BouncyTap(
+                    scaleAmount: TidePressScale.row,
+                    onTap: () => _onSetting(s),
+                    child: _buildSettingItem(s),
+                  ),
+                ),
+              const SizedBox(height: 20),
+            ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        systemStatusBarContrastEnforced: false,
+        statusBarIconBrightness: theme.isDark
+            ? Brightness.light
+            : Brightness.dark,
+        statusBarBrightness: theme.isDark ? Brightness.dark : Brightness.light,
+      ),
+      child: page,
+    );
+  }
+
   Widget _buildProfileCard() {
     final theme = TideTheme.of(context);
     final content = Row(
@@ -407,7 +435,7 @@ class _ProfilePageState extends State<ProfilePage> {
                 style: const TextStyle(fontFamily: 'TideFont'),
               ),
               onTap: () => Navigator.pop(context, bot['id']?.toString()),
-            ),
+            ).withTidePress,
           ),
         ],
       ),
@@ -580,7 +608,7 @@ class _ProfilePageState extends State<ProfilePage> {
                 style: TextStyle(fontFamily: 'TideFont', fontSize: 12),
               ),
               onTap: () => Navigator.pop(context, 'merge'),
-            ),
+            ).withTidePress,
             const Divider(height: 1),
             ListTile(
               leading: const Icon(Icons.sync_rounded),
@@ -590,7 +618,7 @@ class _ProfilePageState extends State<ProfilePage> {
                 style: TextStyle(fontFamily: 'TideFont', fontSize: 12),
               ),
               onTap: () => Navigator.pop(context, 'overwrite'),
-            ),
+            ).withTidePress,
             const SizedBox(height: 12),
             TideDialogs.glassButton('取消', onTap: () => Navigator.pop(context)),
           ],
@@ -690,7 +718,7 @@ class _ProfilePageState extends State<ProfilePage> {
                     Navigator.pop(context);
                     await _exportSelectedChat();
                   },
-                ),
+                ).withTidePress,
                 ListTile(
                   leading: Icon(
                     Icons.memory_rounded,
@@ -709,7 +737,7 @@ class _ProfilePageState extends State<ProfilePage> {
                     Navigator.pop(context);
                     await _exportSelectedMemory();
                   },
-                ),
+                ).withTidePress,
                 ListTile(
                   leading: Icon(
                     Icons.settings_backup_restore_rounded,
@@ -720,7 +748,7 @@ class _ProfilePageState extends State<ProfilePage> {
                     style: TextStyle(fontFamily: 'TideFont'),
                   ),
                   subtitle: const Text(
-                    '选择文件后可选合并或覆盖',
+                    '从备份文件恢复记忆、日记和今日一言',
                     style: TextStyle(fontFamily: 'TideFont', fontSize: 12),
                   ),
                   onTap: () async {
@@ -728,7 +756,7 @@ class _ProfilePageState extends State<ProfilePage> {
                     Navigator.pop(context);
                     await _importSelectedMemory();
                   },
-                ),
+                ).withTidePress,
                 ListTile(
                   leading: Icon(
                     Icons.upload_file_rounded,
@@ -747,7 +775,7 @@ class _ProfilePageState extends State<ProfilePage> {
                     Navigator.pop(context);
                     await _importSelectedChat();
                   },
-                ),
+                ).withTidePress,
                 ListTile(
                   leading: Icon(
                     Icons.storage_rounded,
@@ -758,7 +786,7 @@ class _ProfilePageState extends State<ProfilePage> {
                     style: TextStyle(fontFamily: 'TideFont'),
                   ),
                   subtitle: const Text(
-                    '查看占用、清理缓存和多选聊天记录',
+                    '查看聊天与媒体占用的空间',
                     style: TextStyle(fontFamily: 'TideFont', fontSize: 12),
                   ),
                   onTap: () {
@@ -770,7 +798,7 @@ class _ProfilePageState extends State<ProfilePage> {
                       ),
                     );
                   },
-                ),
+                ).withTidePress,
               ],
             ),
           ),
@@ -902,7 +930,7 @@ class _ProfilePageState extends State<ProfilePage> {
                       ),
                     ),
                     // 日/夜/跟随 循环切换（system->light->dark->system）
-                    GestureDetector(
+                    TideTapGesture(
                       onTap: () => t.cycleMode().then((_) {
                         if (ctx.mounted) setSt(() {});
                       }),
@@ -1433,7 +1461,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                       ? Icon(Icons.check_rounded, color: theme.primary)
                       : null,
                   onTap: () => Navigator.pop(context, option),
-                ),
+                ).withTidePress,
               ),
             ],
           ),
@@ -1507,7 +1535,8 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                 tooltip: '说明',
                 onPressed: () => TideDialogs.show(
                   context: context,
-                  builder: (ctx) => AlertDialog(
+                  builder: (ctx) => TideAlertDialog(
+                    kind: TideDialogKind.confirm,
                     backgroundColor: theme.surface,
                     title: Text(
                       title,
@@ -1711,23 +1740,16 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
     return TideBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: AppBar(
-          title: const Text('普通设置', style: TextStyle(fontFamily: 'TideFont')),
-          backgroundColor: theme.isWechat
-              ? theme.wechatBar
-              : Colors.transparent,
-          elevation: 0,
-          leading: IconButton(
-            icon: const Icon(Icons.arrow_back_ios_rounded),
-            onPressed: () => Navigator.pop(context),
-          ),
+      child: TideIslandScaffold(
+        header: tidePageHeader(
+          context,
+          title: '普通设置',
+          legacyBackground: theme.isWechat ? theme.wechatBar : Colors.transparent,
         ),
-        body: ListView(
+        body: (topInset) => ListView(
           padding: theme.isWechat
               ? const EdgeInsets.only(bottom: 32)
-              : const EdgeInsets.fromLTRB(12, 8, 12, 32),
+              : EdgeInsets.fromLTRB(12, topInset + 8, 12, 32),
           children: [
             _sectionHeader(theme, '内置生成与记录', Icons.auto_awesome_outlined),
             FrostCard(
@@ -1737,7 +1759,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                   _settingSwitch(
                     theme: theme,
                     title: '今日一言生成',
-                    help: '默认开启。关闭后停止生成今日一言，保留已有内容。',
+                    help: '关闭后不再生成今日一言，已有内容会保留。',
                     value: _dailyQuoteGeneration,
                     onChanged: (v) {
                       setState(() => _dailyQuoteGeneration = v);
@@ -1748,7 +1770,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                     theme: theme,
                     title: '世界书记录',
                     help:
-                        '默认开启。关闭后停止内置自动记忆整理、认知复核及机器人记忆写入，保留已有记录的查看与检索，方便使用插件记忆。',
+                        '关闭后暂停内置记忆整理、复核和写入，已有记忆仍可查看和检索。',
                     value: _worldBookRecording,
                     onChanged: (v) {
                       setState(() => _worldBookRecording = v);
@@ -1758,7 +1780,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                   _settingSwitch(
                     theme: theme,
                     title: '日记生成',
-                    help: '默认开启。关闭后停止自动补写和机器人日记写入，保留已有日记。',
+                    help: '关闭后不再自动生成或补写日记，已有日记会保留。',
                     value: _diaryGeneration,
                     onChanged: (v) {
                       setState(() => _diaryGeneration = v);
@@ -1803,7 +1825,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                   _settingSwitch(
                     theme: theme,
                     title: '现实时间感知',
-                    help: '发送请求时，在末尾附注现实时间；稳定人设提示保持不变，以提升缓存命中率。',
+                    help: '让机器人在对话中知道当前时间。',
                     value: _timeAwareness,
                     onChanged: (v) {
                       setState(() => _timeAwareness = v);
@@ -1813,7 +1835,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                   _settingSwitch(
                     theme: theme,
                     title: '内心独白',
-                    help: '默认开启。机器人回复时会先显示一个可折叠的内心独白气泡，展现真实的思考过程和情感状态。',
+                    help: '如果本次回复包含内心独白，会先以可折叠气泡显示，再显示正文。',
                     value: _innerThought,
                     onChanged: (v) {
                       setState(() => _innerThought = v);
@@ -1823,7 +1845,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                   _settingSwitch(
                     theme: theme,
                     title: '适时沉默',
-                    help: '默认开启。模型会在自然结束、明确无需回复等安全情境自行调用沉默工具；关闭后不会提供该工具。',
+                    help: '话题自然结束或明确不需要回复时，允许机器人不发消息。',
                     value: _adaptiveSilence,
                     onChanged: (v) {
                       setState(() => _adaptiveSilence = v);
@@ -1833,7 +1855,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                   _settingSwitch(
                     theme: theme,
                     title: '分段回复',
-                    help: '默认开启。模型回复会按自然句逐段呈现，让聊天节奏更接近真人。',
+                    help: '按自然句分段显示机器人的回复。',
                     value: _segmentedReply,
                     onChanged: (v) {
                       setState(() => _segmentedReply = v);
@@ -1907,7 +1929,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                                 theme: theme,
                                 title: '显示联网搜索消息来源',
                                 help:
-                                    '默认隐藏。开启后，联网搜索的来源会在回复底部显示为网页预览卡片。点击卡片可在浏览器打开网页。',
+                                    '将联网搜索的来源显示在回复底部。',
                                 value: _showSearchSources,
                                 onChanged: (v) {
                                   setState(() => _showSearchSources = v);
@@ -1989,7 +2011,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                   _settingSwitch(
                     theme: theme,
                     title: '机器人生图',
-                    help: '开启后机器人可在需要生成图片时使用生图能力，并遵循下方默认风格。关闭后机器人不会感知此工具存在。',
+                    help: '允许机器人按需生成图片，并使用下方设置的默认风格。',
                     value: _imageGeneration,
                     onChanged: (v) {
                       setState(() => _imageGeneration = v);
@@ -2011,7 +2033,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                                         const BotReferenceImagesPage(),
                                   ),
                                 ),
-                              ),
+                              ).withTidePress,
                               _choiceField(
                                 theme: theme,
                                 label: '默认生图风格',
@@ -2030,7 +2052,8 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                                     );
                                     final custom = await TideDialogs.show<String>(
                                       context: context,
-                                      builder: (ctx) => AlertDialog(
+                                      builder: (ctx) => TideAlertDialog(
+                                        kind: TideDialogKind.form,
                                         backgroundColor: Colors.transparent,
                                         contentPadding: EdgeInsets.zero,
                                         content: TideDialogs.glassContent(
@@ -2112,7 +2135,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                     theme: theme,
                     title: '通话情绪语音',
                     help:
-                        '默认开启。机器人根据每轮对话自动生成细致的情绪、重音、停顿和语气变化，无需选择情绪或强度；语音与文字输入均生效，保持原音色。效果取决于语音模型。',
+                        '保留原音色，按对话调整情绪、重音和停顿。语音和文字输入均适用，效果取决于语音模型。',
                     value: _callEmotionalVoice,
                     onChanged: (v) {
                       setState(() => _callEmotionalVoice = v);
@@ -2122,7 +2145,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                   _settingSwitch(
                     theme: theme,
                     title: '语音回复',
-                    help: '默认关闭。命中概率时，机器人会尝试生成语音；失败时仍只显示原文本。',
+                    help: '按设定的概率生成语音，失败时仍显示原文。',
                     value: _voiceReply,
                     onChanged: (v) {
                       setState(() => _voiceReply = v);
@@ -2231,7 +2254,8 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                       if (v) {
                         final ok = await TideDialogs.show<bool>(
                           context: context,
-                          builder: (ctx) => AlertDialog(
+                          builder: (ctx) => TideAlertDialog(
+                            kind: TideDialogKind.confirm,
                             backgroundColor: Colors.transparent,
                             contentPadding: EdgeInsets.zero,
                             content: TideDialogs.glassContent(
@@ -2287,7 +2311,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                     theme: theme,
                     title: '拟人化日程',
                     help:
-                        '默认开启。每位机器人会在当天首次打开应用时按各自模型生成生活状态；日程仅在聊天和生图时作为内部背景使用。',
+                        '每天首次打开应用时，按各自模型生成生活状态。日程仅作为聊天和生图的背景。',
                     value: _lifeSchedule,
                     onChanged: (v) {
                       setState(() => _lifeSchedule = v);
@@ -2323,7 +2347,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                               _settingSwitch(
                                 theme: theme,
                                 title: '随机发布带图动态',
-                                help: '默认关闭。命中概率后会使用已授权的生图模型；生成失败时照常发布纯文本。',
+                                help: '按设定的概率使用已授权的生图模型，生成失败时仍发布纯文本动态。',
                                 value: _botPostsWithImages,
                                 onChanged: (v) {
                                   setState(() => _botPostsWithImages = v);
@@ -2427,23 +2451,16 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
     return TideBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: AppBar(
-          title: const Text('通知管理', style: TextStyle(fontFamily: 'TideFont')),
-          backgroundColor: theme.isWechat
-              ? theme.wechatBar
-              : Colors.transparent,
-          elevation: 0,
-          leading: IconButton(
-            icon: const Icon(Icons.arrow_back_ios_rounded),
-            onPressed: () => Navigator.pop(context),
-          ),
+      child: TideIslandScaffold(
+        header: tidePageHeader(
+          context,
+          title: '通知管理',
+          legacyBackground: theme.isWechat ? theme.wechatBar : Colors.transparent,
         ),
-        body: ListView(
+        body: (topInset) => ListView(
           padding: theme.isWechat
               ? const EdgeInsets.only(bottom: 32)
-              : const EdgeInsets.fromLTRB(12, 8, 12, 32),
+              : EdgeInsets.fromLTRB(12, topInset + 8, 12, 32),
           children: [
             FrostCard(
               padding: const EdgeInsets.symmetric(vertical: 4),
@@ -2471,11 +2488,11 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
                   ),
                   SwitchListTile(
                     title: const Text(
-                      'SkyTide 正在运行中',
+                      '运行状态通知',
                       style: TextStyle(fontFamily: 'TideFont'),
                     ),
                     subtitle: const Text(
-                      '开启后显示持久化状态通知',
+                      '在通知栏常驻显示「SkyTide 正在运行中」',
                       style: TextStyle(fontFamily: 'TideFont', fontSize: 12),
                     ),
                     value: _keepRunning,
@@ -2988,7 +3005,8 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
     var reasoningEffort = 'medium';
     TideDialogs.show(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => TideAlertDialog(
+        kind: TideDialogKind.form,
         backgroundColor: Colors.transparent,
         contentPadding: EdgeInsets.zero,
         content: TideDialogs.glassContent(
@@ -3117,7 +3135,8 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
     final mCtrl = TextEditingController(text: model);
     TideDialogs.show(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => TideAlertDialog(
+        kind: TideDialogKind.form,
         backgroundColor: Colors.transparent,
         contentPadding: EdgeInsets.zero,
         content: TideDialogs.glassContent(
@@ -3253,7 +3272,8 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
     var supportsInstructions = nativeInstructions;
     TideDialogs.show(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => TideAlertDialog(
+        kind: TideDialogKind.form,
         backgroundColor: Colors.transparent,
         contentPadding: EdgeInsets.zero,
         content: TideDialogs.glassContent(
@@ -3500,238 +3520,243 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
               ? models
               : models.where((m) => m.toLowerCase().contains(query)).toList();
           final theme = TideTheme.of(pickerContext);
-          return AlertDialog(
+          return TideAlertDialog(
+            kind: TideDialogKind.choice,
             backgroundColor: Colors.transparent,
             insetPadding: const EdgeInsets.symmetric(
               horizontal: 20,
               vertical: 24,
             ),
             contentPadding: EdgeInsets.zero,
-            content: Container(
-              width: 420,
-              constraints: const BoxConstraints(maxWidth: 460),
-              decoration: BoxDecoration(
-                color: theme.surface,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: theme.primary.withValues(alpha: .18)),
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 18, 12, 14),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 36,
-                          height: 36,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: theme.primary.withValues(alpha: .12),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Icon(
-                            Icons.memory_rounded,
-                            color: theme.primary,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        const Expanded(
-                          child: Text(
-                            '选择模型',
-                            style: TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.w700,
-                              fontFamily: 'TideFont',
+            content: TideDialogBody(
+              Container(
+                width: 420,
+                constraints: const BoxConstraints(maxWidth: 460),
+                decoration: BoxDecoration(
+                  color: theme.surface,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: theme.primary.withValues(alpha: .18),
+                  ),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 18, 12, 14),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 36,
+                            height: 36,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: theme.primary.withValues(alpha: .12),
+                              borderRadius: BorderRadius.circular(8),
                             ),
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: '关闭',
-                          onPressed: () => Navigator.pop(pickerContext),
-                          icon: Icon(
-                            Icons.close_rounded,
-                            color: theme.iconMuted,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Divider(
-                    height: 1,
-                    color: theme.textFaint.withValues(alpha: .2),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
-                    child: TextField(
-                      contextMenuBuilder: androidTextContextMenu,
-                      controller: searchCtrl,
-                      onChanged: (_) => setPickerState(() {}),
-                      autofocus: false,
-                      style: TextStyle(
-                        fontSize: 14,
-                        color: theme.textStrong,
-                        fontFamily: 'TideFont',
-                      ),
-                      decoration: InputDecoration(
-                        hintText: '搜索已获取的模型',
-                        hintStyle: TextStyle(
-                          color: theme.textFaint,
-                          fontFamily: 'TideFont',
-                        ),
-                        prefixIcon: Icon(
-                          Icons.search_rounded,
-                          color: theme.iconMuted,
-                        ),
-                        filled: true,
-                        fillColor: theme.surfaceVariant,
-                        contentPadding: const EdgeInsets.symmetric(
-                          vertical: 11,
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(8),
-                          borderSide: BorderSide.none,
-                        ),
-                      ),
-                    ),
-                  ),
-                  Container(
-                    height: 300,
-                    margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                    decoration: BoxDecoration(
-                      color: theme.surfaceVariant.withValues(alpha: .55),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: loading
-                        ? Center(
-                            child: CircularProgressIndicator(
+                            child: Icon(
+                              Icons.memory_rounded,
                               color: theme.primary,
                             ),
-                          )
-                        : error != null
-                        ? Center(
-                            child: Padding(
-                              padding: const EdgeInsets.all(24),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.cloud_off_rounded,
-                                    size: 30,
-                                    color: theme.textWeak,
-                                  ),
-                                  const SizedBox(height: 10),
-                                  Text(
-                                    '获取模型失败',
-                                    style: TextStyle(
-                                      color: theme.textStrong,
-                                      fontFamily: 'TideFont',
-                                    ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    error!,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: theme.textWeak,
-                                      fontFamily: 'TideFont',
-                                    ),
-                                  ),
-                                  const SizedBox(height: 12),
-                                  OutlinedButton.icon(
-                                    onPressed: () {
-                                      loadStarted = false;
-                                      load();
-                                    },
-                                    icon: const Icon(
-                                      Icons.refresh_rounded,
-                                      size: 18,
-                                    ),
-                                    label: const Text('重试'),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          )
-                        : visible.isEmpty
-                        ? Center(
+                          ),
+                          const SizedBox(width: 12),
+                          const Expanded(
                             child: Text(
-                              '没有匹配的模型',
+                              '选择模型',
                               style: TextStyle(
-                                color: theme.textWeak,
+                                fontSize: 17,
+                                fontWeight: FontWeight.w700,
                                 fontFamily: 'TideFont',
                               ),
                             ),
-                          )
-                        : ListView.separated(
-                            padding: const EdgeInsets.symmetric(vertical: 4),
-                            itemCount: visible.length,
-                            separatorBuilder: (_, __) => Divider(
-                              height: 1,
-                              indent: 14,
-                              endIndent: 14,
-                              color: theme.textFaint.withValues(alpha: .16),
+                          ),
+                          IconButton(
+                            tooltip: '关闭',
+                            onPressed: () => Navigator.pop(pickerContext),
+                            icon: Icon(
+                              Icons.close_rounded,
+                              color: theme.iconMuted,
                             ),
-                            itemBuilder: (_, index) => ListTile(
-                              dense: true,
-                              visualDensity: VisualDensity.compact,
-                              leading: Icon(
-                                Icons.auto_awesome_rounded,
-                                size: 18,
+                          ),
+                        ],
+                      ),
+                    ),
+                    Divider(
+                      height: 1,
+                      color: theme.textFaint.withValues(alpha: .2),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
+                      child: TextField(
+                        contextMenuBuilder: androidTextContextMenu,
+                        controller: searchCtrl,
+                        onChanged: (_) => setPickerState(() {}),
+                        autofocus: false,
+                        style: TextStyle(
+                          fontSize: 14,
+                          color: theme.textStrong,
+                          fontFamily: 'TideFont',
+                        ),
+                        decoration: InputDecoration(
+                          hintText: '搜索已获取的模型',
+                          hintStyle: TextStyle(
+                            color: theme.textFaint,
+                            fontFamily: 'TideFont',
+                          ),
+                          prefixIcon: Icon(
+                            Icons.search_rounded,
+                            color: theme.iconMuted,
+                          ),
+                          filled: true,
+                          fillColor: theme.surfaceVariant,
+                          contentPadding: const EdgeInsets.symmetric(
+                            vertical: 11,
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(8),
+                            borderSide: BorderSide.none,
+                          ),
+                        ),
+                      ),
+                    ),
+                    Container(
+                      height: 300,
+                      margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                      decoration: BoxDecoration(
+                        color: theme.surfaceVariant.withValues(alpha: .55),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: loading
+                          ? Center(
+                              child: CircularProgressIndicator(
                                 color: theme.primary,
                               ),
-                              title: Text(
-                                visible[index],
+                            )
+                          : error != null
+                          ? Center(
+                              child: Padding(
+                                padding: const EdgeInsets.all(24),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.cloud_off_rounded,
+                                      size: 30,
+                                      color: theme.textWeak,
+                                    ),
+                                    const SizedBox(height: 10),
+                                    Text(
+                                      '获取模型失败',
+                                      style: TextStyle(
+                                        color: theme.textStrong,
+                                        fontFamily: 'TideFont',
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      error!,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: theme.textWeak,
+                                        fontFamily: 'TideFont',
+                                      ),
+                                    ),
+                                    const SizedBox(height: 12),
+                                    OutlinedButton.icon(
+                                      onPressed: () {
+                                        loadStarted = false;
+                                        load();
+                                      },
+                                      icon: const Icon(
+                                        Icons.refresh_rounded,
+                                        size: 18,
+                                      ),
+                                      label: const Text('重试'),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            )
+                          : visible.isEmpty
+                          ? Center(
+                              child: Text(
+                                '没有匹配的模型',
                                 style: TextStyle(
-                                  fontSize: 14,
-                                  color: theme.textStrong,
+                                  color: theme.textWeak,
                                   fontFamily: 'TideFont',
                                 ),
                               ),
-                              trailing: modelCtrl.text == visible[index]
-                                  ? Icon(
-                                      Icons.check_circle_rounded,
-                                      size: 18,
-                                      color: theme.primary,
-                                    )
-                                  : null,
-                              onTap: () {
-                                modelCtrl.text = visible[index];
-                                Navigator.pop(pickerContext);
-                              },
+                            )
+                          : ListView.separated(
+                              padding: const EdgeInsets.symmetric(vertical: 4),
+                              itemCount: visible.length,
+                              separatorBuilder: (_, __) => Divider(
+                                height: 1,
+                                indent: 14,
+                                endIndent: 14,
+                                color: theme.textFaint.withValues(alpha: .16),
+                              ),
+                              itemBuilder: (_, index) => ListTile(
+                                dense: true,
+                                visualDensity: VisualDensity.compact,
+                                leading: Icon(
+                                  Icons.auto_awesome_rounded,
+                                  size: 18,
+                                  color: theme.primary,
+                                ),
+                                title: Text(
+                                  visible[index],
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    color: theme.textStrong,
+                                    fontFamily: 'TideFont',
+                                  ),
+                                ),
+                                trailing: modelCtrl.text == visible[index]
+                                    ? Icon(
+                                        Icons.check_circle_rounded,
+                                        size: 18,
+                                        color: theme.primary,
+                                      )
+                                    : null,
+                                onTap: () {
+                                  modelCtrl.text = visible[index];
+                                  Navigator.pop(pickerContext);
+                                },
+                              ).withTidePress,
+                            ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+                      child: Row(
+                        children: [
+                          Text(
+                            '${visible.length} 个模型',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: theme.textWeak,
+                              fontFamily: 'TideFont',
                             ),
                           ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-                    child: Row(
-                      children: [
-                        Text(
-                          '${visible.length} 个模型',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: theme.textWeak,
-                            fontFamily: 'TideFont',
+                          const Spacer(),
+                          TextButton.icon(
+                            onPressed: loading
+                                ? null
+                                : () {
+                                    loadStarted = false;
+                                    load();
+                                  },
+                            icon: const Icon(Icons.refresh_rounded, size: 17),
+                            label: const Text('刷新'),
                           ),
-                        ),
-                        const Spacer(),
-                        TextButton.icon(
-                          onPressed: loading
-                              ? null
-                              : () {
-                                  loadStarted = false;
-                                  load();
-                                },
-                          icon: const Icon(Icons.refresh_rounded, size: 17),
-                          label: const Text('刷新'),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           );
@@ -3951,7 +3976,8 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
             p['url']?.toString().contains('dashscope.aliyuncs.com') == true);
     TideDialogs.show(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => TideAlertDialog(
+        kind: TideDialogKind.form,
         backgroundColor: Colors.transparent,
         contentPadding: EdgeInsets.zero,
         content: TideDialogs.glassContent(
@@ -4097,7 +4123,8 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
     final name = collection[idx]['name'];
     TideDialogs.show(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => TideAlertDialog(
+        kind: TideDialogKind.confirm,
         backgroundColor: Colors.transparent,
         contentPadding: EdgeInsets.zero,
         content: TideDialogs.glassContent(
@@ -4244,21 +4271,13 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
 
   @override
   Widget build(BuildContext context) => TideBackground(
-    child: Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        title: const Text(
-          'API 设置',
-          style: TextStyle(fontWeight: FontWeight.w600, fontFamily: 'TideFont'),
-        ),
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_rounded, size: 20),
-          onPressed: () => Navigator.pop(context),
-        ),
+    child: TideIslandScaffold(
+      header: tidePageHeader(
+        context,
+        title: 'API 设置',
         actions: [
           IconButton(
+            tooltip: '添加模型提供商',
             icon: Icon(
               Icons.add_circle_outline_rounded,
               color: TideTheme.of(context).primary,
@@ -4268,14 +4287,14 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
           ),
         ],
       ),
-      body: _loading
+      body: (topInset) => _loading
           ? Center(
               child: CircularProgressIndicator(
                 color: TideTheme.of(context).primary,
               ),
             )
           : SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
+              padding: EdgeInsets.fromLTRB(16, topInset + 8, 16, 100),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -4302,15 +4321,6 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
                                 fontFamily: 'TideFont',
                               ),
                             ),
-                            const SizedBox(height: 6),
-                            Text(
-                              '点击右上角 + 添加',
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: TideTheme.of(context).textFaint,
-                                fontFamily: 'TideFont',
-                              ),
-                            ),
                           ],
                         ),
                       ),
@@ -4331,6 +4341,7 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
                     ...List.generate(_providers.length, (i) {
                       final p = _providers[i];
                       return BouncyTap(
+                        scaleAmount: TidePressScale.card,
                         onTap: () => _editProvider(p),
                         child: FrostCard(
                           margin: const EdgeInsets.only(bottom: 10),
@@ -4441,6 +4452,7 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
                     ...List.generate(_sttProviders.length, (i) {
                       final p = _sttProviders[i];
                       return BouncyTap(
+                        scaleAmount: TidePressScale.card,
                         onTap: () => _editProvider(p, isStt: true),
                         child: FrostCard(
                           margin: const EdgeInsets.only(bottom: 10),
@@ -4552,6 +4564,7 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
                     ...List.generate(_ttsProviders.length, (i) {
                       final p = _ttsProviders[i];
                       return BouncyTap(
+                        scaleAmount: TidePressScale.card,
                         onTap: () => _editProvider(p),
                         child: FrostCard(
                           margin: const EdgeInsets.only(bottom: 10),

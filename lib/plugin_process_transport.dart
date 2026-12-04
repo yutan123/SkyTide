@@ -17,11 +17,13 @@ class PluginProcessTransport {
     required this.bridge,
     this.pluginId = '',
     this.onClosed,
+    this.callTimeout = PluginTimeouts.call,
   });
   final PluginProcessBridge bridge;
   final String pluginId;
   final PluginHostCall host;
   final void Function()? onClosed;
+  final Duration callTimeout;
   static final _sessions = <String, PluginProcessTransport>{};
   static final _listening = Expando<bool>('plugin process receiver');
   final String _token = List.generate(
@@ -30,7 +32,10 @@ class PluginProcessTransport {
   ).join();
   final _ready = Completer<void>();
   final _pending = <int, Completer<dynamic>>{};
+  final _timedOut = <int>{};
   bool _closed = false;
+  Object? _closeError;
+  Object? get closeError => _closeError;
   bool _started = false;
   int _sequence = 0;
   int _hostCalls = 0;
@@ -52,7 +57,10 @@ class PluginProcessTransport {
     }
     _sessions[_token] = this;
     // Listen before the platform can report a startup failure.
-    final ready = _ready.future.timeout(PluginTimeouts.startup);
+    final ready = _ready.future.timeout(
+      PluginTimeouts.startup,
+      onTimeout: () => throw PluginEnvironmentError('插件独立进程启动超时'),
+    );
     try {
       await Future.wait<void>([
         _invoke('open', {
@@ -70,10 +78,21 @@ class PluginProcessTransport {
     }
   }
 
-  Future<void> _invoke(String method, Map<String, dynamic> message) async {
+  String _encode(Map<String, dynamic> message) {
     final encoded = jsonEncode({...message, 'token': _token});
     if (encoded.length > 8 * 1024 * 1024) throw StateError('插件 IPC 消息过大');
-    await bridge.send(method, encoded);
+    return encoded;
+  }
+
+  Future<void> _invoke(String method, Map<String, dynamic> message) async =>
+      _send(method, _encode(message));
+
+  Future<void> _send(String method, String payload) async {
+    try {
+      await bridge.send(method, payload);
+    } catch (error) {
+      throw PluginEnvironmentError('插件进程通信中断：$error');
+    }
   }
 
   void _event(Map event) {
@@ -82,8 +101,14 @@ class PluginProcessTransport {
       case 'ready':
         if (!_ready.isCompleted) _ready.complete();
       case 'fatal':
-        _fail(StateError(event['error'].toString()));
+        final error = event['error'].toString();
+        _fail(
+          event['environment'] == true
+              ? PluginEnvironmentError(error)
+              : StateError(error),
+        );
       case 'result':
+        _timedOut.remove(event['id']);
         final pending = _pending.remove(event['id']);
         if (event['error'] != null) {
           pending?.completeError(StateError(event['error'].toString()));
@@ -131,55 +156,84 @@ class PluginProcessTransport {
     }
   }
 
-  Future<dynamic> call(String kind, String name, dynamic payload) async {
+  Future<dynamic> call(
+    String kind,
+    String name,
+    dynamic payload, {
+    PluginCallCancellation? onCancel,
+  }) async {
     if (_closed || !_ready.isCompleted) throw StateError('插件未运行');
-    if (_pending.length >= 32) throw StateError('插件调用过多');
+    if (_pending.length >= 32) {
+      // Recycle only when every slot is occupied by already-expired calls.
+      if (_timedOut.length == _pending.length) {
+        final error = StateError('插件未完成的超时调用已占满运行环境');
+        _fail(error);
+        throw error;
+      }
+      throw StateError('插件调用过多');
+    }
     final id = ++_sequence;
+    // Local encoding failures never reach the process and cannot break IPC.
+    final message = _encode({
+      'op': 'call',
+      'id': id,
+      'kind': kind,
+      'name': name,
+      'payload': payload,
+    });
     final completer = Completer<dynamic>();
     _pending[id] = completer;
     // Attach before send: disconnect may reject pending while send is in flight.
-    final response = completer.future.timeout(PluginTimeouts.call);
+    final response = kind == 'event' && name == 'chat.reply.before'
+        ? completer.future
+        : completer.future.timeout(callTimeout);
+    void Function()? unsubscribe;
     try {
+      unsubscribe = onCancel?.call(() {
+        _pending.remove(id)?.completeError(const PluginOperationCancelled());
+      });
       final values = await Future.wait<dynamic>([
-        _invoke('send', {
-          'op': 'call',
-          'id': id,
-          'kind': kind,
-          'name': name,
-          'payload': payload,
-        }),
+        _sendCall(message),
         response,
       ], eagerError: true);
       return values[1];
     } on TimeoutException {
-      close();
-      rethrow;
-    } catch (error) {
-      if (!completer.isCompleted) completer.completeError(error);
-      if (error is! JsonUnsupportedObjectError) _fail(error);
-      rethrow;
+      // Timeout does not cancel JS. Keep the slot until its actual reply.
+      if (_pending.containsKey(id)) _timedOut.add(id);
+      throw TimeoutException('插件调用超时：$kind/$name', callTimeout);
     } finally {
-      _pending.remove(id);
+      unsubscribe?.call();
+      if (!_timedOut.contains(id)) _pending.remove(id);
     }
   }
 
-  void _fail(Object error) {
-    if (_closed) return;
-    if (!_ready.isCompleted) _ready.completeError(error);
-    close();
+  Future<void> _sendCall(String message) async {
+    try {
+      await _send('send', message);
+    } catch (error) {
+      // Unlike a plugin result carrying an error, delivery failure is fatal.
+      _fail(error);
+      rethrow;
+    }
   }
 
-  void close() {
+  void _fail(Object error) => _close(error);
+
+  void close([Object? error]) => _close(error);
+
+  void _close([Object? error]) {
     if (_closed) return;
+    _closeError = error;
     _closed = true;
     if (_started && !_ready.isCompleted) {
-      _ready.completeError(StateError('插件启动已取消'));
+      _ready.completeError(error ?? StateError('插件启动已取消'));
     }
     _sessions.remove(_token);
     for (final pending in _pending.values) {
-      pending.completeError(StateError('插件独立进程已停止'));
+      pending.completeError(error ?? StateError('插件独立进程已停止'));
     }
     _pending.clear();
+    _timedOut.clear();
     unawaited(_invoke('close', {}).catchError((Object _) {}));
     onClosed?.call();
   }

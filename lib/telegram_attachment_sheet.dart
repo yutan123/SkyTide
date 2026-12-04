@@ -1,5 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+
+import 'tide_button_feedback.dart';
 import 'package:flutter/services.dart';
 import 'app_permissions.dart';
 import 'global_notice.dart';
@@ -219,6 +221,7 @@ class _TelegramAttachmentSheetState extends State<TelegramAttachmentSheet>
       ),
       child: TelegramGlass(
         radius: 30,
+        appearanceTarget: 'dialog.sheet',
         child: Material(
           color: Colors.transparent,
           child: SizedBox(
@@ -305,7 +308,7 @@ class _TelegramAttachmentSheetState extends State<TelegramAttachmentSheet>
                     children: List.generate(
                       _tabs.length,
                       (i) => Expanded(
-                        child: InkWell(
+                        child: TideInkButton(
                           onTap: () => _switch(i),
                           borderRadius: BorderRadius.circular(20),
                           child: Padding(
@@ -389,7 +392,7 @@ class _TelegramAttachmentSheetState extends State<TelegramAttachmentSheet>
         return Semantics(
           selected: selected,
           button: true,
-          child: InkWell(
+          child: TideInkButton(
             onTap: _busy ? null : () => _toggle(entry),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -442,7 +445,7 @@ class _TelegramAttachmentSheetState extends State<TelegramAttachmentSheet>
         label: '${_tabs[_tab].$2} ${index + 1}',
         selected: selected,
         button: true,
-        child: InkWell(
+        child: TideInkButton(
           onTap: _busy ? null : () => _toggle(entry),
           child: Stack(
             fit: StackFit.expand,

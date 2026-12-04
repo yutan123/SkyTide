@@ -1,5 +1,8 @@
+import 'tide_glass_island.dart';
 import 'android_selection_menu.dart';
 import 'package:flutter/material.dart';
+
+import 'tide_button_feedback.dart';
 
 import 'life_schedule_service.dart';
 import 'theme.dart';
@@ -137,15 +140,13 @@ class _LifeSchedulePoolPageState extends State<LifeSchedulePoolPage> {
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
     return TideBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: AppBar(
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          title: const Text('管理日程池', style: TextStyle(fontFamily: 'TideFont')),
+      child: TideIslandScaffold(
+        header: tidePageHeader(
+          context,
+          title: '生活日程池',
         ),
-        body: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+        body: (topInset) => ListView(
+          padding: EdgeInsets.fromLTRB(16, topInset + 8, 16, 28),
           children: _labels.entries.map((entry) {
             final values = _pools[entry.key] ?? const <String>[];
             return Padding(
@@ -189,7 +190,7 @@ class _LifeSchedulePoolPageState extends State<LifeSchedulePoolPage> {
                                             color: theme.textStrong,
                                             fontFamily: 'TideFont')),
                                     const SizedBox(width: 5),
-                                    GestureDetector(
+                                    TideTapGesture(
                                       onTap: () => _remove(entry.key, value),
                                       child: Icon(Icons.close_rounded,
                                           size: 16, color: theme.primary),

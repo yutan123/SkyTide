@@ -2,6 +2,7 @@ import 'backup_credential_cipher.dart';
 import 'model_credential_codec.dart';
 import 'model_credentials.dart';
 import 'plugin_backup_data.dart';
+import 'plugin_failure_store.dart';
 import 'package:flutter/services.dart';
 import 'dart:convert';
 import 'dart:io';
@@ -142,6 +143,7 @@ class FullBackupService {
             'plugin_tasks',
             'plugin_workers',
             'plugin_events',
+            PluginFailureStore.table,
             'media_storage_jobs',
             'media_storage_uses',
             'media_storage_worker',
@@ -644,7 +646,11 @@ class FullBackupService {
         if (tables.contains('plugins')) {
           await txn.update('plugins', {'enabled': 0});
         }
-        for (final table in ['plugin_workers', 'plugin_events']) {
+        for (final table in [
+          'plugin_workers',
+          'plugin_events',
+          PluginFailureStore.table,
+        ]) {
           if (tables.contains(table)) await txn.delete(table);
         }
         if (tables.contains('plugin_tasks')) {

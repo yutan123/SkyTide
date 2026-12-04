@@ -1,3 +1,4 @@
+import 'tide_glass_island.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -16,7 +17,8 @@ class AutoBackupPage extends StatefulWidget {
   State<AutoBackupPage> createState() => _AutoBackupPageState();
 }
 
-class _AutoBackupPageState extends State<AutoBackupPage> {
+class _AutoBackupPageState extends State<AutoBackupPage>
+    with WidgetsBindingObserver {
   Map<String, dynamic>? _config;
   List<Map<String, dynamic>> _files = [];
   bool _busy = false;
@@ -26,6 +28,7 @@ class _AutoBackupPageState extends State<AutoBackupPage> {
   final _keepController = TextEditingController();
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _daysController.dispose();
     _keepController.dispose();
     super.dispose();
@@ -85,7 +88,13 @@ class _AutoBackupPageState extends State<AutoBackupPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _load();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && !_busy) _load();
   }
 
   Future<void> _load() async {
@@ -129,13 +138,12 @@ class _AutoBackupPageState extends State<AutoBackupPage> {
     final config = _config;
     final total = _files.fold<int>(0, (n, f) => n + (f['size'] as num).toInt());
     return TideBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: AppBar(
-          title: const Text('备份管理'),
-          backgroundColor: Colors.transparent,
+      child: TideIslandScaffold(
+        header: tidePageHeader(
+          context,
+          title: '备份管理',
         ),
-        body: config == null
+        body: (topInset) => config == null
             ? Center(
                 child: _error == null
                     ? CircularProgressIndicator(color: theme.primary)
@@ -147,7 +155,7 @@ class _AutoBackupPageState extends State<AutoBackupPage> {
             : RefreshIndicator(
                 onRefresh: _load,
                 child: ListView(
-                  padding: const EdgeInsets.all(16),
+                  padding: EdgeInsets.fromLTRB(16, topInset + 16, 16, 16),
                   children: [
                     FrostCard(
                       child: Padding(
@@ -183,7 +191,9 @@ class _AutoBackupPageState extends State<AutoBackupPage> {
                         children: [
                           SwitchListTile.adaptive(
                             title: const Text('自动备份'),
-                            subtitle: const Text('到期后由系统后台执行，系统限制时可能延后'),
+                            subtitle: const Text(
+                              '开启后先等待一个备份间隔，再执行第一次自动备份。系统限制时可能延后。',
+                            ),
                             value: config['enabled'] == true,
                             onChanged: _busy
                                 ? null
@@ -207,7 +217,9 @@ class _AutoBackupPageState extends State<AutoBackupPage> {
                           ),
                           const Padding(
                             padding: EdgeInsets.fromLTRB(16, 0, 16, 16),
-                            child: Text('新备份保存成功后，超出上限才删除最旧的自动备份。'),
+                            child: Text(
+                              '同一天只保留最新的一份，超出上限时自动删除最旧的自动备份。手动导出不受影响。',
+                            ),
                           ),
                         ],
                       ),
@@ -259,7 +271,9 @@ class _AutoBackupPageState extends State<AutoBackupPage> {
                       onPressed: _busy
                           ? null
                           : () => _perform(() async {
-                              await AutoBackupService.run(force: true);
+                              if (!await AutoBackupService.run(force: true)) {
+                                throw StateError('正在处理其他备份，请稍后重试');
+                              }
                             }),
                       icon: _busy
                           ? const SizedBox(

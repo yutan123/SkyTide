@@ -3,6 +3,17 @@ import 'plugin_config_ui.dart';
 
 /// The supported, deliberately small JSON Schema subset shared by settings and SDK.
 class PluginContract {
+  static const builtinPlatformEditorId = 'skytide.builtin.platform-editor';
+
+  static bool isBuiltIn(String id) =>
+      id.toLowerCase() == builtinPlatformEditorId;
+
+  static void requireExternalPackage(String id) {
+    if (isBuiltIn(id)) {
+      throw const FormatException('内置插件不能安装、卸载或单独更新');
+    }
+  }
+
   static const capabilities = {
     'network.sockets',
     'network.websocket',
@@ -16,9 +27,16 @@ class PluginContract {
     'background.send',
     'background.generate',
     'context.inject',
+    'platform.editor',
     'context.prompts',
 
     'chat.read',
+    'chat.reply.intercept',
+    'chat.reply.footer',
+    'chat.reply.footer.card',
+    'chat.usage.read',
+    'chat.botData.read',
+    'chat.scheduleText',
     'chat.send',
     'media.download',
     'invocation.context',
@@ -44,7 +62,11 @@ class PluginContract {
     'database',
     'database.vector',
     'commands',
+    'chat.messageActions',
     'events.priority',
+    'appearance.interfaceTheme',
+    'appearance.launchAnimation',
+    'appearance.launchAnimation.script',
     'ai',
   };
   static const hooks = {
@@ -54,6 +76,8 @@ class PluginContract {
     'app.ready',
     'chat.message',
     'chat.sent',
+    'chat.reply.before',
+    'chat.reply.footer',
     'task.trigger',
   };
   static final identifier = RegExp(r'^[a-zA-Z][a-zA-Z0-9_]{0,39}$');

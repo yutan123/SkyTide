@@ -9,6 +9,8 @@ import 'db.dart';
 import 'future_tasks_page.dart';
 import 'memory_retrieval_policy.dart';
 import 'theme.dart';
+import 'tide_appearance_surface.dart';
+import 'tide_glass_island.dart';
 import 'ui_components.dart';
 
 class WorldBookDetailPage extends StatefulWidget {
@@ -28,6 +30,7 @@ class WorldBookDetailPage extends StatefulWidget {
 class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
   final _db = DBManager();
   final _search = TextEditingController();
+  final _scrollController = ScrollController();
   Map<String, dynamic> _bot = {};
   List<Map<String, dynamic>> _entries = [];
   List<Map<String, dynamic>> _categories = [];
@@ -84,6 +87,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
   @override
   void dispose() {
     _search.dispose();
+    _scrollController.dispose();
     super.dispose();
   }
 
@@ -942,6 +946,65 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
     final botView = _firstEntry('角色眼中的你');
     final userView = _firstEntry('角色的自我认知');
     final relationship = _firstEntry('关系');
+    final floatingHeader = !theme.usesMessagingLayout;
+    final headerExtent = floatingHeader
+        ? MediaQuery.paddingOf(context).top + TideGlassIslandHeader.height
+        : 0.0;
+    final content = _loading
+        ? Center(child: CircularProgressIndicator(color: theme.primary))
+        : RefreshIndicator(
+            onRefresh: _load,
+            color: theme.primary,
+            edgeOffset: headerExtent,
+            child: CustomScrollView(
+              controller: floatingHeader ? _scrollController : null,
+              physics: const AlwaysScrollableScrollPhysics(
+                parent: BouncingScrollPhysics(),
+              ),
+              slivers: [
+                SliverToBoxAdapter(
+                  child: floatingHeader
+                      ? SizedBox(height: headerExtent)
+                      : _header(theme),
+                ),
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+                  sliver: SliverList.list(
+                    children: [
+                      _identityCard(theme),
+                      const SizedBox(height: 14),
+                      _relationshipCard(
+                        theme,
+                        botView: botView,
+                        userView: userView,
+                        relationship: relationship,
+                      ),
+                      const SizedBox(height: 22),
+                      _sectionHeader(theme),
+                      const SizedBox(height: 10),
+                      _searchField(theme),
+                      const SizedBox(height: 12),
+                    ],
+                  ),
+                ),
+                if (entries.isEmpty)
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: _emptyState(theme),
+                  )
+                else
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 112),
+                    sliver: SliverList.separated(
+                      itemCount: entries.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 10),
+                      itemBuilder: (_, index) =>
+                          _entryCard(theme, entries[index]),
+                    ),
+                  ),
+              ],
+            ),
+          );
 
     return TideBackground(
       child: Scaffold(
@@ -983,57 +1046,66 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                 ),
               ),
         body: SafeArea(
-          child: _loading
-              ? Center(child: CircularProgressIndicator(color: theme.primary))
-              : RefreshIndicator(
-                  onRefresh: _load,
-                  color: theme.primary,
-                  child: CustomScrollView(
-                    physics: const AlwaysScrollableScrollPhysics(
-                      parent: BouncingScrollPhysics(),
-                    ),
-                    slivers: [
-                      SliverToBoxAdapter(child: _header(theme)),
-                      SliverPadding(
-                        padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
-                        sliver: SliverList.list(
-                          children: [
-                            _identityCard(theme),
-                            const SizedBox(height: 14),
-                            _relationshipCard(
-                              theme,
-                              botView: botView,
-                              userView: userView,
-                              relationship: relationship,
-                            ),
-                            const SizedBox(height: 22),
-                            _sectionHeader(theme),
-                            const SizedBox(height: 10),
-                            _searchField(theme),
-                            const SizedBox(height: 12),
-                          ],
-                        ),
+          top: !floatingHeader,
+          child: !floatingHeader
+              ? content
+              : Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    content,
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      child: TideGlassIslandHeader(
+                        title: '世界书',
+                        subtitle:
+                            _loading ? null : '${_entries.length} 条记忆与设定',
+                        onBack: () => Navigator.pop(context),
+                        scrollController: _scrollController,
+                        pinTrailing: true,
+                        trailing: _loading ? null : _futureTaskIsland(theme),
                       ),
-                      if (entries.isEmpty)
-                        SliverFillRemaining(
-                          hasScrollBody: false,
-                          child: _emptyState(theme),
-                        )
-                      else
-                        SliverPadding(
-                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 112),
-                          sliver: SliverList.separated(
-                            itemCount: entries.length,
-                            separatorBuilder: (_, __) =>
-                                const SizedBox(height: 10),
-                            itemBuilder: (_, index) =>
-                                _entryCard(theme, entries[index]),
-                          ),
-                        ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
         ),
+      ),
+    );
+  }
+
+  void _openFutureTasks() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            FutureTasksPage(botId: widget.botId, botName: widget.botName),
+      ),
+    );
+  }
+
+  Widget _futureTaskIsland(TideTheme theme) {
+    return TideGlassIsland(
+      onPressed: _openFutureTasks,
+      accent: theme.primary,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.schedule_rounded, color: theme.textStrong, size: 17),
+          const SizedBox(width: 5),
+          Flexible(
+            child: Text(
+              '未来任务',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontFamily: 'TideFont',
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: theme.textStrong,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1088,18 +1160,11 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
           ),
           const SizedBox(width: 8),
           TextButton.icon(
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => FutureTasksPage(
-                  botId: widget.botId,
-                  botName: widget.botName,
-                ),
-              ),
-            ),
+            onPressed: _openFutureTasks,
             icon: const Icon(Icons.schedule_rounded, size: 17),
             label: const Text('未来任务'),
             style: TextButton.styleFrom(
-              foregroundColor: theme.primary,
+              foregroundColor: theme.textStrong,
               backgroundColor: theme.primary.withValues(alpha: .10),
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               shape: RoundedRectangleBorder(
@@ -1748,16 +1813,18 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
               fontWeight: FontWeight.w700,
             ),
           ),
-          const SizedBox(height: 5),
-          Text(
-            searching ? '换一个关键词试试' : '点击右下角添加第一条记忆或设定',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: theme.textFaint,
-              fontFamily: 'TideFont',
-              fontSize: 12,
+          if (!searching) ...[
+            const SizedBox(height: 5),
+            Text(
+              '点击右下角添加第一条记忆或设定',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: theme.textFaint,
+                fontFamily: 'TideFont',
+                fontSize: 12,
+              ),
             ),
-          ),
+          ],
         ],
       ),
     );
@@ -1779,7 +1846,7 @@ class _GlassPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
     final glass = theme.useLiquidGlass;
-    final content = Container(
+    final content = tideAppearanceSurface(context, 'card', Container(
       padding: padding,
       decoration: BoxDecoration(
         color: glass
@@ -1803,7 +1870,7 @@ class _GlassPanel extends StatelessWidget {
         ],
       ),
       child: child,
-    );
+    ), material: glass ? 'frosted' : 'normal');
     if (!glass) return content;
     return ClipRRect(
       borderRadius: BorderRadius.circular(radius),

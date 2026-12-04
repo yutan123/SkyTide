@@ -1,6 +1,8 @@
 import 'android_selection_menu.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+
+import 'tide_button_feedback.dart';
 import 'db.dart';
 import 'future_task_scheduler.dart';
 import 'theme.dart';
@@ -143,7 +145,7 @@ class _MemoryManagerPageState extends State<MemoryManagerPage> {
               children: [
                 for (var i = 0; i < firstWeekday - 1; i++) const SizedBox(),
                 for (var d = 1; d <= daysInMonth; d++)
-                  GestureDetector(
+                  TideTapGesture(
                     onTap: () => Navigator.pop(ctx, DateTime(year, month, d)),
                     child: Container(
                       alignment: Alignment.center,
@@ -205,7 +207,7 @@ class _MemoryManagerPageState extends State<MemoryManagerPage> {
               runSpacing: 6,
               children: [
                 for (var h = 0; h < 24; h++)
-                  GestureDetector(
+                  TideTapGesture(
                     onTap: () => setDialog(() => hour = h),
                     child: Container(
                       width: 40,
@@ -234,7 +236,7 @@ class _MemoryManagerPageState extends State<MemoryManagerPage> {
               runSpacing: 6,
               children: [
                 for (var m = 0; m < 60; m += 5)
-                  GestureDetector(
+                  TideTapGesture(
                     onTap: () => setDialog(() => minute = m),
                     child: Container(
                       width: 44,
@@ -526,7 +528,7 @@ class _MemoryManagerPageState extends State<MemoryManagerPage> {
                                                     TideTheme.of(ctx).primary)
                                             : null,
                                         onTap: () => Navigator.pop(ctx, opt.$1),
-                                      ),
+                                      ).withTidePress,
                                   ],
                                 ),
                               );
@@ -858,7 +860,7 @@ class _MemoryManagerPageState extends State<MemoryManagerPage> {
                             final priority = item['priority'] as int? ?? 50;
                             final title = item['title']?.toString() ?? '';
 
-                            return InkWell(
+                            return TideInkButton(
                               borderRadius: BorderRadius.circular(12),
                               onTap: () => _edit(item),
                               child: Padding(

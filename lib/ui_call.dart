@@ -6,7 +6,6 @@ import 'package:flutter/services.dart';
 import 'package:record/record.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'call_message.dart';
 import 'call_speech.dart';
 import 'call_speech_endpoint.dart';
@@ -14,6 +13,8 @@ import 'app_permissions.dart';
 import 'package:flutter/material.dart';
 
 import 'theme.dart';
+import 'tide_button_feedback.dart';
+import 'tide_appearance_surface.dart';
 import 'ui_components.dart';
 import 'ai.dart';
 import 'app_log_service.dart';
@@ -946,22 +947,15 @@ class _CallPageState extends State<CallPage>
     // 先用入口传入的判定渲染，避免异步读取前闪现"配置语音模型"
     _hasStt = widget.hasStt;
     _hasTts = widget.hasTts;
-    // 再从 SharedPreferences 和 bot 记录中读取实际配置的 STT/TTS
+    // 再从数据库读取最新的 STT/TTS 配置。
     _loadSttTtsConfig();
   }
 
   Future<void> _loadSttTtsConfig() async {
-    final prefs = await SharedPreferences.getInstance();
     final botId = widget.bot['id']?.toString() ?? '';
-
-    _sttProviderId =
-        prefs.getString('stt_model_$botId')?.trim() ??
-        widget.bot['stt_model']?.toString().trim() ??
-        '';
-    _ttsProviderId =
-        prefs.getString('tts_model_$botId')?.trim() ??
-        widget.bot['tts_model']?.toString().trim() ??
-        '';
+    final bot = await DBManager().getBotById(botId);
+    _sttProviderId = bot?['stt_model']?.toString().trim() ?? '';
+    _ttsProviderId = bot?['tts_model']?.toString().trim() ?? '';
 
     if (!mounted) return;
     setState(() {
@@ -1656,28 +1650,38 @@ class _CallPageState extends State<CallPage>
     required Widget child,
     EdgeInsetsGeometry padding = EdgeInsets.zero,
     double radius = 24,
+    String? appearanceTarget,
   }) {
     final shape = BorderRadius.circular(radius);
+    final surface = Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        borderRadius: shape,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Colors.white.withValues(alpha: .16),
+            Colors.white.withValues(alpha: .06),
+          ],
+        ),
+        border: Border.all(color: Colors.white.withValues(alpha: .16)),
+      ),
+      child: child,
+    );
+    final target = appearanceTarget;
     return ClipRRect(
       borderRadius: shape,
       child: BackdropFilter(
         filter: ui.ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-        child: Container(
-          padding: padding,
-          decoration: BoxDecoration(
-            borderRadius: shape,
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                Colors.white.withValues(alpha: .16),
-                Colors.white.withValues(alpha: .06),
-              ],
-            ),
-            border: Border.all(color: Colors.white.withValues(alpha: .16)),
-          ),
-          child: child,
-        ),
+        child: target == null
+            ? surface
+            : tideAppearanceSurface(
+                context,
+                target,
+                surface,
+                material: 'frosted',
+              ),
       ),
     );
   }
@@ -1687,6 +1691,7 @@ class _CallPageState extends State<CallPage>
       constraints: const BoxConstraints(maxWidth: 520),
       child: _videoGlass(
         radius: 20,
+        appearanceTarget: 'card',
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
         child: AnimatedSize(
           duration: const Duration(milliseconds: 220),
@@ -1720,7 +1725,7 @@ class _CallPageState extends State<CallPage>
       button: true,
       enabled: enabled,
       label: label,
-      child: GestureDetector(
+      child: TideTapGesture(
         onTap: enabled
             ? () {
                 TideHaptics.tap();
@@ -1887,10 +1892,10 @@ class _CallPageState extends State<CallPage>
     return Semantics(
       button: true,
       label: label,
-      child: GestureDetector(
+      child: TideTapGesture(
         behavior: HitTestBehavior.opaque,
         onTap: () {
-          if (!danger) TideHaptics.tap();
+          TideHaptics.tap();
           onTap();
         },
         child: ExcludeSemantics(
@@ -2079,10 +2084,9 @@ class _CallPageState extends State<CallPage>
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        InkResponse(
+        TideInkButton(
           onTap: onTap,
           onLongPress: onLongPress,
-          radius: 34,
           child: CircleAvatar(
             radius: 29,
             backgroundColor: color,

@@ -1,4 +1,7 @@
+import 'tide_glass_island.dart';
 import 'package:flutter/material.dart';
+
+import 'tide_button_feedback.dart';
 
 import 'db.dart';
 import 'theme.dart';
@@ -7,10 +10,12 @@ import 'ui_components.dart';
 class DiaryCalendarWidget extends StatefulWidget {
   final String botId;
   final String botName;
+  final bool previewOnly;
   const DiaryCalendarWidget({
     super.key,
     required this.botId,
     required this.botName,
+    this.previewOnly = false,
   });
 
   @override
@@ -29,13 +34,12 @@ class DiaryCalendarPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return TideBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: AppBar(
-          title: Text('$botName的日记'),
-          backgroundColor: Colors.transparent,
+      child: TideIslandScaffold(
+        header: tidePageHeader(context, title: '$botName的日记'),
+        body: (topInset) => Padding(
+          padding: EdgeInsets.only(top: topInset),
+          child: DiaryCalendarWidget(botId: botId, botName: botName),
         ),
-        body: DiaryCalendarWidget(botId: botId, botName: botName),
       ),
     );
   }
@@ -58,7 +62,9 @@ class _DiaryCalendarWidgetState extends State<DiaryCalendarWidget> {
   @override
   void didUpdateWidget(covariant DiaryCalendarWidget oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.botId == widget.botId) return;
+    if (oldWidget.botId == widget.botId &&
+        oldWidget.previewOnly == widget.previewOnly)
+      return;
     setState(() {
       _dates = <String>{};
       _loading = true;
@@ -68,6 +74,10 @@ class _DiaryCalendarWidgetState extends State<DiaryCalendarWidget> {
   }
 
   Future<void> _loadDates() async {
+    if (widget.previewOnly) {
+      setState(() => _loading = false);
+      return;
+    }
     final rows = await DBManager().queryDiaryDates(widget.botId);
     if (!mounted) return;
     setState(() {
@@ -148,48 +158,54 @@ class _DiaryCalendarWidgetState extends State<DiaryCalendarWidget> {
                       .toList(),
                 ),
                 const SizedBox(height: 8),
-                GridView.builder(
-                  shrinkWrap: true,
-                  itemCount: leading + days,
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 7,
-                    mainAxisSpacing: 8,
-                    crossAxisSpacing: 4,
+                Flexible(
+                  child: GridView.builder(
+                    shrinkWrap: true,
+                    itemCount: leading + days,
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 7,
+                          mainAxisSpacing: 8,
+                          crossAxisSpacing: 4,
+                        ),
+                    itemBuilder: (_, index) {
+                      if (index < leading) return const SizedBox.shrink();
+                      final day = index - leading + 1;
+                      final date = DateTime(_month.year, _month.month, day);
+                      final hasDiary = _dates.contains(_key(date));
+                      return TideInkButton(
+                        borderRadius: BorderRadius.circular(8),
+                        onTap: hasDiary ? () => _open(date) : null,
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(
+                              '$day',
+                              style: TextStyle(
+                                color: hasDiary
+                                    ? theme.textStrong
+                                    : theme.textFaint,
+                                fontWeight: hasDiary
+                                    ? FontWeight.w700
+                                    : FontWeight.w400,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Container(
+                              width: 5,
+                              height: 5,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: hasDiary
+                                    ? theme.primary
+                                    : Colors.transparent,
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
                   ),
-                  itemBuilder: (_, index) {
-                    if (index < leading) return const SizedBox.shrink();
-                    final day = index - leading + 1;
-                    final date = DateTime(_month.year, _month.month, day);
-                    final hasDiary = _dates.contains(_key(date));
-                    return InkWell(
-                      borderRadius: BorderRadius.circular(8),
-                      onTap: hasDiary ? () => _open(date) : null,
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            '$day',
-                            style: TextStyle(
-                              color:
-                                  hasDiary ? theme.textStrong : theme.textFaint,
-                              fontWeight:
-                                  hasDiary ? FontWeight.w700 : FontWeight.w400,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Container(
-                            width: 5,
-                            height: 5,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color:
-                                  hasDiary ? theme.primary : Colors.transparent,
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
                 ),
               ],
             ),
@@ -214,11 +230,10 @@ class DiaryDetailPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
     return TideBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: AppBar(
-          title: Text('$botName的日记'),
-          backgroundColor: Colors.transparent,
+      child: TideIslandScaffold(
+        header: tidePageHeader(
+          context,
+          title: '$botName的日记',
           actions: [
             IconButton(
               tooltip: '删除日记',
@@ -276,9 +291,9 @@ class DiaryDetailPage extends StatelessWidget {
             ),
           ],
         ),
-        body: SafeArea(
+        body: (topInset) => SafeArea(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+            padding: EdgeInsets.fromLTRB(20, topInset + 12, 20, 32),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [

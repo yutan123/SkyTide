@@ -7,6 +7,10 @@ import java.util.concurrent.Executors
 internal object Wire {
     const val MAX = 8 * 1024 * 1024
     private val writers = Executors.newFixedThreadPool(2)
+    @Suppress("DEPRECATION")
+    fun discard(message: Message) {
+        runCatching { message.data.getParcelable<ParcelFileDescriptor>("pipe")?.close() }
+    }
     fun send(target: Messenger, value: String, reply: Messenger? = null) {
         require(value.length <= MAX) { "Plugin message too large" }
         val pipe = ParcelFileDescriptor.createPipe()

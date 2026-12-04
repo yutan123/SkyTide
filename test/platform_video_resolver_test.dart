@@ -202,7 +202,7 @@ void main() {
       }
       if (request.url.path.startsWith('/share/video/')) {
         shareFetched = true;
-        expect(request.headers['User-Agent'], contains('iPhone'));
+        expect(request.headers['User-Agent'], contains('Android'));
         return page('<script>_ROUTER_DATA = ${jsonEncode({
               'loaderData': {
                 'video_(id)/page': {

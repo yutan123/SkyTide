@@ -23,6 +23,7 @@ class _VoiceCallDetailPageState extends State<VoiceCallDetailPage> {
   Map<String, dynamic>? _record;
   bool _loading = true;
   bool _loadFailed = false;
+  int _loadGeneration = 0;
   StreamSubscription<ChatEvent>? _updates;
 
   @override
@@ -44,9 +45,10 @@ class _VoiceCallDetailPageState extends State<VoiceCallDetailPage> {
   }
 
   Future<void> _loadRecord() async {
+    final generation = ++_loadGeneration;
     try {
       final record = await DBManager().getVoiceCallRecord(widget.callId);
-      if (mounted) {
+      if (mounted && generation == _loadGeneration) {
         setState(() {
           _record = record;
           _loading = false;
@@ -54,7 +56,7 @@ class _VoiceCallDetailPageState extends State<VoiceCallDetailPage> {
         });
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted && generation == _loadGeneration) {
         setState(() {
           _loading = false;
           _loadFailed = true;

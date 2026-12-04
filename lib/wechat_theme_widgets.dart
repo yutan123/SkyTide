@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+
+import 'tide_button_feedback.dart';
 import 'package:flutter/rendering.dart';
 import 'theme.dart';
 
@@ -30,7 +32,7 @@ class WechatNavigationBar extends StatelessWidget {
             children: List.generate(4, (i) {
               final color = i == index ? theme.primary : theme.textStrong;
               return Expanded(
-                child: InkWell(
+                child: TideInkButton(
                   onTap: () => onTap(i),
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -202,7 +204,9 @@ class WechatBubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
-    final color = isUser ? theme.wechatOutgoing : theme.surface;
+    final color = isUser
+        ? theme.wechatOutgoing
+        : theme.appearanceColor('bubbleAi') ?? theme.surface;
     return CustomPaint(
       painter: _WechatBubblePainter(color: color, isUser: isUser),
       child: Container(
@@ -389,7 +393,7 @@ class WechatChatInfoPage extends StatelessWidget {
                     Navigator.pop(context);
                     action.onTap();
                   },
-                ),
+                ).withTidePress,
               ),
             ),
         ],

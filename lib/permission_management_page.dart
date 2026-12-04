@@ -1,4 +1,7 @@
+import 'tide_glass_island.dart';
 import 'package:flutter/material.dart';
+
+import 'tide_button_feedback.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'device_capability_service.dart';
 import 'global_notice.dart';
@@ -184,7 +187,7 @@ class _PermissionManagementPageState extends State<PermissionManagementPage>
                   }
                 }
               },
-      ),
+      ).withTidePress,
     );
   }
 
@@ -192,35 +195,25 @@ class _PermissionManagementPageState extends State<PermissionManagementPage>
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
     return TideBackground(
-        child: Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-          title: const Text('权限管理', style: TextStyle(fontFamily: 'TideFont')),
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          leading: IconButton(
-              icon: const Icon(Icons.arrow_back_ios_rounded),
-              onPressed: () => Navigator.pop(context)),
-          actions: [
+        child: TideIslandScaffold(
+      header: tidePageHeader(
+        context,
+        title: '权限管理',
+        actions: [
             IconButton(
                 tooltip: '刷新权限状态',
                 onPressed: _refresh,
                 icon: const Icon(Icons.refresh_rounded))
-          ]),
-      body: ListView(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 32),
+          ],
+      ),
+      body: (topInset) => ListView(
+          padding: EdgeInsets.fromLTRB(12, topInset + 8, 12, 32),
           children: [
             Padding(
                 padding: const EdgeInsets.fromLTRB(8, 0, 8, 18),
                 child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('权限由你掌控',
-                          style: TextStyle(
-                              fontFamily: 'TideFont',
-                              color: theme.textWeak,
-                              height: 1.7)),
-                      const SizedBox(height: 8),
                       Text('建议开启的权限',
                           style: TextStyle(
                               fontFamily: 'TideFont',

@@ -1,9 +1,16 @@
+import 'chat_look.dart';
+import 'chat_look_widgets.dart';
+import 'chat_room_components.dart';
+import 'tide_appearance_surface.dart';
 import 'package:ffmpeg_kit_flutter_new/ffprobe_kit.dart';
 import 'telegram_stamped_text.dart';
 import 'messaging_voice_message.dart';
 import 'chat_media_groups.dart';
+import 'chat_media_gallery.dart';
 import 'chat_media_stack.dart';
 import 'telegram_message_metadata.dart';
+import 'reply_display_metadata.dart';
+import 'reply_footer_card.dart';
 import 'telegram_attachment_sheet.dart';
 import 'telegram_theme_widgets.dart';
 import 'chat_header_color.dart';
@@ -15,6 +22,9 @@ import 'chat_message_debounce.dart';
 import 'photo_image_provider.dart';
 import 'chat_image.dart';
 import 'tide_popover.dart';
+import 'plugin_message_action.dart';
+import 'plugin_service.dart';
+import 'plugin_system.dart' show TidePluginPackage;
 import 'video_input.dart';
 import 'video_source_context.dart';
 import 'chat_video.dart';
@@ -23,6 +33,7 @@ import 'android_selection_menu.dart';
 import 'send_voice_cooldown.dart';
 import 'chat_typing_state.dart';
 import 'default_chat_background.dart';
+import 'platform_editor.dart';
 import 'app_log_service.dart';
 import 'chat_content.dart';
 import 'chat_stream_pacing.dart';
@@ -33,6 +44,8 @@ import 'code_card.dart';
 import 'dart:async';
 import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
+
+import 'tide_button_feedback.dart';
 import 'log_text.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
@@ -46,7 +59,6 @@ import 'package:file_picker/file_picker.dart';
 import 'package:heif_converter/heif_converter.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
-import 'package:permission_handler/permission_handler.dart';
 import 'chat_event_bus.dart';
 import 'db.dart';
 import 'ai.dart';
@@ -193,38 +205,42 @@ class _StableLinkPreviewCardState extends State<_StableLinkPreviewCard> {
   }
 
   Widget _previewLoading(TideTheme theme) {
-    return Container(
-      constraints: BoxConstraints(
-        maxWidth: MediaQuery.sizeOf(context).width * .75,
-      ),
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: theme.buttonSecondary,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 16,
-            height: 16,
-            child: CircularProgressIndicator(
-              strokeWidth: 2,
-              color: theme.textWeak,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              '正在加载链接预览...',
-              style: TextStyle(
-                fontSize: 12,
+    return tideAppearanceSurface(
+      context,
+      'card.link',
+      ChatLookCard(
+        constraints: BoxConstraints(
+          maxWidth: MediaQuery.sizeOf(context).width * .75,
+        ),
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: theme.buttonSecondary,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
                 color: theme.textWeak,
-                fontFamily: 'TideFont',
               ),
             ),
-          ),
-        ],
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                '正在加载链接预览...',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: theme.textWeak,
+                  fontFamily: 'TideFont',
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -247,7 +263,7 @@ class ChatRoomPage extends StatefulWidget {
 }
 
 class _ChatRoomPageState extends State<ChatRoomPage>
-    with SingleTickerProviderStateMixin, WidgetsBindingObserver, RouteAware {
+    with TickerProviderStateMixin, WidgetsBindingObserver, RouteAware {
   ModalRoute<dynamic>? _chatRoute;
 
   @override
@@ -255,6 +271,8 @@ class _ChatRoomPageState extends State<ChatRoomPage>
     super.didChangeDependencies();
     final route = ModalRoute.of(context);
     if (route == _chatRoute) return;
+    PlatformEditor.robotChanged.removeListener(_onPlatformRobotChanged);
+    PlatformEditor.stickersChanged.removeListener(_onPlatformStickersChanged);
     AppState.chatRouteObserver.unsubscribe(this);
     _chatRoute = route;
     if (route != null) AppState.chatRouteObserver.subscribe(this, route);
@@ -329,6 +347,13 @@ class _ChatRoomPageState extends State<ChatRoomPage>
   bool _showChatAvatar = false;
   String? _userAvatar;
   static const double _qqHeaderHeight = 48;
+  double _glassHeaderHeight = 0;
+  bool _floatingChatHeader(TideTheme theme) =>
+      !theme.usesMessagingLayout &&
+      switch (effectiveChatMaterial(theme, ChatLookPart.header)) {
+        ChatLookMaterial.liquid || ChatLookMaterial.frost => true,
+        _ => false,
+      };
   double _wechatComposerHeight = 76;
   bool _showSearchSources = false;
   late Map<String, dynamic> _bot;
@@ -346,7 +371,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
   final List<String> _pendingDocuments = [];
   _PendingExpression? _pendingExpression;
   String? _pendingMediaContext;
-  static const double _inputBarHeight = 76;
+  double _inputBarHeight = 76;
   static const double _emojiPanelHeight = 286;
   bool _showEmojiPanel = false;
   int _emojiTab = 0;
@@ -418,6 +443,13 @@ class _ChatRoomPageState extends State<ChatRoomPage>
   Future<void> _sendFromComposer() async {
     // Arm before _send clears the composer and swaps Send for the microphone.
     _sendVoiceCooldown.markSend();
+    if (_historyComplete &&
+        (_msgC.text.trim().isNotEmpty ||
+            _pendingImages.isNotEmpty ||
+            _pendingDocuments.isNotEmpty ||
+            _pendingExpression != null)) {
+      TideHaptics.tap();
+    }
     await _send();
   }
 
@@ -442,6 +474,8 @@ class _ChatRoomPageState extends State<ChatRoomPage>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _bot = Map.from(widget.botData);
+    PlatformEditor.robotChanged.addListener(_onPlatformRobotChanged);
+    PlatformEditor.stickersChanged.addListener(_onPlatformStickersChanged);
     _sendVoiceCooldown.addListener(_refreshVoiceCooldown);
     _highlightedMessageId = widget.initialMessageId;
     _msgC.addListener(_msgChanged);
@@ -550,7 +584,8 @@ class _ChatRoomPageState extends State<ChatRoomPage>
     if (row == null || id.isEmpty) return;
     // Persistence events arrive before sendMessage returns its final segments.
     // Foreground replies belong to the display queue until it finishes.
-    if (_loading && row['role'] == 'assistant') return;
+    final displayOnly = event.type == ChatEventType.replyDisplayUpdated;
+    if (_loading && row['role'] == 'assistant' && !displayOnly) return;
     final index = _msgs.indexWhere(
       (message) => message['id']?.toString() == id,
     );
@@ -565,6 +600,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
       }
       _msgs = normalizeChatMessages(_msgs);
     });
+    if (displayOnly) return;
     if (row['role'] == 'assistant') {
       unawaited(_markReadIfVisible());
     }
@@ -572,6 +608,19 @@ class _ChatRoomPageState extends State<ChatRoomPage>
   }
 
   bool _chatBackgroundCleared = false;
+  void _onPlatformStickersChanged() {
+    unawaited(_loadStickers());
+  }
+
+  void _onPlatformRobotChanged() async {
+    final id = _bot['id']?.toString();
+    if (id == null || PlatformEditor.robotChanged.value != id) return;
+    final row = await DBManager().getBotById(id);
+    if (!mounted || row == null) return;
+    setState(() => _bot.addAll(row));
+    await _loadBg();
+  }
+
   Future<void> _loadBg() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -1184,7 +1233,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
       itemCount: entries.length,
       itemBuilder: (_, index) => Tooltip(
         message: entries[index].name,
-        child: InkWell(
+        child: TideInkButton(
           onTap: () => _insertWechatEmoji(entries[index]),
           borderRadius: BorderRadius.circular(6),
           child: Padding(
@@ -1298,7 +1347,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                                     crossAxisSpacing: 10,
                                   ),
                               itemCount: _stickers.length,
-                              itemBuilder: (_, index) => InkWell(
+                              itemBuilder: (_, index) => TideInkButton(
                                 onTap: () => _selectSticker(_stickers[index]),
                                 child: _localStickerPreview(
                                   _stickers[index]['file_path']?.toString() ??
@@ -1467,7 +1516,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
         itemCount: entries.length,
         itemBuilder: (_, i) => Tooltip(
           message: entries[i].name,
-          child: InkWell(
+          child: TideInkButton(
             onTap: () => _insertWechatEmoji(entries[i]),
             child: Padding(
               padding: const EdgeInsets.all(5),
@@ -1525,7 +1574,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                                   mainAxisSpacing: 10,
                                 ),
                             itemCount: _stickers.length,
-                            itemBuilder: (_, i) => InkWell(
+                            itemBuilder: (_, i) => TideInkButton(
                               onTap: () => _selectSticker(_stickers[i]),
                               child: _localStickerPreview(
                                 _stickers[i]['file_path']?.toString() ?? '',
@@ -1685,7 +1734,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                                 final emoji = items[index];
                                 return Tooltip(
                                   message: emoji.name,
-                                  child: InkWell(
+                                  child: TideInkButton(
                                     borderRadius: BorderRadius.circular(6),
                                     onTap: () => _selectEmoji(emoji),
                                     child: Text(
@@ -1724,7 +1773,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                         itemBuilder: (_, index) {
                           final sticker = _stickers[index];
                           final path = sticker['file_path']?.toString() ?? '';
-                          return InkWell(
+                          return TideInkButton(
                             borderRadius: BorderRadius.circular(6),
                             onTap: () => _selectSticker(sticker),
                             child: ClipRRect(
@@ -2047,14 +2096,6 @@ class _ChatRoomPageState extends State<ChatRoomPage>
           'AI_TRACE',
           '连续消息结算 bot=$botId messages=${userMessages.length} generation=$myGen',
         );
-        final cm = _bot['chat_model']?.toString().trim() ?? '';
-        if (cm.isEmpty) {
-          final providers = await DBManager().queryChatProviders();
-          if (providers.isEmpty) {
-            throw StateError('未配置聊天模型，请先在 API 设置中添加远程模型');
-          }
-        }
-
         final documentNotices = <String>[];
         final framePaths = <String>[];
         final sharedVideos = <String, String>{};
@@ -2123,12 +2164,8 @@ class _ChatRoomPageState extends State<ChatRoomPage>
         if (myGen != _requestGen) return;
         for (final path in documents) {
           if (isVideoAttachment(path)) {
-            final prefs = await SharedPreferences.getInstance();
-            final modelId =
-                (prefs.getString('video_model_$botId') ??
-                        _bot['video_model']?.toString() ??
-                        '')
-                    .trim();
+            final bot = await DBManager().getBotById(botId);
+            final modelId = bot?['video_model']?.toString().trim() ?? '';
             try {
               AppLogService.instance.add(
                 'VIDEO',
@@ -2143,6 +2180,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                 videoId: videoId,
               );
               preparedVideos.add(prepared);
+              final prefs = await SharedPreferences.getInstance();
               final history = prefs.getStringList('video_history_$botId') ?? [];
               history.add(
                 json.encode({
@@ -2216,7 +2254,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
         );
         // AIManager reads persisted, role-typed history. Partially revealed UI
         // rows must never be reused as a model transcript.
-        debugPrint('[send] request start bot=$botId model=$cm');
+        debugPrint('[send] request start bot=$botId');
         final db = DBManager();
         final streamSetting =
             await db.getKV('streaming_output') ??
@@ -2285,6 +2323,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
               useJarvis: (await DBManager().getKV('jarvis_enabled')) == 'true',
               cancellationToken: requestToken,
               deferPluginDelivery: true,
+              showInnerThoughtFirst: true,
               onToolProgress: (row) {
                 buffer = ChatStreamBuffer();
                 if (!mounted || myGen != _requestGen) return;
@@ -2438,6 +2477,10 @@ class _ChatRoomPageState extends State<ChatRoomPage>
 
             // 内心独白流式输出完成后自动折叠
             if (isInnerThought && thoughtId.isNotEmpty) {
+              // Paint the completed thought before collapsing it or revealing
+              // any part of the next body.
+              await WidgetsBinding.instance.endOfFrame;
+              if (!mounted || myGen != _requestGen) return;
               setState(() => _expandedThoughtIds.remove(thoughtId));
             }
           }
@@ -2488,7 +2531,11 @@ class _ChatRoomPageState extends State<ChatRoomPage>
           }
         }
         // Flush deferred plugin messages before releasing the current send.
-        await MessageDeliveryService.instance.flushPluginMessages(botId);
+        try {
+          await MessageDeliveryService.instance.flushPluginMessages(botId);
+        } catch (error) {
+          AppLogService.instance.add('AI_TRACE', '插件消息将稍后恢复：$error');
+        }
         _loading = false;
         AppLogService.instance.add(
           'AI_TRACE',
@@ -2796,6 +2843,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
         final duration = _recSecs;
         final path = await _rec.stop();
         if (mounted) {
+          TideHaptics.tap();
           setState(() {
             _isRecording = false;
             _recSecs = 0;
@@ -2854,6 +2902,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
         path: path,
       );
       if (!mounted) return;
+      TideHaptics.tap();
       setState(() => _isRecording = true);
       _recTimer = Timer.periodic(const Duration(seconds: 1), (t) {
         if (mounted && _isRecording) {
@@ -2935,6 +2984,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
 
   // ========== 选择图片/文件 ==========
   void _pickMedia(BuildContext triggerContext) async {
+    TideHaptics.tap();
     final r = await showTidePopover<String>(
       context: triggerContext,
       preferAbove: true,
@@ -3121,109 +3171,29 @@ class _ChatRoomPageState extends State<ChatRoomPage>
     final thoughtId = msg['id']?.toString() ?? '';
     final isExpanded = _expandedThoughtIds.contains(thoughtId);
 
-    return GestureDetector(
-      onTap: () {
-        setState(() {
-          if (isExpanded) {
-            _expandedThoughtIds.remove(thoughtId);
-          } else {
-            _expandedThoughtIds.add(thoughtId);
-          }
-        });
-      },
-      onLongPress: () => _msgLongPress(msg), // 增加长按支持
-      child: Container(
-        constraints: BoxConstraints(
-          maxWidth:
-              MediaQuery.of(context).size.width *
-              (theme.isWechat ? 0.70 : 0.75),
-        ),
-        padding: EdgeInsets.symmetric(
-          horizontal: 12,
-          vertical: theme.usesMessagingLayout ? 9 : 8,
-        ),
-        decoration: BoxDecoration(
-          color: theme.usesMessagingLayout ? theme.surface : theme.bubbleAi,
-          border: theme.usesMessagingLayout
-              ? Border.all(
-                  color: theme.textWeak.withValues(alpha: .12),
-                  width: .5,
-                )
-              : null,
-          borderRadius: BorderRadius.circular(
-            theme.isWechat ? 6 : (theme.isQq ? 10 : 12),
-          ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  '内心独白',
-                  style: TextStyle(
-                    fontSize: theme.usesMessagingLayout ? 14 : 13,
-                    color: theme.textWeak,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-                const SizedBox(width: 4),
-                Icon(
-                  isExpanded
-                      ? Icons.keyboard_arrow_up
-                      : Icons.keyboard_arrow_down,
-                  size: 20,
-                  color: theme.textWeak,
-                ),
-              ],
-            ),
-            if (isExpanded) ...[
-              const SizedBox(height: 6),
-              Text(
-                content,
-                style: TextStyle(
-                  fontSize: theme.usesMessagingLayout ? 14 : 13,
-                  color: theme.textWeak.withValues(alpha: 0.8),
-                  height: 1.4,
-                  fontStyle: FontStyle.italic,
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
+    return ChatThoughtBubble(
+      content: content,
+      isExpanded: isExpanded,
+      onTap: () => setState(() {
+        if (isExpanded) {
+          _expandedThoughtIds.remove(thoughtId);
+        } else {
+          _expandedThoughtIds.add(thoughtId);
+        }
+      }),
+      onLongPress: () => _msgLongPress(msg),
     );
   }
 
   // ========== 图片预览 ==========
-  Future<void> _saveImageToGallery(String path) async {
-    try {
-      final permission = await Permission.photos.request();
-      if (!permission.isGranted && !permission.isLimited) {
-        GlobalNotice.show('没有相册保存权限');
-        return;
-      }
-      final dir = Directory('/storage/emulated/0/Pictures/SkyTide');
-      await dir.create(recursive: true);
-      final ext = path.toLowerCase().endsWith('.png') ? 'png' : 'jpg';
-      final target = File(
-        '${dir.path}/skytide_${DateTime.now().millisecondsSinceEpoch}.$ext',
-      );
-      await File(path).copy(target.path);
-      GlobalNotice.show('图片已保存到手机相册');
-    } catch (e) {
-      GlobalNotice.show('保存图片失败');
-    }
-  }
-
   void _previewImg(String path) {
     Navigator.push(
       context,
       PageRouteBuilder(
         pageBuilder: (c, a, s) => ImageDetailPage(
           path: path,
-          onSave: () => _saveImageToGallery(path),
+          onSave: () =>
+              ChatMediaGallery.saveWithNotice(path, ChatGalleryMedia.image),
         ),
         transitionsBuilder: (c, a, s, child) =>
             FadeTransition(opacity: a, child: child),
@@ -3284,7 +3254,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                 const SizedBox(height: 14),
                 // 头像更换
                 Center(
-                  child: GestureDetector(
+                  child: TideTapGesture(
                     onTap: pickNewAvatar,
                     child: Stack(
                       children: [
@@ -3385,63 +3355,49 @@ class _ChatRoomPageState extends State<ChatRoomPage>
     final providers = await DBManager().queryChatProviders();
     final sttProviders = await DBManager().querySttProviders();
     final ttsProviders = await DBManager().queryTtsProviders();
-    if (!mounted) return;
     final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
     final botId = _bot['id'] as String;
-    // 当前选择（只读读取 DB，作为初始值；弹窗内实时状态交给 setSt 维护）
-    // 聊天模型必须由用户明确选择；不能因为列表有 provider 就静默选中第一个。
-    String curChat =
-        prefs.getString('chat_model_$botId') ??
-        ((_bot['chat_model'] as String?)?.trim() ?? '');
+    final db = DBManager();
+    final bot = await db.getBotById(botId);
+    final jarvisOn = (await db.getKV('jarvis_enabled')) == 'true';
+    if (!mounted || bot == null) return;
+    // These fields are also read from SQLite by the request paths.
+    String curChat = bot['chat_model']?.toString().trim() ?? '';
+    String curStt = bot['stt_model']?.toString().trim() ?? '';
+    String curVideo = bot['video_model']?.toString().trim() ?? '';
+    String curTts = bot['tts_model']?.toString().trim() ?? '';
+    int curTok = bot['max_tokens'] as int? ?? 10000;
     String curBak = prefs.getString('backup_model_$botId') ?? '';
     String curVision = prefs.getString('vision_model_$botId') ?? '';
     String curImageGen = prefs.getString('image_gen_model_$botId') ?? '';
-    String curStt =
-        prefs.getString('stt_model_$botId') ??
-        ((_bot['stt_model'] as String?)?.trim() ?? '');
-    String curVideo =
-        prefs.getString('video_model_$botId') ??
-        ((_bot['video_model'] as String?)?.trim() ?? '');
-    final jarvisOn = (await DBManager().getKV('jarvis_enabled')) == 'true';
     String curJarvis = prefs.getString('jarvis_model_$botId') ?? '';
-    String curTts =
-        prefs.getString('tts_model_$botId') ??
-        ((_bot['tts_model'] as String?)?.isNotEmpty == true
-            ? _bot['tts_model'] as String
-            : '');
-    int curTok =
-        prefs.getInt('max_token_$botId') ??
-        (_bot['max_tokens'] as int? ?? 10000);
 
     TideDialogs.show(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSt) {
-          // 选中项实时更新到内存 & 持久化，让界面即时刷新
-          Future<void> pickModel(
-            String key,
-            String val, {
-            bool isTts = false,
-          }) async {
-            setSt(() {});
-            await prefs.setString(key, val);
-            if (!isTts && key == 'chat_model_$botId') {
-              _bot['chat_model'] = val;
-              await DBManager().updateBot(botId, {'chat_model': val});
+          Future<void> pickModel(String key, String val) async {
+            if (await prefs.setString(key, val) && ctx.mounted) setSt(() {});
+          }
+
+          Future<void> saveBotSetting(
+            String field,
+            Object value,
+            VoidCallback updateSelection,
+          ) async {
+            try {
+              await db.updateBot(botId, {field: value});
+              if (mounted) _bot[field] = value;
+              if (ctx.mounted) setSt(updateSelection);
+            } catch (error) {
+              AppLogService.instance.add('AI', '保存角色设置失败 field=$field: $error');
+              if (mounted) {
+                ScaffoldMessenger.of(
+                  context,
+                ).showSnackBar(const SnackBar(content: Text('保存模型设置失败，请重试')));
+              }
             }
-            if (isTts && key == 'tts_model_$botId') {
-              _bot['tts_model'] = val;
-              await DBManager().updateBot(botId, {'tts_model': val});
-            }
-            if (key == 'stt_model_$botId') {
-              _bot['stt_model'] = val;
-              await DBManager().updateBot(botId, {'stt_model': val});
-            }
-            if (key == 'video_model_$botId') {
-              _bot['video_model'] = val;
-              await DBManager().updateBot(botId, {'video_model': val});
-            }
-            setSt(() {});
           }
 
           return TideDialogSurface(
@@ -3462,69 +3418,54 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                   ),
                 ),
                 const SizedBox(height: 12),
-                Flexible(
-                  child: SingleChildScrollView(
-                    child: Column(
-                      children: [
-                        _mLabel('聊天模型'),
-                        _modelPicker(ctx, providers, curChat, (v) async {
-                          curChat = v;
-                          await pickModel('chat_model_$botId', v);
-                        }),
-                        if (jarvisOn) ...[
-                          _mLabel('AI军师辅助模型'),
-                          _modelPicker(
-                            ctx,
-                            providers,
-                            curJarvis.isEmpty ? curChat : curJarvis,
-                            (v) async {
-                              curJarvis = v;
-                              await pickModel('jarvis_model_$botId', v);
-                            },
-                          ),
-                        ],
-                        _mLabel('备用模型'),
-                        _modelPicker(ctx, providers, curBak, (v) async {
-                          curBak = v;
-                          await pickModel('backup_model_$botId', v);
-                        }),
-                        _mLabel('识图模型'),
-                        _modelPicker(ctx, providers, curVision, (v) async {
-                          curVision = v;
-                          await pickModel('vision_model_$botId', v);
-                        }, includePrimaryVision: true),
-                        _mLabel('生图模型'),
-                        _modelPicker(ctx, providers, curImageGen, (v) async {
-                          curImageGen = v;
-                          await pickModel('image_gen_model_$botId', v);
-                        }),
-                        // TTS 模型独立：从 tts_provider_list 读取，额外展示音色字段（可选，不配置则纯文字回复）
-                        _mLabel('STT模型'),
-                        _modelPicker(ctx, sttProviders, curStt, (v) async {
-                          curStt = v;
-                          await pickModel('stt_model_$botId', v);
-                        }, includePrimaryStt: true),
-                        _mLabel('视频解析模型'),
-                        _modelPicker(ctx, providers, curVideo, (v) async {
-                          curVideo = v;
-                          await pickModel('video_model_$botId', v);
-                        }, includePrimaryVideo: true),
-                        _mLabel('TTS模型'),
-                        _modelPicker(ctx, ttsProviders, curTts, (v) async {
-                          curTts = v;
-                          await pickModel('tts_model_$botId', v, isTts: true);
-                        }),
-                        _mLabel('最大上下文Token'),
-                        _tokenField(ctx, curTok, (v) async {
-                          curTok = v;
-                          await prefs.setInt('max_token_$botId', v);
-                          await DBManager().updateBot(botId, {'max_tokens': v});
-                          setSt(() {});
-                        }),
-                      ],
-                    ),
+                _mLabel('聊天模型'),
+                _modelPicker(ctx, providers, curChat, (v) async {
+                  await saveBotSetting('chat_model', v, () => curChat = v);
+                }),
+                if (jarvisOn) ...[
+                  _mLabel('AI军师辅助模型'),
+                  _modelPicker(
+                    ctx,
+                    providers,
+                    curJarvis.isEmpty ? curChat : curJarvis,
+                    (v) async {
+                      curJarvis = v;
+                      await pickModel('jarvis_model_$botId', v);
+                    },
                   ),
-                ),
+                ],
+                _mLabel('备用模型'),
+                _modelPicker(ctx, providers, curBak, (v) async {
+                  curBak = v;
+                  await pickModel('backup_model_$botId', v);
+                }),
+                _mLabel('识图模型'),
+                _modelPicker(ctx, providers, curVision, (v) async {
+                  curVision = v;
+                  await pickModel('vision_model_$botId', v);
+                }, includePrimaryVision: true),
+                _mLabel('生图模型'),
+                _modelPicker(ctx, providers, curImageGen, (v) async {
+                  curImageGen = v;
+                  await pickModel('image_gen_model_$botId', v);
+                }),
+                // TTS 模型独立：从 tts_provider_list 读取，额外展示音色字段（可选，不配置则纯文字回复）
+                _mLabel('STT模型'),
+                _modelPicker(ctx, sttProviders, curStt, (v) async {
+                  await saveBotSetting('stt_model', v, () => curStt = v);
+                }, includePrimaryStt: true),
+                _mLabel('视频解析模型'),
+                _modelPicker(ctx, providers, curVideo, (v) async {
+                  await saveBotSetting('video_model', v, () => curVideo = v);
+                }, includePrimaryVideo: true),
+                _mLabel('TTS模型'),
+                _modelPicker(ctx, ttsProviders, curTts, (v) async {
+                  await saveBotSetting('tts_model', v, () => curTts = v);
+                }),
+                _mLabel('最大上下文Token'),
+                _tokenField(ctx, curTok, (v) async {
+                  await saveBotSetting('max_tokens', v, () => curTok = v);
+                }),
                 const SizedBox(height: 12),
                 TideDialogs.glassButton('确定', onTap: () => Navigator.pop(ctx)),
               ],
@@ -3546,21 +3487,24 @@ class _ChatRoomPageState extends State<ChatRoomPage>
       if (mounted) setState(() {});
     }
 
-    return GestureDetector(
+    return TideTapGesture(
       onTap: () {
         final c = TextEditingController(text: cur.toString());
         showTideSheet(
           context: parentCtx,
           height: 260,
-          child: Column(
+          child: ListView(
+            padding: EdgeInsets.zero,
             children: [
               const SizedBox(height: 10),
-              const Text(
-                '最大上下文',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  fontFamily: 'TideFont',
+              const Center(
+                child: Text(
+                  '最大上下文',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    fontFamily: 'TideFont',
+                  ),
                 ),
               ),
               const SizedBox(height: 8),
@@ -3576,7 +3520,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                   Navigator.pop(parentCtx);
                   choose(10000);
                 },
-              ),
+              ).withTidePress,
               ListTile(
                 title: const Text(
                   '20,000 token',
@@ -3589,7 +3533,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                   Navigator.pop(parentCtx);
                   choose(20000);
                 },
-              ),
+              ).withTidePress,
               ListTile(
                 title: const Text(
                   '自定义...',
@@ -3655,7 +3599,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                     ),
                   );
                 },
-              ),
+              ).withTidePress,
             ],
           ),
         );
@@ -3713,7 +3657,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
     } else {
       disp = providers.isEmpty ? '无可用模型' : '未选择';
     }
-    return GestureDetector(
+    return TideTapGesture(
       onTap: () {
         showTideSheet(
           context: ctx,
@@ -3737,7 +3681,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                   onPick('');
                   Navigator.pop(ctx);
                 },
-              ),
+              ).withTidePress,
               if (includePrimaryVision || includePrimaryVideo)
                 ListTile(
                   leading: const Icon(Icons.visibility_rounded),
@@ -3755,7 +3699,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                     onPick('__use_primary_vision__');
                     Navigator.pop(ctx);
                   },
-                ),
+                ).withTidePress,
               if (includePrimaryStt)
                 ListTile(
                   leading: const Icon(Icons.mic_rounded),
@@ -3770,7 +3714,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                     onPick('__use_primary_stt__');
                     Navigator.pop(ctx);
                   },
-                ),
+                ).withTidePress,
               for (var pv in providers)
                 ListTile(
                   title: Text(
@@ -3798,7 +3742,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                     onPick(pv['id'] as String);
                     Navigator.pop(ctx);
                   },
-                ),
+                ).withTidePress,
             ],
           ),
         );
@@ -3968,11 +3912,6 @@ class _ChatRoomPageState extends State<ChatRoomPage>
     });
   }
 
-  String _formatAudioTime(Duration value) {
-    final seconds = value.inSeconds;
-    return '${(seconds ~/ 60).toString().padLeft(2, '0')}:${(seconds % 60).toString().padLeft(2, '0')}';
-  }
-
   Future<Duration> _readVoiceDuration(String path) =>
       _voiceDurations.putIfAbsent(path, () async {
         try {
@@ -4018,10 +3957,6 @@ class _ChatRoomPageState extends State<ChatRoomPage>
         ? _audioDuration
         : resolvedDuration ?? Duration(seconds: fallbackSeconds);
     final knownDuration = duration.inMilliseconds > 0;
-    final max = knownDuration ? duration.inMilliseconds.toDouble() : 1.0;
-    final value = knownDuration
-        ? position.inMilliseconds.clamp(0, max.toInt()).toDouble()
-        : 0.0;
     final theme = TideTheme.of(context);
     if (theme.usesMessagingLayout) {
       return Column(
@@ -4065,104 +4000,14 @@ class _ChatRoomPageState extends State<ChatRoomPage>
         ],
       );
     }
-    final foreground = isUser ? Colors.white : TideTheme.of(context).textStrong;
-    final muted = isUser
-        ? Colors.white.withValues(alpha: 0.78)
-        : TideTheme.of(context).textWeak;
-    final width = MediaQuery.sizeOf(context).width.clamp(250.0, 420.0) - 175;
-    return Container(
-      constraints: BoxConstraints(minWidth: 154, maxWidth: width),
-      margin: const EdgeInsets.only(bottom: 6),
-      padding: const EdgeInsets.fromLTRB(7, 5, 8, 5),
-      decoration: BoxDecoration(
-        color: isUser
-            ? TideTheme.of(context).primary
-            : TideTheme.of(context).buttonSecondary,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SizedBox(
-                width: 36,
-                height: 36,
-                child: IconButton(
-                  padding: EdgeInsets.zero,
-                  visualDensity: VisualDensity.compact,
-                  tooltip: active && _audioPlaying ? '暂停语音' : '播放语音',
-                  onPressed: () => _toggleAudio(path),
-                  icon: Icon(
-                    active && _audioPlaying
-                        ? Icons.pause_circle_filled_rounded
-                        : Icons.play_circle_filled_rounded,
-                    color: foreground,
-                    size: 25,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Slider(
-                      min: 0,
-                      max: max,
-                      value: value,
-                      onChanged: !active || !knownDuration
-                          ? null
-                          : (v) =>
-                                _player.seek(Duration(milliseconds: v.round())),
-                      activeColor: foreground,
-                      inactiveColor: muted,
-                    ),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          _formatAudioTime(position),
-                          style: TextStyle(
-                            color: muted,
-                            fontSize: 11,
-                            fontFamily: 'TideFont',
-                          ),
-                        ),
-                        Text(
-                          knownDuration ? _formatAudioTime(duration) : '语音',
-                          style: TextStyle(
-                            color: muted,
-                            fontSize: 11,
-                            fontFamily: 'TideFont',
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          if (transcript.trim().isNotEmpty) ...[
-            Divider(height: 1, color: muted.withValues(alpha: 0.55)),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(8, 8, 8, 5),
-              child: Text(
-                transcript.trim(),
-                style: TextStyle(
-                  color: foreground,
-                  fontSize: 13,
-                  height: 1.4,
-                  fontFamily: 'TideFont',
-                ),
-              ),
-            ),
-          ],
-        ],
-      ),
+    return SkyTideVoiceBubble(
+      isUser: isUser,
+      duration: duration,
+      position: position,
+      playing: active && _audioPlaying,
+      transcript: transcript,
+      onToggle: () => _toggleAudio(path),
+      onSeek: active && knownDuration ? (target) => _player.seek(target) : null,
     );
   }
 
@@ -4191,7 +4036,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Material(
         color: Colors.transparent,
-        child: InkWell(
+        child: TideInkButton(
           borderRadius: BorderRadius.circular(7),
           onLongPress: onLongPress,
           onTap: failed
@@ -4231,46 +4076,178 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                     ),
                   ),
                 ),
-          child: Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: BoxDecoration(
-              color: Colors.black.withValues(alpha: theme.isDark ? .46 : .72),
-              borderRadius: BorderRadius.circular(7),
-              border: Border.all(
-                color: failed
-                    ? Colors.red.shade400
-                    : Colors.white.withValues(alpha: .12),
-              ),
-            ),
-            child: Row(
-              children: [
-                Icon(
-                  failed ? Icons.error_outline_rounded : Icons.call_end_rounded,
-                  size: 17,
-                  color: failed ? Colors.red.shade300 : Colors.white70,
+          child: tideAppearanceSurface(
+            context,
+            'card.voiceCall',
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: theme.isDark ? .46 : .72),
+                borderRadius: BorderRadius.circular(7),
+                border: Border.all(
+                  color: failed
+                      ? Colors.red.shade400
+                      : Colors.white.withValues(alpha: .12),
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    failed ? '通话已结束 · 摘要未生成' : '通话已结束 · $durationText',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontFamily: 'TideFont',
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    failed
+                        ? Icons.error_outline_rounded
+                        : Icons.call_end_rounded,
+                    size: 17,
+                    color: failed ? Colors.red.shade300 : Colors.white70,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      failed ? '通话已结束 · 摘要未生成' : '通话已结束 · $durationText',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontFamily: 'TideFont',
+                      ),
                     ),
                   ),
-                ),
-                if (!failed)
-                  const Icon(
-                    Icons.chevron_right_rounded,
-                    color: Colors.white70,
-                  ),
-              ],
+                  if (!failed)
+                    const Icon(
+                      Icons.chevron_right_rounded,
+                      color: Colors.white70,
+                    ),
+                ],
+              ),
             ),
+            opaque: true,
           ),
         ),
       ),
     );
+  }
+
+  bool _pluginMessageActionRunning = false;
+
+  Future<List<({TidePluginPackage pack, PluginMessageAction action})>>
+  _pluginMessageActions(Map<String, dynamic> message) async {
+    final botId = _bot['id']?.toString();
+    if (botId == null ||
+        botId.isEmpty ||
+        PluginMessageAction.payload(message) == null) {
+      return const [];
+    }
+    try {
+      return await PluginService.instance.messageActions(botId);
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<void> _choosePluginMessageAction(
+    Map<String, dynamic> message,
+    List<({TidePluginPackage pack, PluginMessageAction action})> actions,
+  ) async {
+    if (!mounted || _pluginMessageActionRunning) return;
+    final botId = _bot['id']?.toString();
+    if (botId == null || botId.isEmpty) return;
+    _pluginMessageActionRunning = true;
+    try {
+      final index = await showTideSheet<int>(
+        context: context,
+        child: Builder(
+          builder: (ctx) => ListView.builder(
+            itemCount: actions.length + 1,
+            itemBuilder: (_, i) {
+              if (i == 0) {
+                return const ListTile(
+                  title: Text('插件操作'),
+                  subtitle: Text('仅将所选消息的文本交给你选择的插件'),
+                );
+              }
+              final item = actions[i - 1];
+              return ListTile(
+                leading: const Icon(Icons.extension_outlined),
+                title: Text(item.action.label),
+                subtitle: Text(item.pack.name),
+                onTap: () => Navigator.pop(ctx, i - 1),
+              ).withTidePress;
+            },
+          ),
+        ),
+      );
+      if (index == null || !mounted || _bot['id']?.toString() != botId) return;
+      final selected = actions[index];
+      GlobalNotice.show('正在执行${selected.action.label}…');
+      final result = await PluginService.instance.runMessageAction(
+        selected.pack,
+        selected.action.id,
+        botId,
+        message,
+      );
+      if (!mounted || _bot['id']?.toString() != botId) return;
+      if (result == null || result.isEmpty) {
+        GlobalNotice.show('插件操作已完成');
+      } else {
+        await showTideDialog<void>(
+          context: context,
+          builder: (ctx) => TideDialogSurface(
+            maxHeightFactor: .65,
+            title: Text(selected.action.label),
+            content: SingleChildScrollView(child: SelectableText(result)),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: Text(
+                  '关闭',
+                  style: TextStyle(color: TideTheme.of(ctx).primary),
+                ),
+              ),
+            ],
+          ),
+        );
+      }
+    } catch (_) {
+      if (mounted) GlobalNotice.show('插件操作失败，请重试');
+    } finally {
+      _pluginMessageActionRunning = false;
+    }
+  }
+
+  Future<void> _replyFooterMenu(
+    BuildContext anchor,
+    Map<String, dynamic> message,
+    String display,
+    int index,
+  ) async {
+    final messageId = message['id']?.toString();
+    final botId = _bot['id']?.toString();
+    if (messageId == null || botId == null) return;
+    TideHaptics.tap();
+    final action = await showTidePopover<String>(
+      context: anchor,
+      preferAbove: true,
+      width: 156,
+      builder: (_) => const TidePopoverItem(
+        icon: Icons.delete_outline_rounded,
+        label: '删除页脚',
+        value: 'delete',
+      ),
+    );
+    if (!mounted || action != 'delete') return;
+    try {
+      await DBManager().deleteReplyFooter(
+        botId: botId,
+        messageId: messageId,
+        expectedDisplay: display,
+        footerIndex: index,
+      );
+    } catch (error) {
+      AppLogService.instance.add('ERROR', '删除回复页脚失败：$error');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('删除页脚失败，请重试')),
+        );
+      }
+    }
   }
 
   // ========== 长按消息 ==========
@@ -4284,10 +4261,12 @@ class _ChatRoomPageState extends State<ChatRoomPage>
     final retry =
         msg['role'] == 'user' &&
         msg['error_log']?.toString().isNotEmpty == true;
+    final actions = await _pluginMessageActions(msg);
+    if (!mounted || !anchor.mounted) return;
     final action = await showTidePopover<String>(
       context: anchor,
       preferAbove: true,
-      width: retry ? 192 : 128,
+      width: 64.0 * (2 + (retry ? 1 : 0) + (actions.isEmpty ? 0 : 1)),
       backgroundColor: const Color(0xFF4C4C4C),
       radius: 7,
       builder: (menuContext) => Row(
@@ -4295,10 +4274,12 @@ class _ChatRoomPageState extends State<ChatRoomPage>
           for (final item in [
             (id: 'copy', label: '复制', icon: Icons.copy_outlined),
             if (retry) (id: 'retry', label: '重发', icon: Icons.refresh),
+            if (actions.isNotEmpty)
+              (id: 'plugin', label: '插件', icon: Icons.extension_outlined),
             (id: 'delete', label: '删除', icon: Icons.delete_outline),
           ])
             Expanded(
-              child: InkWell(
+              child: TideInkButton(
                 onTap: () => Navigator.pop(menuContext, item.id),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 8),
@@ -4327,6 +4308,8 @@ class _ChatRoomPageState extends State<ChatRoomPage>
       await Clipboard.setData(
         ClipboardData(text: msg['content']?.toString() ?? ''),
       );
+    } else if (action == 'plugin') {
+      await _choosePluginMessageAction(msg, actions);
     } else if (action == 'retry') {
       await _retryMessage(msg);
     } else if (action == 'delete') {
@@ -4340,7 +4323,10 @@ class _ChatRoomPageState extends State<ChatRoomPage>
     }
   }
 
-  void _msgLongPress(Map<String, dynamic> msg, {String? anchorMessageId}) {
+  Future<void> _msgLongPress(
+    Map<String, dynamic> msg, {
+    String? anchorMessageId,
+  }) async {
     if (TideTheme.of(context).isTelegram) {
       _telegramMessageMenu(msg, anchorMessageId: anchorMessageId);
       return;
@@ -4349,6 +4335,8 @@ class _ChatRoomPageState extends State<ChatRoomPage>
       _wechatMessageMenu(msg, anchorMessageId: anchorMessageId);
       return;
     }
+    final actions = await _pluginMessageActions(msg);
+    if (!mounted) return;
     final text = msg['content']?.toString() ?? '';
     showTideSheet(
       context: context,
@@ -4377,7 +4365,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                 Clipboard.setData(ClipboardData(text: text));
                 Navigator.pop(sheetContext);
               },
-            ),
+            ).withTidePress,
             if (msg['role'] == 'user' &&
                 msg['error_log']?.toString().isNotEmpty == true)
               ListTile(
@@ -4393,7 +4381,22 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                   Navigator.pop(sheetContext);
                   await _retryMessage(msg);
                 },
-              ),
+              ).withTidePress,
+            if (actions.isNotEmpty)
+              ListTile(
+                leading: Icon(
+                  Icons.extension_outlined,
+                  color: TideTheme.of(sheetContext).primary,
+                ),
+                title: const Text(
+                  '插件操作',
+                  style: TextStyle(fontFamily: 'TideFont'),
+                ),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  unawaited(_choosePluginMessageAction(msg, actions));
+                },
+              ).withTidePress,
             ListTile(
               leading: const Icon(
                 Icons.delete_outline_rounded,
@@ -4417,7 +4420,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                 }
                 if (sheetContext.mounted) Navigator.pop(sheetContext);
               },
-            ),
+            ).withTidePress,
           ],
         ),
       ),
@@ -4446,30 +4449,34 @@ class _ChatRoomPageState extends State<ChatRoomPage>
         ? '原消息'
         : (original['role'] == 'user' ? '你' : _bot['name']?.toString() ?? 'TA');
     final preview = missing ? '[原消息已删除]' : _replyPreview(original);
-    return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.only(bottom: 4),
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-      decoration: BoxDecoration(
-        color: isUser
-            ? Colors.white.withValues(alpha: 0.16)
-            : TideTheme.of(context).surfaceVariant,
-        borderRadius: BorderRadius.circular(10),
-        border: Border(
-          left: BorderSide(
-            color: isUser ? Colors.white70 : TideTheme.of(context).primary,
-            width: 3,
+    return tideAppearanceSurface(
+      context,
+      'card',
+      ChatLookCard(
+        width: double.infinity,
+        margin: const EdgeInsets.only(bottom: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+        decoration: BoxDecoration(
+          color: isUser
+              ? Colors.white.withValues(alpha: 0.16)
+              : TideTheme.of(context).surfaceVariant,
+          borderRadius: BorderRadius.circular(10),
+          border: Border(
+            left: BorderSide(
+              color: isUser ? Colors.white70 : TideTheme.of(context).primary,
+              width: 3,
+            ),
           ),
         ),
-      ),
-      child: Text(
-        '$author：$preview',
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(
-          fontSize: 12,
-          color: isUser ? Colors.white : TideTheme.of(context).textWeak,
-          fontFamily: 'TideFont',
+        child: Text(
+          '$author：$preview',
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 12,
+            color: isUser ? Colors.white : TideTheme.of(context).textWeak,
+            fontFamily: 'TideFont',
+          ),
         ),
       ),
     );
@@ -4503,8 +4510,13 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                 ? const TelegramWallpaper()
                 : const DefaultChatBackground(),
           ),
-          if (theme.isQq || theme.isTelegram) ...[
-            Positioned.fill(child: _chatBody()),
+          if (theme.isQq || theme.isTelegram || _floatingChatHeader(theme)) ...[
+            Positioned.fill(
+              child: AnimatedBuilder(
+                animation: _emojiPanelCtrl,
+                builder: (_, _) => _chatBody(),
+              ),
+            ),
             if (theme.isTelegram)
               Positioned(
                 left: 0,
@@ -4527,9 +4539,26 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                 ),
               ),
 
-            Positioned(left: 0, right: 0, top: 0, child: _chatHeader()),
             Positioned(
-              top: MediaQuery.paddingOf(context).top + _qqHeaderHeight + 8,
+              left: 0,
+              right: 0,
+              top: 0,
+              child: _floatingChatHeader(theme)
+                  ? ThemeMeasuredSize(
+                      onChange: (size) {
+                        if (mounted &&
+                            (_glassHeaderHeight - size.height).abs() > .5) {
+                          setState(() => _glassHeaderHeight = size.height);
+                        }
+                      },
+                      child: _chatHeader(),
+                    )
+                  : _chatHeader(),
+            ),
+            Positioned(
+              top: _floatingChatHeader(theme)
+                  ? _glassHeaderHeight + 8
+                  : MediaQuery.paddingOf(context).top + _qqHeaderHeight + 8,
               left: 16,
               right: 16,
               child: IncomingCallBanner(botId: _bot['id']?.toString() ?? ''),
@@ -4617,109 +4646,115 @@ class _ChatRoomPageState extends State<ChatRoomPage>
         ? theme.globalBackground
         : null;
     _syncHeaderColor(path);
-    final background = _headerSample ?? theme.surfaceVariant;
-    final lightSurface = background.computeLuminance() > .45;
-    final foreground = lightSurface
-        ? const Color(0xFF24212A)
-        : const Color(0xFFF5F2F7);
+    final background =
+        theme.chatLook.color(ChatLookColor.header) ??
+        tideAppearanceFill(context, 'chat.header') ??
+        _headerSample ??
+        theme.surfaceVariant;
+    final lightSurface = chatLookLightHeader(theme, background);
+    final foreground = chatLookHeaderForeground(theme, background);
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle(
-        statusBarColor: background,
+        statusBarColor: _floatingChatHeader(theme)
+            ? Colors.transparent
+            : background,
         statusBarIconBrightness: lightSurface
             ? Brightness.dark
             : Brightness.light,
         statusBarBrightness: lightSurface ? Brightness.light : Brightness.dark,
       ),
-      child: Container(
-        decoration: BoxDecoration(
-          color: background,
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: .10),
-              blurRadius: 7,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
-        child: SafeArea(
-          bottom: false,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-            child: Row(
-              children: [
-                GestureDetector(
-                  onTap: () => Navigator.pop(context),
-                  child: Padding(
-                    padding: const EdgeInsets.all(8),
-                    child: Icon(
-                      Icons.arrow_back_ios_rounded,
-                      size: 20,
-                      color: foreground,
+      child: tideAppearanceSurface(
+        context,
+        'chat.header',
+        SkyTideChatHeaderSurface(
+          background: background,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final compact =
+                  theme.chatLook.affects(ChatLookPart.header) &&
+                  constraints.maxWidth < 290;
+              Widget action(
+                IconData icon,
+                VoidCallback onPressed,
+                Color color,
+              ) => IconButton(
+                constraints: compact
+                    ? const BoxConstraints.tightFor(width: 40, height: 48)
+                    : null,
+                padding: compact ? EdgeInsets.zero : null,
+                icon: Icon(icon, size: 20, color: color),
+                onPressed: onPressed,
+              );
+              return Row(
+                children: [
+                  TideTapGesture(
+                    onTap: () {
+                      TideHaptics.tap();
+                      Navigator.pop(context);
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: Icon(
+                        Icons.arrow_back_ios_rounded,
+                        size: 20,
+                        color: foreground,
+                      ),
                     ),
                   ),
-                ),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        _bot['name'] as String? ?? '',
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w700,
-                          fontFamily: 'TideFont',
-                          color: foreground,
-                        ),
-                      ),
-                      if (_typing)
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
                         Text(
-                          '正在输入中...',
+                          _bot['name'] as String? ?? '',
+                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: 11,
-                            color: theme.primary,
+                            fontSize: theme.chatLook.size(
+                              ChatLookMetric.headerTextSize,
+                            ),
+                            fontWeight: FontWeight.w700,
                             fontFamily: 'TideFont',
+                            color: foreground,
                           ),
                         ),
-                    ],
+                        if (_typing)
+                          Text(
+                            '正在输入中...',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: theme.primary,
+                              fontFamily: 'TideFont',
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
-                ),
-                IconButton(
-                  icon: Icon(
+                  action(
                     Icons.call_rounded,
-                    size: 20,
-                    color: theme.primary,
+                    _openCallPreparation,
+                    theme.primary,
                   ),
-                  onPressed: _openCallPreparation,
-                ),
-                IconButton(
-                  icon: Icon(
+                  action(
                     Icons.delete_outline_rounded,
-                    size: 20,
-                    color: foreground.withValues(alpha: .72),
+                    _showDeleteOptions,
+                    foreground.withValues(alpha: .72),
                   ),
-                  onPressed: _showDeleteOptions,
-                ),
-                IconButton(
-                  icon: Icon(
+                  action(
                     Icons.settings_rounded,
-                    size: 20,
-                    color: foreground.withValues(alpha: .72),
+                    _showModelSettings,
+                    foreground.withValues(alpha: .72),
                   ),
-                  onPressed: _showModelSettings,
-                ),
-                IconButton(
-                  icon: Icon(
+                  action(
                     Icons.menu_rounded,
-                    size: 20,
-                    color: foreground.withValues(alpha: .72),
+                    _showBotInfo,
+                    foreground.withValues(alpha: .72),
                   ),
-                  onPressed: _showBotInfo,
-                ),
-              ],
-            ),
+                ],
+              );
+            },
           ),
         ),
+        paintFill: false,
       ),
     );
   }
@@ -4735,68 +4770,79 @@ class _ChatRoomPageState extends State<ChatRoomPage>
         statusBarBrightness: theme.isDark ? Brightness.dark : Brightness.light,
       ),
       child: QqFrostedBar(
-        child: SafeArea(
-          bottom: false,
-          child: SizedBox(
-            height: _qqHeaderHeight,
-            child: Row(
-              children: [
-                IconButton(
-                  tooltip: '返回',
-                  onPressed: () => Navigator.pop(context),
-                  icon: Icon(
-                    Icons.arrow_back_ios_new,
-                    color: theme.textStrong,
-                    size: 20,
+        child: tideAppearanceSurface(
+          context,
+          'chat.header',
+          SafeArea(
+            bottom: false,
+            child: SizedBox(
+              height: _qqHeaderHeight,
+              child: Row(
+                children: [
+                  IconButton(
+                    tooltip: '返回',
+                    onPressed: () => Navigator.pop(context),
+                    icon: Icon(
+                      Icons.arrow_back_ios_new,
+                      color: theme.textStrong,
+                      size: 20,
+                    ),
                   ),
-                ),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(
-                        _bot['name']?.toString() ?? '',
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: theme.textStrong, fontSize: 17),
-                      ),
-                      if (_typing)
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
                         Text(
-                          '正在输入中...',
-                          style: TextStyle(color: theme.textWeak, fontSize: 11),
+                          _bot['name']?.toString() ?? '',
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: theme.textStrong,
+                            fontSize: 17,
+                          ),
                         ),
-                    ],
-                  ),
-                ),
-                IconButton(
-                  tooltip: '聊天设置',
-                  icon: Icon(Icons.more_horiz, color: theme.textStrong),
-                  onPressed: () {
-                    _inputFocus.unfocus();
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => QqChatSettingsPage(
-                          actions: [
-                            (
-                              title: '语音通话',
-                              onTap: () {
-                                _openCallPreparation();
-                              },
+                        if (_typing)
+                          Text(
+                            '正在输入中...',
+                            style: TextStyle(
+                              color: theme.textWeak,
+                              fontSize: 11,
                             ),
-                            (title: '聊天记录管理', onTap: _showDeleteOptions),
-                            (title: '模型设置', onTap: _showModelSettings),
-                            (title: '机器人信息', onTap: _showBotInfo),
-                          ],
+                          ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: '聊天设置',
+                    icon: Icon(Icons.more_horiz, color: theme.textStrong),
+                    onPressed: () {
+                      _inputFocus.unfocus();
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => QqChatSettingsPage(
+                            actions: [
+                              (
+                                title: '语音通话',
+                                onTap: () {
+                                  _openCallPreparation();
+                                },
+                              ),
+                              (title: '聊天记录管理', onTap: _showDeleteOptions),
+                              (title: '模型设置', onTap: _showModelSettings),
+                              (title: '机器人信息', onTap: _showBotInfo),
+                            ],
+                          ),
                         ),
-                      ),
-                    );
-                  },
-                ),
-                const SizedBox(width: 6),
-              ],
+                      );
+                    },
+                  ),
+                  const SizedBox(width: 6),
+                ],
+              ),
             ),
           ),
+          material: 'frosted',
         ),
       ),
     );
@@ -4833,100 +4879,109 @@ class _ChatRoomPageState extends State<ChatRoomPage>
       ),
     );
     return QqFrostedBar(
-      child: SafeArea(
-        top: false,
-        bottom: !_emojiPanelMounted,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 5, 12, 0),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (_pendingImages.isNotEmpty || _pendingDocuments.isNotEmpty)
-                _attachmentPreview(theme),
-              if (_pendingExpression != null) _pendingExpressionPreview(theme),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Expanded(
-                    child: Container(
-                      constraints: const BoxConstraints(minHeight: 34),
-                      decoration: BoxDecoration(
-                        color: theme.surface,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: TextField(
-                        contextMenuBuilder: androidTextContextMenu,
-                        focusNode: _inputFocus,
-                        controller: _msgC,
-                        minLines: 1,
-                        maxLines: 4,
-                        style: TextStyle(color: theme.textStrong, fontSize: 16),
-                        decoration: InputDecoration(
-                          filled: false,
-                          border: InputBorder.none,
-                          enabledBorder: InputBorder.none,
-                          focusedBorder: InputBorder.none,
-                          hintText: _isRecording
-                              ? '正在录音 $_recSecs 秒，再次点击结束'
-                              : '',
-                          hintStyle: TextStyle(
-                            fontSize: 12,
-                            color: theme.textWeak,
+      child: tideAppearanceSurface(
+        context,
+        'chat.input',
+        SafeArea(
+          top: false,
+          bottom: !_emojiPanelMounted,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 5, 12, 0),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (_pendingImages.isNotEmpty || _pendingDocuments.isNotEmpty)
+                  _attachmentPreview(theme),
+                if (_pendingExpression != null)
+                  _pendingExpressionPreview(theme),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Expanded(
+                      child: Container(
+                        constraints: const BoxConstraints(minHeight: 34),
+                        decoration: BoxDecoration(
+                          color: theme.surface,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: TextField(
+                          contextMenuBuilder: androidTextContextMenu,
+                          focusNode: _inputFocus,
+                          controller: _msgC,
+                          minLines: 1,
+                          maxLines: 4,
+                          style: TextStyle(
+                            color: theme.textStrong,
+                            fontSize: 16,
                           ),
-                          isDense: true,
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 6,
+                          decoration: InputDecoration(
+                            filled: false,
+                            border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                            hintText: _isRecording
+                                ? '正在录音 $_recSecs 秒，再次点击结束'
+                                : '',
+                            hintStyle: TextStyle(
+                              fontSize: 12,
+                              color: theme.textWeak,
+                            ),
+                            isDense: true,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 6,
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  FilledButton(
-                    onPressed: canSend ? _sendFromComposer : null,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: qqBlue,
-                      disabledBackgroundColor: qqBlue.withValues(alpha: .48),
-                      foregroundColor: Colors.white,
-                      disabledForegroundColor: Colors.white70,
-                      minimumSize: const Size(80, 34),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
+                    const SizedBox(width: 8),
+                    FilledButton(
+                      onPressed: canSend ? _sendFromComposer : null,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: qqBlue,
+                        disabledBackgroundColor: qqBlue.withValues(alpha: .48),
+                        foregroundColor: Colors.white,
+                        disabledForegroundColor: Colors.white70,
+                        minimumSize: const Size(80, 34),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
                       ),
+                      child: const Text('发送'),
                     ),
-                    child: const Text('发送'),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 2),
-              Row(
-                children: [
-                  tool(
-                    'mic',
-                    _isRecording ? '结束录音' : '录音',
-                    !_isRecording && _sendVoiceCooldown.isBlocked
-                        ? null
-                        : _toggleRec,
-                    active: _isRecording,
-                  ),
-                  tool('photo', '选择图片', () => _pickMediaSource('img')),
-                  tool('camera', '拍照', () => _pickMediaSource('camera')),
-                  tool('video', '上传视频', () => _pickMediaSource('video')),
-                  tool(
-                    'smile',
-                    '表情',
-                    _toggleEmojiPanel,
-                    active: _showEmojiPanel,
-                  ),
-                  tool('file', '上传文件', () => _pickMediaSource('file')),
-                ],
-              ),
-            ],
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Row(
+                  children: [
+                    tool(
+                      'mic',
+                      _isRecording ? '结束录音' : '录音',
+                      !_isRecording && _sendVoiceCooldown.isBlocked
+                          ? null
+                          : _toggleRec,
+                      active: _isRecording,
+                    ),
+                    tool('photo', '选择图片', () => _pickMediaSource('img')),
+                    tool('camera', '拍照', () => _pickMediaSource('camera')),
+                    tool('video', '上传视频', () => _pickMediaSource('video')),
+                    tool(
+                      'smile',
+                      '表情',
+                      _toggleEmojiPanel,
+                      active: _showEmojiPanel,
+                    ),
+                    tool('file', '上传文件', () => _pickMediaSource('file')),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
+        material: 'frosted',
       ),
     );
   }
@@ -4935,94 +4990,104 @@ class _ChatRoomPageState extends State<ChatRoomPage>
     final theme = TideTheme.of(context);
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle(
-        statusBarColor: theme.wechatBar,
+        statusBarColor:
+            (tideAppearanceFill(context, 'chat.header') ?? theme.wechatBar),
         statusBarIconBrightness: theme.isDark
             ? Brightness.light
             : Brightness.dark,
         statusBarBrightness: theme.isDark ? Brightness.dark : Brightness.light,
       ),
-      child: ColoredBox(
-        color: theme.wechatBar,
-        child: SafeArea(
-          bottom: false,
-          child: Container(
-            height: 56,
-            decoration: BoxDecoration(
-              border: Border(
-                bottom: BorderSide(color: theme.divider, width: .5),
+      child: tideAppearanceSurface(
+        context,
+        'chat.header',
+        ColoredBox(
+          color:
+              (tideAppearanceFill(context, 'chat.header') ?? theme.wechatBar),
+          child: SafeArea(
+            bottom: false,
+            child: Container(
+              height: 56,
+              decoration: BoxDecoration(
+                border: Border(
+                  bottom: BorderSide(color: theme.divider, width: .5),
+                ),
               ),
-            ),
-            child: Row(
-              children: [
-                SizedBox(
-                  width: 48,
-                  child: IconButton(
-                    tooltip: '返回',
-                    icon: Icon(
-                      Icons.arrow_back_ios_new,
-                      size: 22,
-                      color: theme.textStrong,
-                    ),
-                    onPressed: () => Navigator.pop(context),
-                  ),
-                ),
-                Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(
-                        _bot['name']?.toString() ?? '',
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                          color: theme.textStrong,
-                        ),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 48,
+                    child: IconButton(
+                      tooltip: '返回',
+                      icon: Icon(
+                        Icons.arrow_back_ios_new,
+                        size: 22,
+                        color: theme.textStrong,
                       ),
-                      if (_typing)
-                        Text(
-                          '正在输入中...',
-                          style: TextStyle(fontSize: 11, color: theme.textWeak),
-                        ),
-                    ],
-                  ),
-                ),
-                SizedBox(
-                  width: 48,
-                  child: IconButton(
-                    tooltip: '聊天信息',
-                    icon: Icon(
-                      Icons.more_horiz,
-                      color: theme.textStrong,
-                      size: 24,
+                      onPressed: () => Navigator.pop(context),
                     ),
-                    onPressed: () {
-                      _inputFocus.unfocus();
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => WechatChatInfoPage(
-                            actions: [
-                              (
-                                title: '语音通话',
-                                onTap: () {
-                                  _openCallPreparation();
-                                },
-                              ),
-                              (title: '聊天记录管理', onTap: _showDeleteOptions),
-                              (title: '模型设置', onTap: _showModelSettings),
-                              (title: '机器人信息', onTap: _showBotInfo),
-                            ],
+                  ),
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          _bot['name']?.toString() ?? '',
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                            color: theme.textStrong,
                           ),
                         ),
-                      );
-                    },
+                        if (_typing)
+                          Text(
+                            '正在输入中...',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: theme.textWeak,
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                  SizedBox(
+                    width: 48,
+                    child: IconButton(
+                      tooltip: '聊天信息',
+                      icon: Icon(
+                        Icons.more_horiz,
+                        color: theme.textStrong,
+                        size: 24,
+                      ),
+                      onPressed: () {
+                        _inputFocus.unfocus();
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => WechatChatInfoPage(
+                              actions: [
+                                (
+                                  title: '语音通话',
+                                  onTap: () {
+                                    _openCallPreparation();
+                                  },
+                                ),
+                                (title: '聊天记录管理', onTap: _showDeleteOptions),
+                                (title: '模型设置', onTap: _showModelSettings),
+                                (title: '机器人信息', onTap: _showBotInfo),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
+        paintFill: false,
       ),
     );
   }
@@ -5042,17 +5107,10 @@ class _ChatRoomPageState extends State<ChatRoomPage>
     final botId = _bot['id']?.toString() ?? '';
     if (botId.isEmpty) return;
 
-    // 这里只校验已选择的配置；当前没有实时 STT/TTS 运行时，
-    // 因而不会开始录音、转写或播放伪造的通话音频。
-    final prefs = await SharedPreferences.getInstance();
-    final hasStt =
-        (prefs.getString('stt_model_$botId') ??
-                (_bot['stt_model']?.toString() ?? ''))
-            .isNotEmpty;
-    final hasTts =
-        (prefs.getString('tts_model_$botId') ??
-                (_bot['tts_model']?.toString() ?? ''))
-            .isNotEmpty;
+    final bot = await DBManager().getBotById(botId);
+    if (bot == null) return;
+    final hasStt = bot['stt_model']?.toString().trim().isNotEmpty ?? false;
+    final hasTts = bot['tts_model']?.toString().trim().isNotEmpty ?? false;
 
     if (!mounted || !await AppPermissions.microphone(context) || !mounted) {
       return;
@@ -5061,7 +5119,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
     final callCard = await Navigator.of(context).push<Map<String, dynamic>>(
       MaterialPageRoute<Map<String, dynamic>>(
         builder: (_) => CallPage(
-          bot: _bot,
+          bot: bot,
           hasStt: hasStt,
           hasTts: hasTts,
           onOpenSettings: () {
@@ -5190,15 +5248,6 @@ class _ChatRoomPageState extends State<ChatRoomPage>
     );
   }
 
-  Widget _tideMessageAvatar(bool isUser) => Padding(
-    padding: const EdgeInsets.only(bottom: 4),
-    child: SkyTideAvatar(
-      name: isUser ? '我' : (_bot['name']?.toString() ?? 'SkyTide'),
-      path: isUser ? _userAvatar : _bot['avatar']?.toString(),
-      size: 28,
-    ),
-  );
-
   // Expansion belongs to this chat visit, never to the database or preferences.
   final Set<String> _expandedMediaGroups = {};
 
@@ -5278,7 +5327,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                   anchorMessageId: messages.first['id'].toString(),
                 );
               },
-            ),
+            ).withTidePress,
             ListTile(
               leading: const Icon(
                 Icons.delete_outline_rounded,
@@ -5302,7 +5351,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                   });
                 }
               },
-            ),
+            ).withTidePress,
           ],
         ),
       ),
@@ -5331,7 +5380,24 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                 'row_${rows[i].firstIndex}':
             i,
     };
-    return ListView.builder(
+    final chatTheme = TideTheme.of(context);
+    final look = chatTheme.chatLook;
+    final sideInset = look.size(ChatLookMetric.sideInset);
+    final hasLiveGlass =
+        chatTheme.useLiquidGlass ||
+        (!chatTheme.usesMessagingLayout &&
+            const [
+              ChatLookPart.bubble,
+              ChatLookPart.thought,
+              ChatLookPart.card,
+              ChatLookPart.voice,
+              ChatLookPart.file,
+            ].any(
+              (part) =>
+                  effectiveChatMaterial(chatTheme, part) ==
+                  ChatLookMaterial.liquid,
+            ));
+    final messages = ListView.builder(
       key: const PageStorageKey<String>('chat_messages'),
       controller: _scrollC,
       reverse: true,
@@ -5339,13 +5405,15 @@ class _ChatRoomPageState extends State<ChatRoomPage>
       // The composer already follows the keyboard. Reserve only the island
       // height plus a small gap so the last bubble sits just above it.
       padding: EdgeInsets.fromLTRB(
-        12,
-        (TideTheme.of(context).isQq || TideTheme.of(context).isTelegram)
+        sideInset,
+        _floatingChatHeader(chatTheme)
+            ? _glassHeaderHeight + 12
+            : (TideTheme.of(context).isQq || TideTheme.of(context).isTelegram)
             ? MediaQuery.paddingOf(context).top +
                   (TideTheme.of(context).isTelegram ? 74 : _qqHeaderHeight) +
                   12
             : 8,
-        12,
+        sideInset,
         TideTheme.of(context).usesMessagingLayout
             ? _wechatComposerHeight + 8
             : _inputBarHeight + (_emojiPanelHeight * _emojiPanelCtrl.value) + 8,
@@ -5376,11 +5444,69 @@ class _ChatRoomPageState extends State<ChatRoomPage>
         if (TideTheme.of(context).isTelegram) {
           child = _telegramMessageRow(messageIndex, child);
         }
+        final tail = _msgs[row.indexes.last];
+        final display = tail[ReplyDisplayMetadata.column];
+        final footers = ReplyDisplayMetadata.entries(display).toList();
+        if (tail['role'] == 'assistant' && display is String && footers.isNotEmpty) {
+          child = Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              child,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final entry in footers)
+                      Builder(
+                        key: ValueKey((
+                          entry.index,
+                          entry.card == null ? null : jsonEncode(entry.card!.json),
+                        )),
+                        builder: (anchor) => GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onLongPress: () =>
+                              _replyFooterMenu(anchor, tail, display, entry.index),
+                          child: switch (entry.card) {
+                            final ReplyFooterCard card => Padding(
+                                  padding: const EdgeInsets.symmetric(vertical: 3),
+                                  child: ChatReplyFooterCard(
+                                    card: card,
+                                    botId: _bot['id'].toString(),
+                                    scrollController: _scrollC,
+                                  ),
+                                ),
+                            null => Text(
+                                  entry.text!.text,
+                                  style: TextStyle(
+                                    color: replyFooterColor(entry.text!.color, chatTheme.textWeak),
+                                    fontSize: 11,
+                                    height: 1.4,
+                                    fontFamily: 'TideFont',
+                                  ),
+                                ),
+                          },
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          );
+        }
         return KeyedSubtree(
           key: ValueKey(messageId),
           child: IgnorePointer(ignoring: !_historyComplete, child: child),
         );
       },
+    );
+    // Android's stretch effect image-filters the whole viewport, isolating
+    // live backdrops from the wallpaper. Keep the platform scroll physics,
+    // but skip the overscroll decoration for lists that may contain glass.
+    final behavior = ScrollConfiguration.of(context);
+    return ScrollConfiguration(
+      behavior: hasLiveGlass ? behavior.copyWith(overscroll: false) : behavior,
+      child: messages,
     );
   }
 
@@ -5389,11 +5515,24 @@ class _ChatRoomPageState extends State<ChatRoomPage>
     final isUser = m['role'] == 'user';
     final type = m['type']?.toString() ?? 'text';
     final theme = TideTheme.of(context);
+    final look = theme.chatLook;
+    final width = MediaQuery.sizeOf(context).width;
+    final sideInset = look.size(ChatLookMetric.sideInset);
     final messageIndex = _msgs.length - 1 - i;
     final startsSenderGroup =
         messageIndex == 0 || _msgs[messageIndex - 1]['role'] != m['role'];
     final showTideAvatar =
-        !theme.usesMessagingLayout && _showChatAvatar && startsSenderGroup;
+        !theme.usesMessagingLayout &&
+        look.avatarVisibility.resolve(_showChatAvatar) &&
+        startsSenderGroup;
+    Widget withTideAvatar(Widget child) => showTideAvatar
+        ? SkyTideChatMessageAvatar(
+            name: isUser ? '我' : (_bot['name']?.toString() ?? 'SkyTide'),
+            path: isUser ? _userAvatar : _bot['avatar']?.toString(),
+            outgoing: isUser,
+            child: child,
+          )
+        : child;
 
     // 内心独白单独处理
     if (type == 'inner_thought') {
@@ -5409,13 +5548,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
           mainAxisAlignment: MainAxisAlignment.start,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (showTideAvatar) _tideMessageAvatar(isUser),
-                _buildInnerThoughtBubble(theme, m),
-              ],
-            ),
+            Flexible(child: withTideAvatar(_buildInnerThoughtBubble(theme, m))),
           ],
         ),
       );
@@ -5424,7 +5557,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
     // 语音通话卡片单独处理
     if (type == 'voice_call_card') {
       return Padding(
-        padding: const EdgeInsets.only(bottom: 8),
+        padding: EdgeInsets.only(bottom: look.size(ChatLookMetric.cardGap)),
         child: Row(
           mainAxisAlignment: isUser
               ? MainAxisAlignment.end
@@ -5470,9 +5603,6 @@ class _ChatRoomPageState extends State<ChatRoomPage>
         m['document_name']?.toString().trim().isNotEmpty == true
         ? m['document_name'].toString()
         : (documentPath?.split(Platform.pathSeparator).last ?? '文档');
-    final documentExt = documentName.contains('.')
-        ? documentName.split('.').last.toUpperCase()
-        : '文件';
     final isSticker = m['type'] == 'sticker';
     final isEmoji = m['type'] == 'emoji';
     // 表情包和固定 emoji 的 content 都是模型语义，绝不能作为正文显示。
@@ -5541,6 +5671,25 @@ class _ChatRoomPageState extends State<ChatRoomPage>
     final hasRetryFailure =
         m['retry_status'] == 'failed' ||
         m['error_log']?.toString().isNotEmpty == true;
+    Widget presentMessage(Widget body) => withTideAvatar(
+      _telegramContent(
+        m,
+        hasVisibleContent,
+        body,
+        index: messageIndex,
+        voice: hasAudio,
+        attachment:
+            hasDocument ||
+            hasImg ||
+            hasVideo ||
+            hasAudio ||
+            isEmoji ||
+            mediaGroup != null,
+        inlineStamp: telegramInlineStamp,
+        photoText: separateTelegramPhotoText ? buildMessageText() : null,
+      ),
+    );
+
     return GestureDetector(
       key: theme.isTelegram
           ? null
@@ -5592,7 +5741,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                                             0) >=
                                     300000)))
                       SizedBox(
-                        width: MediaQuery.sizeOf(context).width - 24,
+                        width: width - 2 * sideInset,
                         child: Padding(
                           padding: const EdgeInsets.only(top: 8, bottom: 16),
                           child: Center(
@@ -5630,7 +5779,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                             !isUser)
                           _wechatMessageAvatar(false),
                         if (isUser && hasRetryFailure)
-                          GestureDetector(
+                          TideTapGesture(
                             onTap: () => _showErrorDetails(m),
                             child: const Padding(
                               padding: EdgeInsets.only(top: 8, right: 6),
@@ -5655,7 +5804,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                                             )
                                       ? 3
                                       : 12)
-                                : 8,
+                                : look.size(ChatLookMetric.bubbleGap),
                           ),
                           constraints: BoxConstraints(
                             maxWidth: theme.usesMessagingLayout
@@ -5671,17 +5820,23 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                                             (theme.isQq ? .76 : .75),
                                       )
                                       .toDouble()
-                                : MediaQuery.sizeOf(context).width * .75,
+                                : chatLookMessageWidth(
+                                    look,
+                                    width,
+                                    reserved: isUser && hasRetryFailure
+                                        ? 28
+                                        : 0,
+                                    avatarSideWidth: showTideAvatar
+                                        ? chatLookAvatarSideWidth(look)
+                                        : 0,
+                                  ),
                           ),
-                          child: _telegramContent(
-                            m,
-                            hasVisibleContent,
+                          child: presentMessage(
                             Column(
                               crossAxisAlignment: isUser
                                   ? CrossAxisAlignment.end
                                   : CrossAxisAlignment.start,
                               children: [
-                                if (showTideAvatar) _tideMessageAvatar(isUser),
                                 if (mediaGroup != null)
                                   _buildMediaStack(mediaGroup),
                                 if (hasVideo && mediaGroup == null)
@@ -5698,7 +5853,9 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                                         color: TideTheme.of(context).border,
                                       ),
                                     ),
-                                  GestureDetector(
+                                  ChatFileBubble(
+                                    documentName: documentName,
+                                    isUser: isUser,
                                     onTap: () async {
                                       try {
                                         if (documentPath == null ||
@@ -5721,119 +5878,6 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                                         GlobalNotice.show('打开文件失败，请稍后重试');
                                       }
                                     },
-                                    child: Container(
-                                      margin: const EdgeInsets.only(bottom: 8),
-                                      padding: const EdgeInsets.all(12),
-                                      decoration: BoxDecoration(
-                                        color: isUser && !theme.isTelegram
-                                            ? theme.primary
-                                            : theme.buttonSecondary,
-                                        borderRadius: BorderRadius.circular(14),
-                                        border: Border.all(
-                                          color: isUser && !theme.isTelegram
-                                              ? Colors.white.withValues(
-                                                  alpha: .28,
-                                                )
-                                              : theme.border,
-                                        ),
-                                      ),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Container(
-                                            width: 38,
-                                            height: 42,
-                                            alignment: Alignment.center,
-                                            decoration: BoxDecoration(
-                                              color: isUser && !theme.isTelegram
-                                                  ? Colors.white.withValues(
-                                                      alpha: .18,
-                                                    )
-                                                  : TideTheme.of(context)
-                                                        .primary
-                                                        .withValues(alpha: .12),
-                                              borderRadius:
-                                                  BorderRadius.circular(9),
-                                            ),
-                                            child: Column(
-                                              mainAxisAlignment:
-                                                  MainAxisAlignment.center,
-                                              children: [
-                                                Icon(
-                                                  Icons
-                                                      .insert_drive_file_rounded,
-                                                  size: 20,
-                                                  color:
-                                                      isUser &&
-                                                          !theme.isTelegram
-                                                      ? Colors.white
-                                                      : TideTheme.of(
-                                                          context,
-                                                        ).primary,
-                                                ),
-                                                Text(
-                                                  documentExt,
-                                                  style: TextStyle(
-                                                    fontSize: 8,
-                                                    fontWeight: FontWeight.w700,
-                                                    color:
-                                                        isUser &&
-                                                            !theme.isTelegram
-                                                        ? Colors.white
-                                                        : TideTheme.of(
-                                                            context,
-                                                          ).primary,
-                                                    fontFamily: 'TideFont',
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                          const SizedBox(width: 10),
-                                          Flexible(
-                                            child: Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                Text(
-                                                  documentName,
-                                                  maxLines: 2,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                  style: TextStyle(
-                                                    fontWeight: FontWeight.w600,
-                                                    color:
-                                                        isUser &&
-                                                            !theme.isTelegram
-                                                        ? Colors.white
-                                                        : TideTheme.of(
-                                                            context,
-                                                          ).textStrong,
-                                                    fontFamily: 'TideFont',
-                                                  ),
-                                                ),
-                                                const SizedBox(height: 3),
-                                                Text(
-                                                  '文件附件 · 点击选择应用打开',
-                                                  style: TextStyle(
-                                                    fontSize: 11,
-                                                    color:
-                                                        isUser &&
-                                                            !theme.isTelegram
-                                                        ? Colors.white70
-                                                        : TideTheme.of(
-                                                            context,
-                                                          ).textWeak,
-                                                    fontFamily: 'TideFont',
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
                                   ),
                                 ],
                                 if (mediaGroup == null && hasImg && imageExists)
@@ -5841,14 +5885,28 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                                     padding:
                                         txt.isNotEmpty &&
                                             !separateTelegramPhotoText
-                                        ? const EdgeInsets.only(bottom: 8)
-                                        : EdgeInsets.zero,
+                                        ? EdgeInsets.only(
+                                            bottom: isSticker
+                                                ? 8
+                                                : look.size(
+                                                    ChatLookMetric.imageGap,
+                                                    8,
+                                                  ),
+                                          )
+                                        : isSticker
+                                        ? EdgeInsets.zero
+                                        : EdgeInsets.only(
+                                            bottom: look.size(
+                                              ChatLookMetric.imageGap,
+                                            ),
+                                          ),
                                     child: GestureDetector(
                                       onTap: () => _previewImg(imagePath),
-                                      child: ClipRRect(
-                                        borderRadius: BorderRadius.circular(12),
-                                        child: isSticker
-                                            ? SizedBox(
+                                      child: isSticker
+                                          ? ClipRRect(
+                                              borderRadius:
+                                                  BorderRadius.circular(12),
+                                              child: SizedBox(
                                                 width: 112,
                                                 height: 112,
                                                 child: _localStickerPreview(
@@ -5856,9 +5914,9 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                                                   fit: BoxFit.cover,
                                                   cacheWidth: 224,
                                                 ),
-                                              )
-                                            : ChatImage(path: imagePath),
-                                      ),
+                                              ),
+                                            )
+                                          : ChatImage(path: imagePath),
                                     ),
                                   )
                                 else if (mediaGroup == null &&
@@ -5969,19 +6027,6 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                                   ),
                               ],
                             ),
-                            index: _msgs.length - 1 - i,
-                            voice: hasAudio,
-                            attachment:
-                                hasDocument ||
-                                hasImg ||
-                                hasVideo ||
-                                hasAudio ||
-                                isEmoji ||
-                                mediaGroup != null,
-                            inlineStamp: telegramInlineStamp,
-                            photoText: separateTelegramPhotoText
-                                ? buildMessageText()
-                                : null,
                           ),
                         ),
                         if (theme.usesMessagingLayout &&
@@ -6175,18 +6220,20 @@ class _ChatRoomPageState extends State<ChatRoomPage>
 
   Widget _renderPlainText(String text, bool isUser, {Widget? stamp}) {
     final theme = TideTheme.of(context);
-    final baseStyle = TextStyle(
-      color: theme.isTelegram
-          ? theme.textStrong
-          : theme.isWechat
-          ? (theme.isDark && !isUser
+    final baseStyle = !theme.usesMessagingLayout
+        ? chatLookMessageStyle(theme, isUser)
+        : TextStyle(
+            color: theme.isTelegram
                 ? theme.textStrong
-                : const Color(0xFF111111))
-          : (isUser ? Colors.white : theme.textStrong),
-      fontSize: theme.isQq ? 14.5 : (theme.isWechat ? 15 : 14),
-      fontFamily: 'TideFont',
-      height: theme.usesMessagingLayout ? 1.4 : 1.5,
-    );
+                : theme.isWechat
+                ? (theme.isDark && !isUser
+                      ? theme.textStrong
+                      : const Color(0xFF111111))
+                : (isUser ? Colors.white : theme.textStrong),
+            fontSize: theme.isQq ? 14.5 : (theme.isWechat ? 15 : 14),
+            fontFamily: 'TideFont',
+            height: theme.usesMessagingLayout ? 1.4 : 1.5,
+          );
     final spans = <TextSpan>[];
     final reg = RegExp(r'\(.*?\)');
     final matches = _dimParentheticalText
@@ -6203,12 +6250,24 @@ class _ChatRoomPageState extends State<ChatRoomPage>
         TextSpan(
           text: text.substring(m.start, m.end),
           style: baseStyle.copyWith(
-            color: theme.isWechat
+            color:
+                !theme.usesMessagingLayout &&
+                    (theme.chatLook.affects(ChatLookPart.text) ||
+                        theme.chatLook.color(
+                              isUser
+                                  ? ChatLookColor.outgoing
+                                  : ChatLookColor.incoming,
+                            ) !=
+                            null)
+                ? baseStyle.color?.withValues(alpha: .68)
+                : theme.isWechat
                 ? baseStyle.color?.withValues(alpha: .65)
                 : (isUser
                       ? Colors.white.withValues(alpha: 0.6)
                       : theme.textWeak),
-            fontSize: 12,
+            fontSize: theme.chatLook.metric(ChatLookMetric.textSize) == null
+                ? 12
+                : baseStyle.fontSize! * 12 / 14,
             fontStyle: FontStyle.italic,
           ),
         ),
@@ -6255,19 +6314,14 @@ class _ChatRoomPageState extends State<ChatRoomPage>
         ),
       );
     }
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: isUser
-            ? TideTheme.of(context).primary
-            : TideTheme.of(context).bubbleAi,
-        borderRadius: BorderRadius.circular(16),
-      ),
+    return SkyTideChatBubble(
+      outgoing: isUser,
       child: RichText(
-        textHeightBehavior: const TextHeightBehavior(
-          applyHeightToFirstAscent: false,
-          applyHeightToLastDescent: false,
-        ),
+        textScaler: MediaQuery.textScalerOf(context),
+        textHeightBehavior:
+            theme.chatLook.metric(ChatLookMetric.textHeight) == null
+            ? chatLookLegacyTextHeight
+            : const TextHeightBehavior(),
         text: TextSpan(children: spans),
       ),
     );
@@ -6410,7 +6464,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                   child: Material(
                     color: Colors.black54,
                     shape: const CircleBorder(),
-                    child: InkWell(
+                    child: TideInkButton(
                       customBorder: const CircleBorder(),
                       onTap: () => setState(() {
                         _pendingImages.remove(path);
@@ -6456,7 +6510,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
             child: Material(
               color: Colors.black54,
               shape: const CircleBorder(),
-              child: InkWell(
+              child: TideInkButton(
                 customBorder: const CircleBorder(),
                 onTap: () => setState(() => _pendingExpression = null),
                 child: const Padding(
@@ -6483,7 +6537,16 @@ class _ChatRoomPageState extends State<ChatRoomPage>
     final composer = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _inputBar(),
+        wechat
+            ? _inputBar()
+            : ThemeMeasuredSize(
+                onChange: (size) {
+                  if (mounted && (_inputBarHeight - size.height).abs() > .5) {
+                    setState(() => _inputBarHeight = size.height);
+                  }
+                },
+                child: _inputBar(),
+              ),
         ClipRRect(
           borderRadius: TideTheme.of(context).isQq
               ? BorderRadius.zero
@@ -6547,11 +6610,6 @@ class _ChatRoomPageState extends State<ChatRoomPage>
     if (theme.isTelegram) return _telegramInputBar();
     if (theme.isQq) return _qqInputBar();
     if (theme.isWechat) return _wechatInputBar();
-    final hasSendContent =
-        _hasText ||
-        _pendingImages.isNotEmpty ||
-        _pendingDocuments.isNotEmpty ||
-        _pendingExpression != null;
     return SafeArea(
       top: false,
       minimum: const EdgeInsets.fromLTRB(12, 0, 12, 10),
@@ -6563,128 +6621,34 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                 curve: Curves.easeOutCubic,
               ),
             ),
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 54),
-          padding: const EdgeInsets.fromLTRB(6, 4, 6, 4),
-          decoration: BoxDecoration(
-            color: theme.surfaceVariant,
-            borderRadius: BorderRadius.circular(27),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (_pendingImages.isNotEmpty || _pendingDocuments.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(6, 4, 6, 6),
-                  child: _attachmentPreview(theme),
-                ),
-              if (_pendingExpression != null)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(6, 4, 6, 6),
-                  child: _pendingExpressionPreview(theme),
-                ),
-              Row(
-                children: [
-                  Builder(
-                    builder: (triggerContext) => IconButton(
-                      tooltip: '图片和文件',
-                      onPressed: () => _pickMedia(triggerContext),
-                      icon: Icon(
-                        Icons.add_rounded,
-                        size: 26,
-                        color: theme.iconMuted,
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    child: TextField(
-                      contextMenuBuilder: androidTextContextMenu,
-                      focusNode: _inputFocus,
-                      controller: _msgC,
-                      minLines: 1,
-                      maxLines: 4,
-                      textInputAction: TextInputAction.newline,
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontFamily: 'TideFont',
-                        color: theme.textStrong,
-                      ),
-                      decoration: InputDecoration(
-                        hintText: '发消息...',
-                        hintStyle: TextStyle(
-                          color: theme.textFaint,
-                          fontSize: 14,
-                          fontFamily: 'TideFont',
-                        ),
-                        border: InputBorder.none,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 4,
-                          vertical: 10,
-                        ),
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: _showEmojiPanel ? '收起表情' : '表情',
-                    onPressed: _toggleEmojiPanel,
-                    icon: Icon(
-                      _showEmojiPanel
-                          ? Icons.keyboard_arrow_down_rounded
-                          : Icons.emoji_emotions_outlined,
-                      size: 23,
-                      color: _showEmojiPanel ? theme.primary : theme.iconMuted,
-                    ),
-                  ),
-                  SizedBox(
-                    width: 44,
-                    height: 44,
-                    child: AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 180),
-                      transitionBuilder: (child, animation) => FadeTransition(
-                        opacity: animation,
-                        child: ScaleTransition(scale: animation, child: child),
-                      ),
-                      child: hasSendContent
-                          ? IconButton(
-                              key: const ValueKey('send'),
-                              tooltip: '发送',
-                              splashRadius: 22,
-                              onPressed: _sendFromComposer,
-                              icon: Container(
-                                width: 34,
-                                height: 34,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: theme.primary,
-                                ),
-                                child: const Icon(
-                                  Icons.arrow_upward_rounded,
-                                  size: 18,
-                                  color: Colors.white,
-                                ),
-                              ),
-                            )
-                          : IconButton(
-                              key: const ValueKey('record'),
-                              tooltip: _isRecording ? '结束录音' : '录音',
-                              onPressed:
-                                  !_isRecording && _sendVoiceCooldown.isBlocked
-                                  ? null
-                                  : _toggleRec,
-                              icon: Icon(
-                                Icons.mic_rounded,
-                                size: 22,
-                                color: _isRecording
-                                    ? Colors.red
-                                    : theme.iconMuted,
-                              ),
-                            ),
-                    ),
-                  ),
-                ],
+        child: SkyTideComposerIsland(
+          controller: _msgC,
+          focusNode: _inputFocus,
+          hasSendContent:
+              _hasText ||
+              _pendingImages.isNotEmpty ||
+              _pendingDocuments.isNotEmpty ||
+              _pendingExpression != null,
+          showEmojiPanel: _showEmojiPanel,
+          isRecording: _isRecording,
+          onAddAttachment: _pickMedia,
+          onToggleEmoji: _toggleEmojiPanel,
+          onSend: _sendFromComposer,
+          onRecord: !_isRecording && _sendVoiceCooldown.isBlocked
+              ? null
+              : _toggleRec,
+          previews: [
+            if (_pendingImages.isNotEmpty || _pendingDocuments.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(6, 4, 6, 6),
+                child: _attachmentPreview(theme),
               ),
-            ],
-          ),
+            if (_pendingExpression != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(6, 4, 6, 6),
+                child: _pendingExpressionPreview(theme),
+              ),
+          ],
         ),
       ),
     );
@@ -6697,137 +6661,146 @@ class _ChatRoomPageState extends State<ChatRoomPage>
         _pendingImages.isNotEmpty ||
         _pendingDocuments.isNotEmpty ||
         _pendingExpression != null;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.surfaceVariant,
-        border: Border(top: BorderSide(color: theme.divider, width: .5)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (_pendingImages.isNotEmpty || _pendingDocuments.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.all(6),
-                  child: _attachmentPreview(theme),
+    return tideAppearanceSurface(
+      context,
+      'chat.input',
+      DecoratedBox(
+        decoration: BoxDecoration(
+          color:
+              tideAppearanceFill(context, 'chat.input') ?? theme.surfaceVariant,
+          border: Border(top: BorderSide(color: theme.divider, width: .5)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (_pendingImages.isNotEmpty || _pendingDocuments.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.all(6),
+                    child: _attachmentPreview(theme),
+                  ),
+                if (_pendingExpression != null)
+                  Padding(
+                    padding: const EdgeInsets.all(6),
+                    child: _pendingExpressionPreview(theme),
+                  ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      constraints: const BoxConstraints(
+                        minWidth: 40,
+                        minHeight: 40,
+                      ),
+                      tooltip: _isRecording ? '结束录音' : '录音',
+                      onPressed: !_isRecording && _sendVoiceCooldown.isBlocked
+                          ? null
+                          : _toggleRec,
+                      icon: WechatIcon(
+                        kind: 'voice',
+                        size: 24,
+                        color: _isRecording ? Colors.red : theme.textStrong,
+                      ),
+                    ),
+                    Expanded(
+                      child: Container(
+                        constraints: const BoxConstraints(minHeight: 32),
+                        decoration: BoxDecoration(
+                          color: theme.surface,
+                          borderRadius: BorderRadius.circular(5),
+                        ),
+                        child: TextField(
+                          contextMenuBuilder: androidTextContextMenu,
+                          focusNode: _inputFocus,
+                          controller: _msgC,
+                          minLines: 1,
+                          maxLines: 4,
+                          textInputAction: TextInputAction.newline,
+                          style: TextStyle(
+                            fontSize: 15,
+                            color: theme.textStrong,
+                          ),
+                          decoration: InputDecoration(
+                            filled: false,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                            hintText: _isRecording
+                                ? '正在录音 $_recSecs 秒，点击左侧结束'
+                                : '',
+                            hintStyle: TextStyle(
+                              fontSize: 12,
+                              color: theme.textWeak,
+                            ),
+                            border: InputBorder.none,
+                            isDense: true,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 5,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      constraints: const BoxConstraints(
+                        minWidth: 40,
+                        minHeight: 40,
+                      ),
+                      tooltip: _showEmojiPanel ? '收起表情' : '表情',
+                      onPressed: _toggleEmojiPanel,
+                      icon: WechatIcon(
+                        kind: 'smile',
+                        size: 24,
+                        color: theme.textStrong,
+                      ),
+                    ),
+                    if (canSend)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 3, right: 4),
+                        child: TextButton(
+                          onPressed: _sendFromComposer,
+                          style: TextButton.styleFrom(
+                            backgroundColor: theme.primary,
+                            foregroundColor: Colors.white,
+                            minimumSize: const Size(52, 36),
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(5),
+                            ),
+                          ),
+                          child: const Text('发送'),
+                        ),
+                      )
+                    else
+                      TidePopoverAnchor(
+                        builder: (triggerContext) => IconButton(
+                          visualDensity: VisualDensity.compact,
+                          constraints: const BoxConstraints(
+                            minWidth: 40,
+                            minHeight: 40,
+                          ),
+                          tooltip: '图片和文件',
+                          onPressed: () => _pickMedia(triggerContext),
+                          icon: WechatIcon(
+                            kind: 'add',
+                            size: 24,
+                            color: theme.textStrong,
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
-              if (_pendingExpression != null)
-                Padding(
-                  padding: const EdgeInsets.all(6),
-                  child: _pendingExpressionPreview(theme),
-                ),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    constraints: const BoxConstraints(
-                      minWidth: 40,
-                      minHeight: 40,
-                    ),
-                    tooltip: _isRecording ? '结束录音' : '录音',
-                    onPressed: !_isRecording && _sendVoiceCooldown.isBlocked
-                        ? null
-                        : _toggleRec,
-                    icon: WechatIcon(
-                      kind: 'voice',
-                      size: 24,
-                      color: _isRecording ? Colors.red : theme.textStrong,
-                    ),
-                  ),
-                  Expanded(
-                    child: Container(
-                      constraints: const BoxConstraints(minHeight: 32),
-                      decoration: BoxDecoration(
-                        color: theme.surface,
-                        borderRadius: BorderRadius.circular(5),
-                      ),
-                      child: TextField(
-                        contextMenuBuilder: androidTextContextMenu,
-                        focusNode: _inputFocus,
-                        controller: _msgC,
-                        minLines: 1,
-                        maxLines: 4,
-                        textInputAction: TextInputAction.newline,
-                        style: TextStyle(fontSize: 15, color: theme.textStrong),
-                        decoration: InputDecoration(
-                          filled: false,
-                          enabledBorder: InputBorder.none,
-                          focusedBorder: InputBorder.none,
-                          hintText: _isRecording
-                              ? '正在录音 $_recSecs 秒，点击左侧结束'
-                              : '',
-                          hintStyle: TextStyle(
-                            fontSize: 12,
-                            color: theme.textWeak,
-                          ),
-                          border: InputBorder.none,
-                          isDense: true,
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 5,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    constraints: const BoxConstraints(
-                      minWidth: 40,
-                      minHeight: 40,
-                    ),
-                    tooltip: _showEmojiPanel ? '收起表情' : '表情',
-                    onPressed: _toggleEmojiPanel,
-                    icon: WechatIcon(
-                      kind: 'smile',
-                      size: 24,
-                      color: theme.textStrong,
-                    ),
-                  ),
-                  if (canSend)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 3, right: 4),
-                      child: TextButton(
-                        onPressed: _sendFromComposer,
-                        style: TextButton.styleFrom(
-                          backgroundColor: theme.primary,
-                          foregroundColor: Colors.white,
-                          minimumSize: const Size(52, 36),
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(5),
-                          ),
-                        ),
-                        child: const Text('发送'),
-                      ),
-                    )
-                  else
-                    Builder(
-                      builder: (triggerContext) => IconButton(
-                        visualDensity: VisualDensity.compact,
-                        constraints: const BoxConstraints(
-                          minWidth: 40,
-                          minHeight: 40,
-                        ),
-                        tooltip: '图片和文件',
-                        onPressed: () => _pickMedia(triggerContext),
-                        icon: WechatIcon(
-                          kind: 'add',
-                          size: 24,
-                          color: theme.textStrong,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
+      paintFill: false,
     );
   }
 
@@ -6894,7 +6867,7 @@ class _EmojiPanelTab extends StatelessWidget {
   Widget build(BuildContext context) => Material(
     color: selected ? primary.withValues(alpha: .14) : Colors.transparent,
     borderRadius: BorderRadius.circular(8),
-    child: InkWell(
+    child: TideInkButton(
       onTap: onTap,
       borderRadius: BorderRadius.circular(8),
       child: SizedBox(
@@ -6996,110 +6969,122 @@ class _SharedPostCardState extends State<_SharedPostCard> {
         (_feed?['image'] ?? payload['image_path'])?.toString() ?? '';
     final timestamp = (payload['timestamp'] as num?)?.toInt();
     final imageExists = imagePath.isNotEmpty && File(imagePath).existsSync();
-    final foreground = theme.isWechat
+    final baseForeground = theme.isWechat
         ? (isUser ? const Color(0xFF111111) : theme.textStrong)
         : (isUser ? Colors.white : theme.textStrong);
-    final muted = theme.isWechat
-        ? foreground.withValues(alpha: .65)
-        : (isUser ? Colors.white.withValues(alpha: 0.76) : theme.textWeak);
+    final foreground = chatLookCardText(theme, baseForeground);
+    final muted = chatLookCardText(
+      theme,
+      theme.isWechat
+          ? baseForeground.withValues(alpha: .65)
+          : (isUser ? Colors.white.withValues(alpha: 0.76) : theme.textWeak),
+      muted: true,
+    );
     return GestureDetector(
       onTap: _deleted ? null : _open,
-      child: Container(
-        width: 245,
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: theme.isWechat
-              ? (isUser ? theme.wechatOutgoing : theme.surface)
-              : (isUser
-                    ? theme.primary.withValues(alpha: 0.92)
-                    : theme.buttonSecondary),
-          borderRadius: BorderRadius.circular(theme.isWechat ? 5 : 16),
-        ),
-        child: _deleted
-            ? Text(
-                sharedPostDeletedUserCopy,
-                style: TextStyle(color: muted, fontFamily: 'TideFont'),
-              )
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.dynamic_feed_rounded,
-                        size: 17,
-                        color: foreground,
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          '分享的动态',
-                          style: TextStyle(
-                            color: foreground,
-                            fontWeight: FontWeight.w700,
-                            fontFamily: 'TideFont',
+      child: tideAppearanceSurface(
+        context,
+        'card.post',
+        ChatLookCard(
+          width: 245,
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: theme.isWechat
+                ? (isUser ? theme.wechatOutgoing : theme.surface)
+                : (isUser
+                      ? theme.primary.withValues(alpha: 0.92)
+                      : theme.buttonSecondary),
+            borderRadius: BorderRadius.circular(theme.isWechat ? 5 : 16),
+          ),
+          child: _deleted
+              ? Text(
+                  sharedPostDeletedUserCopy,
+                  style: TextStyle(color: muted, fontFamily: 'TideFont'),
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.dynamic_feed_rounded,
+                          size: 17,
+                          color: foreground,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            '分享的动态',
+                            style: TextStyle(
+                              color: foreground,
+                              fontWeight: FontWeight.w700,
+                              fontFamily: 'TideFont',
+                            ),
                           ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      (author == null || author.isEmpty) ? '匿名' : author,
+                      style: TextStyle(
+                        color: foreground,
+                        fontWeight: FontWeight.w600,
+                        fontFamily: 'TideFont',
+                      ),
+                    ),
+                    if (timestamp != null) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        fmtTime(timestamp),
+                        style: TextStyle(
+                          color: muted,
+                          fontSize: 11,
+                          fontFamily: 'TideFont',
                         ),
                       ),
                     ],
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    (author == null || author.isEmpty) ? '匿名' : author,
-                    style: TextStyle(
-                      color: foreground,
-                      fontWeight: FontWeight.w600,
-                      fontFamily: 'TideFont',
-                    ),
-                  ),
-                  if (timestamp != null) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      fmtTime(timestamp),
-                      style: TextStyle(
-                        color: muted,
-                        fontSize: 11,
-                        fontFamily: 'TideFont',
-                      ),
-                    ),
-                  ],
-                  if (content.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      content,
-                      style: TextStyle(
-                        color: foreground,
-                        height: 1.35,
-                        fontFamily: 'TideFont',
-                      ),
-                    ),
-                  ],
-                  if (imageExists) ...[
-                    const SizedBox(height: 10),
-                    GestureDetector(
-                      onTap: () => widget.onPreviewImage(imagePath),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(12),
-                        child: SizedBox(
-                          width: 144,
-                          height: 144,
-                          child: Image.file(File(imagePath), fit: BoxFit.cover),
+                    if (content.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        content,
+                        style: TextStyle(
+                          color: foreground,
+                          height: 1.35,
+                          fontFamily: 'TideFont',
                         ),
                       ),
-                    ),
-                  ] else if (imagePath.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      '图片已失效或不可访问',
-                      style: TextStyle(
-                        color: muted,
-                        fontSize: 12,
-                        fontFamily: 'TideFont',
+                    ],
+                    if (imageExists) ...[
+                      const SizedBox(height: 10),
+                      GestureDetector(
+                        onTap: () => widget.onPreviewImage(imagePath),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: SizedBox(
+                            width: 144,
+                            height: 144,
+                            child: Image.file(
+                              File(imagePath),
+                              fit: BoxFit.cover,
+                            ),
+                          ),
+                        ),
                       ),
-                    ),
+                    ] else if (imagePath.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        '图片已失效或不可访问',
+                        style: TextStyle(
+                          color: muted,
+                          fontSize: 12,
+                          fontFamily: 'TideFont',
+                        ),
+                      ),
+                    ],
                   ],
-                ],
-              ),
+                ),
+        ),
       ),
     );
   }

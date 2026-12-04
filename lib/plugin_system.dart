@@ -1,3 +1,4 @@
+import 'plugin_interface_theme.dart';
 import 'package:crypto/crypto.dart';
 import 'plugin_operation.dart';
 import 'dart:async';
@@ -8,9 +9,13 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'db.dart';
+import 'builtin_platform_editor.dart';
 import 'plugin_archive.dart';
 import 'plugin_coordinator.dart';
+import 'plugin_contract.dart';
+import 'plugin_conflicts.dart';
 import 'plugin_install_journal.dart';
+import 'plugin_launch_spec.dart';
 
 class TidePluginPackage {
   final Map<String, dynamic> manifest;
@@ -19,6 +24,7 @@ class TidePluginPackage {
   String get id => manifest['id'] as String;
   String get name => manifest['name'] as String;
   String get version => manifest['version'] as String;
+  bool get hasProgram => manifest['entry'] is String;
   String get entry => manifest['entry'] as String;
   bool get hasUi =>
       manifest['ui'] is Map &&
@@ -28,6 +34,9 @@ class TidePluginPackage {
 class PluginSystem {
   PluginSystem._();
   static final instance = PluginSystem._();
+  final _interfaceThemeChanges = StreamController<void>.broadcast();
+  Stream<void> get interfaceThemeChanges => _interfaceThemeChanges.stream;
+
   static const _secureStorage = FlutterSecureStorage();
   static final _validId = RegExp(
     r'^[a-z][a-z0-9_.-]{2,63}$',
@@ -50,8 +59,16 @@ class PluginSystem {
         await _recover(root);
         return work(root);
       });
-  Future<List<Map<String, dynamic>>> list() =>
-      _transaction((_) => DBManager().queryPlugins());
+  Future<List<Map<String, dynamic>>> list({bool includeBuiltIn = false}) =>
+      _transaction((_) async => [
+        if (includeBuiltIn) await BuiltinPlatformEditor.listRow(),
+        ...await _installedRows(),
+      ]);
+
+  Future<List<Map<String, dynamic>>> _installedRows() async =>
+      (await DBManager().queryPlugins())
+          .where((row) => !PluginContract.isBuiltIn(row['id'] as String))
+          .toList();
 
   late final _recovery = PluginInstallJournal(
     queryRows: () => DBManager().queryPlugins(),
@@ -98,10 +115,14 @@ class PluginSystem {
   Future<void> _journal(Directory root, Map<String, dynamic> record) =>
       _recovery.write(root, record);
 
-  Future<void> installZip(
+  Future<bool> installZip(
     String zipPath, {
     bool update = false,
     String? expectedId,
+    String? marketSource,
+    Future<void> Function()? beforeSwap,
+    Future<void> Function(TidePluginPackage)? verifyUpdate,
+    Future<void> Function()? stopCandidate,
     PluginOperation? operation,
   }) => _transaction((root) async {
     operation?.check();
@@ -112,7 +133,9 @@ class PluginSystem {
     final bytes = await file.readAsBytes();
     final archive = await _decodeArchive(bytes, operation);
     operation?.check();
-    final manifest = Map<String, dynamic>.from(archive.manifest);
+    final manifest = Map<String, dynamic>.from(archive.manifest)
+      ..remove(pluginLaunchEnabledOrderKey)
+      ..remove(pluginThemeOrderKey);
     manifest['_installedPackage'] = {
       'source': 'local',
       'sha256': sha256.convert(bytes).toString(),
@@ -122,8 +145,32 @@ class PluginSystem {
     if (expectedId != null && id != expectedId) {
       throw const FormatException('更新包 ID 与当前插件不一致');
     }
-    final rows = await DBManager().queryPlugins();
+    final rows = await _installedRows();
     final previous = rows.where((row) => row['id'] == id).firstOrNull;
+    final launch = pluginLaunchDeclaration(manifest) != null;
+    final enabled = update && previous?['enabled'] == 1;
+    if (enabled) PluginConflicts.check(manifest, rows);
+    final customTheme = _hasInterfaceTheme(manifest);
+    if (customTheme && enabled) {
+      final old = jsonDecode(previous!['manifest_json'] as String);
+      final order = _themeOrder(old);
+      manifest[pluginThemeOrderKey] = order > 0 ? order : _nextThemeOrder(rows);
+    }
+    if (launch && enabled) {
+      var order = _launchOrder(
+        jsonDecode(previous!['manifest_json'] as String),
+      );
+      if (order == 0) {
+        order = DateTime.now().microsecondsSinceEpoch;
+        for (final row in rows.where((row) => row['enabled'] == 1)) {
+          final other = _launchOrder(
+            jsonDecode(row['manifest_json'] as String),
+          );
+          if (other >= order) order = other + 1;
+        }
+      }
+      manifest[pluginLaunchEnabledOrderKey] = order;
+    }
     final target = Directory(p.join(root.path, id));
     final existed = await target.exists();
     if ((existed || previous != null) && !update) {
@@ -132,17 +179,22 @@ class PluginSystem {
     if (update && (previous == null || !existed)) {
       throw StateError('待更新插件不存在或文件缺失');
     }
-    if (update) await PluginCoordinator.invalidate(id);
     final staging = await root.createTemp('$id.installing-');
     final backupName = '${p.basename(staging.path)}.backup';
     var journaled = false;
     var committed = false;
+    var checkingCandidate = false;
     try {
       for (final entry in archive.files.entries) {
         operation?.check();
         final out = File(p.join(staging.path, entry.key));
         await out.parent.create(recursive: true);
         await out.writeAsBytes(entry.value, flush: true);
+      }
+      operation?.check();
+      if (update) {
+        await beforeSwap?.call();
+        await PluginCoordinator.invalidate(id);
       }
       operation?.beginCommit();
       final marker = DateTime.now().microsecondsSinceEpoch;
@@ -159,6 +211,14 @@ class PluginSystem {
       journaled = true;
       if (existed) await target.rename(p.join(root.path, backupName));
       await staging.rename(target.path);
+      if (enabled && verifyUpdate != null) {
+        // Keep the old DB marker until activation succeeds so recovery restores
+        // the old directory after a crash or a cancelled candidate startup.
+        operation?.endCommit();
+        checkingCandidate = true;
+        await verifyUpdate(TidePluginPackage(manifest, target));
+        operation?.beginCommit();
+      }
       await DBManager().savePlugin({
         'id': id,
         'name': manifest['name'],
@@ -166,17 +226,28 @@ class PluginSystem {
         'description': manifest['description'] ?? '',
         'author': manifest['author'] ?? '',
         'manifest_json': encodedManifest,
-        'enabled': 0,
+        'enabled': enabled ? 1 : 0,
         'updated_at': marker,
-      });
+      }, marketSource: marketSource);
       committed = true;
+      if (customTheme ||
+          (previous != null &&
+              _hasInterfaceTheme(
+                jsonDecode(previous['manifest_json'] as String),
+              ))) {
+        _interfaceThemeChanges.add(null);
+      }
       // Retain a committed journal if backup cleanup fails.
       try {
         await _recover(root);
       } catch (_) {}
     } catch (_) {
       if (journaled && !committed) {
-        await _recover(root);
+        try {
+          if (checkingCandidate && stopCandidate != null) await stopCandidate();
+        } finally {
+          await _recover(root);
+        }
       } else if (!journaled && await staging.exists()) {
         await staging.delete(recursive: true);
       }
@@ -184,19 +255,141 @@ class PluginSystem {
     } finally {
       operation?.endCommit();
     }
+    return launch;
   });
 
-  Future<void> setEnabled(String id, bool enabled) => _transaction((_) async {
+  static int _launchOrder(Object? manifest) {
+    final value = manifest is Map
+        ? manifest[pluginLaunchEnabledOrderKey]
+        : null;
+    return value is int && value > 0 ? value : 0;
+  }
+
+  static bool _hasInterfaceTheme(Map<String, dynamic> manifest) {
+    final appearance = manifest['appearance'];
+    return appearance is Map && appearance.containsKey('interfaceTheme');
+  }
+
+  static int _themeOrder(Map<String, dynamic> manifest) {
+    final order = manifest[pluginThemeOrderKey];
+    return order is int && order > 0 ? order : 0;
+  }
+
+  static int _nextThemeOrder(List<Map<String, dynamic>> rows) {
+    var order = DateTime.now().microsecondsSinceEpoch;
+    for (final row in rows.where((row) => row['enabled'] == 1)) {
+      final previous = _themeOrder(jsonDecode(row['manifest_json'] as String));
+      if (previous >= order) order = previous + 1;
+    }
+    return order;
+  }
+
+  Future<TidePluginPackage?> interfaceThemePackage() => _transaction((
+    root,
+  ) async {
+    final rows = await _installedRows();
+    TidePluginPackage? selected;
+    var order = -1;
+    for (final row in rows.where((row) => row['enabled'] == 1)) {
+      final manifest =
+          jsonDecode(row['manifest_json'] as String) as Map<String, dynamic>;
+      if (!_hasInterfaceTheme(manifest)) continue;
+      final id = row['id'] as String;
+      _checkId(id);
+      final candidate = _themeOrder(manifest);
+      if (candidate > order ||
+          (candidate == order && id.compareTo(selected!.id) < 0)) {
+        final directory = Directory(p.join(root.path, id));
+        if (!await directory.exists()) continue;
+        selected = TidePluginPackage(manifest, directory);
+        order = candidate;
+      }
+    }
+    return selected;
+  });
+
+  Future<TidePluginPackage?> launchAnimationPackage() => _transaction((
+    root,
+  ) async {
+    final rows = await _installedRows();
+    TidePluginPackage? selected;
+    var selectedOrder = -1;
+    for (final row in rows) {
+      if (row['enabled'] != 1) continue;
+      final manifest =
+          jsonDecode(row['manifest_json'] as String) as Map<String, dynamic>;
+      if (pluginLaunchDeclaration(manifest) == null) continue;
+      final id = row['id'] as String;
+      _checkId(id);
+      final order = _launchOrder(manifest);
+      if (selected == null ||
+          order > selectedOrder ||
+          (order == selectedOrder && id.compareTo(selected.id) < 0)) {
+        selected = TidePluginPackage(
+          manifest,
+          Directory(p.join(root.path, id)),
+        );
+        selectedOrder = order;
+      }
+    }
+    return selected;
+  });
+
+  Future<void> setEnabled(String id, bool enabled) =>
+      PluginContract.isBuiltIn(id)
+      ? BuiltinPlatformEditor.setEnabled(enabled)
+      : _setExternalEnabled(id, enabled);
+
+  Future<void> _setExternalEnabled(String id, bool enabled) => _transaction((_) async {
     _checkId(id);
     if (!enabled) await PluginCoordinator.invalidate(id);
-    await DBManager().setPluginEnabled(id, enabled);
+    final db = DBManager();
+    final rows = await _installedRows();
+    final row = rows.where((row) => row['id'] == id).firstOrNull;
+    String? manifestJson;
+    var changesTheme = false;
+    if (row != null) {
+      final manifest =
+          jsonDecode(row['manifest_json'] as String) as Map<String, dynamic>;
+      if (enabled) PluginConflicts.check(manifest, rows);
+      if (pluginLaunchDeclaration(manifest) != null) {
+        if (!enabled) {
+          manifest.remove(pluginLaunchEnabledOrderKey);
+        } else if (_launchOrder(manifest) == 0) {
+          var order = DateTime.now().microsecondsSinceEpoch;
+          for (final other in rows.where((row) => row['enabled'] == 1)) {
+            final previous = _launchOrder(
+              jsonDecode(other['manifest_json'] as String),
+            );
+            if (previous >= order) order = previous + 1;
+          }
+          manifest[pluginLaunchEnabledOrderKey] = order;
+        }
+        manifestJson = jsonEncode(manifest);
+      }
+      if (_hasInterfaceTheme(manifest)) {
+        changesTheme = true;
+        if (enabled && row['enabled'] != 1) {
+          manifest[pluginThemeOrderKey] = _nextThemeOrder(rows);
+        } else if (!enabled) {
+          manifest.remove(pluginThemeOrderKey);
+        }
+        manifestJson = jsonEncode(manifest);
+      }
+    }
+    await db.setPluginEnabled(id, enabled, manifestJson: manifestJson);
+    if (changesTheme) _interfaceThemeChanges.add(null);
   });
-  Future<void> delete(String id) => _transaction((root) async {
+  Future<void> delete(String id) async {
     _checkId(id);
-    await PluginCoordinator.invalidate(id);
-    await _journal(root, {'op': 'delete', 'id': id});
-    await _recover(root);
-  });
+    PluginContract.requireExternalPackage(id);
+    await _transaction((root) async {
+      await PluginCoordinator.invalidate(id);
+      await _journal(root, {'op': 'delete', 'id': id});
+      await _recover(root);
+      _interfaceThemeChanges.add(null);
+    });
+  }
   String _configKey(String id) => 'plugin_config_$id';
   Future<void> saveConfig(String id, Map<String, dynamic> values) =>
       _transaction((_) async {
@@ -218,7 +411,9 @@ class PluginSystem {
     final id = row['id'] as String;
     _checkId(id);
     return TidePluginPackage(
-      jsonDecode(row['manifest_json'] as String) as Map<String, dynamic>,
+      PluginContract.isBuiltIn(id)
+          ? BuiltinPlatformEditor.manifest
+          : jsonDecode(row['manifest_json'] as String) as Map<String, dynamic>,
       Directory(p.join((await _root).path, id)),
     );
   }

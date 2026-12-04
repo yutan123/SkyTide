@@ -1,6 +1,7 @@
 // SkyTide JavaScript SDK, API version 1.
 (() => {
   'use strict';
+  const messageActions = new Map();
   const tools = new Map(), workers = new Map(), commands = new Map(), events = new Map(), pending = new Map();
   let sequence = 0;
   const send = (channel, data) => sendMessage(channel, JSON.stringify(data));
@@ -33,12 +34,47 @@
       return rpc(method, {...options, contextToken: token});
     };
     return Object.freeze({
+      sleep: async ms => {
+        if (!Number.isSafeInteger(ms) || ms < 1) throw new Error('sleep requires a positive integer in milliseconds');
+        // Keep each host RPC within its normal deadline without capping
+        // the total asynchronous wait for a reply interceptor.
+        let remaining = ms;
+        while (remaining > 0) {
+          const chunk = Math.min(remaining, 60000);
+          await call('runtime.sleep', {ms: chunk});
+          remaining -= chunk;
+        }
+      },
       chat: Object.freeze({
         getContext: () => call('chat.context'),
         getBotInfo: () => call('chat.getBotInfo'),
         getRecentMessages: (options = {}) => call('chat.getRecentMessages', options),
+        getReplyUsage: (options = {}) => call('chat.getReplyUsage', options),
+        getVitals: () => call('chat.getVitals'),
+        getEncounterDays: () => call('chat.getEncounterDays'),
+        getTodayQuote: () => call('chat.getTodayQuote'),
+        getTodayDiary: () => call('chat.getTodayDiary'),
         getUnreadCount: () => call('chat.getUnreadCount'),
         sendText: options => call('chat.sendText', options),
+        sendTextBatch: async messages => {
+          if (!Array.isArray(messages) || messages.length === 0) {
+            throw new Error('sendTextBatch requires a non-empty array');
+          }
+          const ids = new Set();
+          const batch = Array.from(messages, item => {
+            const {requestId, text} = item || {};
+            if (typeof requestId !== 'string' || !requestId.trim() || requestId.length > 128 ||
+                ids.has(requestId) || typeof text !== 'string' || !text.trim() || text.length > 16000) {
+              throw new Error('Invalid text or duplicate requestId in sendTextBatch');
+            }
+            ids.add(requestId);
+            return {requestId, text};
+          });
+          const receipts = [];
+          for (const message of batch) receipts.push(await call('chat.sendText', message));
+          return receipts;
+        },
+        scheduleText: options => call('chat.scheduleText', options),
         sendCard: options => call('chat.sendCard', options),
         storage: Object.freeze({
           get: key => call('botStorage.get', {key}),
@@ -116,6 +152,10 @@
   globalThis.tide = Object.freeze({
     apiVersion: 1,
     sleep: ms => rpc('runtime.sleep', {ms}),
+    registerMessageAction: (id, handler) => {
+      if (typeof id !== 'string' || typeof handler !== 'function' || messageActions.has(id)) throw new Error('Invalid or duplicate message action');
+      messageActions.set(id, handler);
+    },
     registerCommand: (name, handler) => {
       if (typeof name !== 'string' || typeof handler !== 'function' || commands.has(name)) throw new Error('Invalid or duplicate command');
       commands.set(name, handler);
@@ -139,11 +179,19 @@
       generate: options => rpc('ai.generate', options),
       cancel: requestId => rpc('ai.cancel', {requestId}),
     }),
-    capabilities: Object.freeze(['chat.read', 'chat.send', 'chat.files', 'media.download', 'invocation.context', 'modules.commonjs', 'resources.read', 'ui.web', 'events.chat', 'tasks', 'notifications', 'network.transfer', 'media.requestHeaders', 'network.originPatterns', 'files', 'network.files', 'media.process', 'schema.nested', 'config.ui', 'storage.large', 'tasks.recurring', 'workers', 'runtime.sleep', 'database', 'database.vector', 'ai', 'commands', 'events.priority', 'network.sockets', 'network.websocket', 'network.stream', 'network.binary', 'network.endpoints', 'crypto', 'auth.pkce', 'auth.oauth', 'credentials', 'background.send', 'background.generate', 'context.inject', 'context.prompts']),
+    platform: Object.freeze({
+      execute: (operation, args = {}) => rpc('platform.execute', { operation, arguments: args }),
+    }),
+    capabilities: Object.freeze(['chat.reply.intercept', 'chat.reply.footer', 'chat.reply.footer.card', 'chat.usage.read', 'chat.botData.read', 'chat.scheduleText', 'chat.read', 'chat.send', 'chat.files', 'media.download', 'invocation.context', 'modules.commonjs', 'resources.read', 'ui.web', 'events.chat', 'tasks', 'notifications', 'network.transfer', 'media.requestHeaders', 'network.originPatterns', 'files', 'network.files', 'media.process', 'schema.nested', 'config.ui', 'storage.large', 'tasks.recurring', 'workers', 'runtime.sleep', 'database', 'database.vector', 'ai', 'commands', 'chat.messageActions', 'events.priority', 'network.sockets', 'network.websocket', 'network.stream', 'network.binary', 'network.endpoints', 'crypto', 'auth.pkce', 'auth.oauth', 'credentials', 'background.send', 'background.generate', 'context.inject', 'context.prompts', 'platform.editor']),
     chat: Object.freeze({
       getContext: context => context.chat.getContext(),
       getBotInfo: context => context.chat.getBotInfo(),
       getRecentMessages: (context, options) => context.chat.getRecentMessages(options),
+      getReplyUsage: (context, options) => context.chat.getReplyUsage(options),
+      getVitals: (context) => context.chat.getVitals(),
+      getEncounterDays: (context) => context.chat.getEncounterDays(),
+      getTodayQuote: (context) => context.chat.getTodayQuote(),
+      getTodayDiary: (context) => context.chat.getTodayDiary(),
       getUnreadCount: context => context.chat.getUnreadCount(),
       sendText: (context, options) => context.chat.sendText(options),
       sendImage: (context, options) => context.chat.sendImage(options),
@@ -250,6 +298,19 @@
   });
   globalThis.__tideDispatch = (id, kind, name, payload) => {
     Promise.resolve().then(async () => {
+      if (kind === 'validateMessageActions') {
+        for (const id of payload) if (!messageActions.has(id)) throw new Error('Unregistered message action: ' + id);
+        for (const id of messageActions.keys()) if (!payload.includes(id)) throw new Error('Undeclared message action: ' + id);
+        return null;
+      }
+      if (kind === 'messageAction') {
+        const handler = messageActions.get(name);
+        if (!handler) throw new Error('Unregistered message action: ' + name);
+        const result = await handler(Object.freeze(payload));
+        if (result == null) return null;
+        if (typeof result !== 'string' || result.length > 8192) throw new Error('Invalid message action result');
+        return result;
+      }
       if (kind === 'validateCommands') {
         for (const name of payload) if (!commands.has(name)) throw new Error('Unregistered command: ' + name);
         for (const name of commands.keys()) if (!payload.includes(name)) throw new Error('Undeclared command: ' + name);
@@ -293,7 +354,16 @@
           recordAudio: (durationMs = 2000) => rpc('device.microphone', {durationMs, actionToken: deviceToken}),
         }),
       }) : baseContext;
-      let result = eventWrapped || deviceToken ? payload.payload : payload;
+      const eventPayload = eventWrapped || deviceToken ? payload.payload : payload;
+      if (name === 'chat.reply.footer') {
+        let footer = null;
+        for (const handler of events.get(name) || []) {
+          const next = await handler(Object.freeze({...eventPayload}), eventContext);
+          if (next !== undefined) footer = next;
+        }
+        return footer;
+      }
+      let result = eventPayload;
       for (const handler of events.get(name) || []) {
         const next = await handler(result, eventContext);
         if (next !== undefined) result = next;

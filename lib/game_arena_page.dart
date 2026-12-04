@@ -1,7 +1,10 @@
+import 'tide_glass_island.dart';
 import 'android_selection_menu.dart';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+
+import 'tide_button_feedback.dart';
 
 import 'ai.dart';
 import 'theme.dart';
@@ -263,7 +266,7 @@ class _GameArenaPageState extends State<GameArenaPage> {
             mainAxisSpacing: crossAxisCount == 3 ? 6 : 1,
             crossAxisSpacing: crossAxisCount == 3 ? 6 : 1,
           ),
-          itemBuilder: (_, index) => InkWell(
+          itemBuilder: (_, index) => TideInkButton(
             onTap: () => _placePiece(cells, index, mine, theirs),
             child: Container(
               decoration: BoxDecoration(
@@ -636,19 +639,23 @@ class _GameArenaPageState extends State<GameArenaPage> {
           runSpacing: 6,
           children: _pokerHand.map((card) {
             final selected = _pokerSelected.contains(card);
-            return FilterChip(
-              selected: selected,
-              onSelected: _pokerTurn != 'user' || _waitingForReply
-                  ? null
-                  : (value) => setState(() => value
-                      ? _pokerSelected.add(card)
-                      : _pokerSelected.remove(card)),
-              label: Text(card,
-                  style: TextStyle(
-                      fontFamily: 'TideFont',
-                      color: card.contains('♥') || card.contains('♦')
-                          ? Colors.red
-                          : theme.textStrong)),
+            final enabled = _pokerTurn == 'user' && !_waitingForReply;
+            return TidePressTarget(
+              enabled: enabled,
+              child: FilterChip(
+                selected: selected,
+                onSelected: enabled
+                    ? (value) => setState(() => value
+                        ? _pokerSelected.add(card)
+                        : _pokerSelected.remove(card))
+                    : null,
+                label: Text(card,
+                    style: TextStyle(
+                        fontFamily: 'TideFont',
+                        color: card.contains('♥') || card.contains('♦')
+                            ? Colors.red
+                            : theme.textStrong)),
+              ),
             );
           }).toList()),
       const SizedBox(height: 10),
@@ -717,22 +724,20 @@ class _GameArenaPageState extends State<GameArenaPage> {
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
     return TideBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: AppBar(
-          backgroundColor: Colors.transparent,
-          title: Text('${widget.game} · $_botName',
-              style: const TextStyle(fontFamily: 'TideFont')),
+      child: TideIslandScaffold(
+        header: tidePageHeader(
+          context,
+          title: '${widget.game} · $_botName',
           actions: [
             IconButton(
                 icon: const Icon(Icons.refresh_rounded), onPressed: _reset)
           ],
         ),
-        body: SafeArea(
+        body: (topInset) => SafeArea(
           child: Column(
             children: [
               Padding(
-                  padding: const EdgeInsets.all(18), child: _gameBody(theme)),
+                  padding: EdgeInsets.fromLTRB(18, topInset + 18, 18, 18), child: _gameBody(theme)),
               const Divider(),
               Expanded(
                 child: ListView.builder(

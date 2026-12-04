@@ -17,6 +17,9 @@ internal object PluginCoordination {
     private val locks = mutableMapOf<String, Lock>()
     private val generations = mutableMapOf<String, Long>()
     private val listeners = mutableMapOf<Any, (String, Long) -> Unit>()
+    private val lockScopes = setOf(
+        "storage", "chat", "plugin-reply-delivery", "plugin-generation", "plugin-tasks",
+    )
 
     fun attach(owner: Any, listener: (String, Long) -> Unit) {
         check(Looper.myLooper() == Looper.getMainLooper())
@@ -25,7 +28,11 @@ internal object PluginCoordination {
 
     fun acquire(owner: Any, key: String, ticket: String, result: MethodChannel.Result) {
         check(Looper.myLooper() == Looper.getMainLooper())
-        require(key == "lifecycle" || key.startsWith("storage:") || key.startsWith("chat:"))
+        // Host delivery and plugin tasks also coordinate between Flutter engines.
+        val separator = key.indexOf(':')
+        require(key == "lifecycle" || (separator > 0 && key.substring(0, separator) in lockScopes)) {
+            "Unsupported plugin coordination lock scope"
+        }
         val lock = locks.getOrPut(key) { Lock() }
         val waiter = Waiter(owner, ticket, result)
         if (lock.holder == null) {

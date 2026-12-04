@@ -3,6 +3,8 @@ import 'android_selection_menu.dart';
 import 'dart:io';
 import 'dart:ui';
 import 'package:flutter/material.dart';
+
+import 'tide_button_feedback.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:heif_converter/heif_converter.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -10,6 +12,7 @@ import 'db.dart';
 import 'ui_components.dart';
 import 'global_notice.dart';
 import 'theme.dart';
+import 'tide_glass_island.dart';
 
 class CreateBotPage extends StatefulWidget {
   final Map<String, dynamic>? editBot;
@@ -124,7 +127,11 @@ class _CreateBotPageState extends State<CreateBotPage> {
             child: Container(
                 decoration: BoxDecoration(
                     color: theme.surface
-                        .withValues(alpha: theme.isDark ? 0.88 : 0.72),
+                        .withValues(
+                          alpha: theme.hasGlobalBackground
+                              ? 0.92
+                              : (theme.isDark ? 0.88 : 0.72),
+                        ),
                     borderRadius: BorderRadius.circular(14),
                     border: Border.all(color: theme.border, width: 0.5)),
                 child: TextField(
@@ -138,7 +145,13 @@ class _CreateBotPageState extends State<CreateBotPage> {
                     decoration: InputDecoration(
                         hintText: hint,
                         hintStyle: TextStyle(
-                            color: theme.textFaint,
+                            color: theme.hasGlobalBackground
+                                ? (ThemeData.estimateBrightnessForColor(
+                                            theme.surface) ==
+                                        Brightness.dark
+                                    ? const Color(0xFFE0E5EF)
+                                    : const Color(0xFF39445A))
+                                : theme.textFaint,
                             fontSize: 14,
                             fontFamily: 'TideFont'),
                         contentPadding: const EdgeInsets.all(16),
@@ -148,10 +161,15 @@ class _CreateBotPageState extends State<CreateBotPage> {
   @override
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
+    final floatingAppBar = theme.usesMessagingLayout
+        ? null
+        : TideGlassIslandHeader(
+            title: _isEdit ? '编辑机器人' : '创建机器人',
+            onBack: () => Navigator.pop(context),
+          );
     return TideBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: AppBar(
+      child: TideIslandScaffold(
+        header: floatingAppBar ?? AppBar(
             title: Text(_isEdit ? '编辑机器人' : '创建机器人',
                 style: TextStyle(
                     fontWeight: FontWeight.w700,
@@ -159,12 +177,12 @@ class _CreateBotPageState extends State<CreateBotPage> {
                     fontSize: 18,
                     color: theme.textStrong)),
             centerTitle: true,
-            leading: GestureDetector(
+            leading: TideTapGesture(
                 onTap: () => Navigator.pop(context),
                 child: Icon(Icons.arrow_back_ios_rounded,
                     size: 20, color: theme.textStrong))),
-        body: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
+        body: (topInset) => SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(24, topInset + 24, 24, 24),
             child:
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               _label('名字'),
@@ -181,7 +199,7 @@ class _CreateBotPageState extends State<CreateBotPage> {
               const SizedBox(height: 20),
               _label('头像（可选）'),
               const SizedBox(height: 6),
-              GestureDetector(
+              TideTapGesture(
                   onTap: _pickAvatar,
                   child: Container(
                       width: 72,
