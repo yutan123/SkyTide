@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -8,6 +9,7 @@ import 'package:skytide/chat_look_page.dart';
 import 'package:skytide/chat_look_widgets.dart';
 import 'package:skytide/chat_room_components.dart';
 import 'package:skytide/db.dart';
+import 'package:skytide/reply_footer_card.dart';
 import 'package:skytide/theme.dart';
 import 'package:skytide/tide_liquid_glass.dart';
 import 'package:skytide/ui_chat_room.dart';
@@ -253,7 +255,7 @@ void main() {
     },
   );
 
-  testWidgets('reply footer renders once below the final segment', (
+  testWidgets('colored reply footer renders once and can be deleted independently', (
     tester,
   ) async {
     mockChatRoomAudioChannels();
@@ -275,7 +277,13 @@ void main() {
           'content': '第 ${i + 1} 段',
           'reply_group_id': 'footer-group',
           'timestamp': DateTime.now().millisecondsSinceEpoch + i,
-          if (i == 1) 'reply_display_json': '{"footers":["合计 50 Token"]}',
+          if (i == 1)
+            'reply_display_json':
+                '{"usage":{"totalTokens":50},"footers":["缓存未知",'
+                '{"type":"card","title":"原生卡片","width":190,"transparent":true},'
+                '{"text":"合计 50 Token","color":"#3978C5"},'
+                '{"type":"web","entry":"web/footer.html","pluginId":"missing.plugin",'
+                '"pluginVersion":"1.0.0","text":"Web 备用文字","width":190,"height":60}]}',
         }, publishEvent: false);
       }
       await tester.pumpWidget(
@@ -298,10 +306,59 @@ void main() {
     expect(first, findsOneWidget);
     expect(last, findsOneWidget);
     expect(footer, findsOneWidget);
+    expect(tester.widget<Text>(footer).style?.color, const Color(0xff3978c5));
+    final card = find.byType(ChatReplyFooterCard);
+    expect(card, findsNWidgets(2));
+    expect(tester.getSize(card.last), const Size(190, 60));
+    expect(
+      tester.getTopLeft(find.text('原生卡片')).dy,
+      lessThan(tester.getTopLeft(footer).dy),
+    );
+    expect(
+      tester.getTopLeft(find.text('Web 备用文字')).dy,
+      greaterThan(tester.getTopLeft(footer).dy),
+    );
     expect(
       tester.getTopLeft(footer).dy,
       greaterThan(tester.getBottomLeft(last).dy),
     );
+    await tester.longPress(footer);
+    await tester.pumpAndSettle();
+    await tester.runAsync(() async {
+      await tester.tap(find.text('删除页脚'));
+      for (var i = 0; i < 100 && footer.evaluate().isNotEmpty; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 15));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(
+        await DBManager().getMessageReplyUsage('footer-bot', 'footer-segment-0'),
+        {'totalTokens': 50},
+      );
+      final saved = await DBManager().getMessageById('footer-segment-1');
+      expect(
+        (jsonDecode(saved?['reply_display_json'] as String)['footers'] as List)
+            .map((item) => item is String ? item : item['type']),
+        ['缓存未知', 'card', 'web'],
+      );
+    });
+    await tester.pumpAndSettle();
+    expect(footer, findsNothing);
+    expect(find.text('缓存未知'), findsOneWidget);
+    expect(first, findsOneWidget);
+    expect(last, findsOneWidget);
+    final native = find.text('原生卡片');
+    await tester.longPress(native);
+    await tester.pumpAndSettle();
+    await tester.runAsync(() async {
+      await tester.tap(find.text('删除页脚'));
+      for (var i = 0; i < 100 && native.evaluate().isNotEmpty; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 15));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+    });
+    await tester.pumpAndSettle();
+    expect(native, findsNothing);
+    expect(find.text('Web 备用文字'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     // Drain the room's queued SQLite reads (including the call banner) before
     // the bridge tear-down closes the database and its worker.

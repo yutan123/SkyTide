@@ -16,9 +16,10 @@ class PluginCoordinator {
   static final _localEpochs = <String, int>{};
   static final _listeners = <void Function(String, int)>{};
   static bool _bound = false;
-  static void listen(void Function(String, int) listener) {
+  static void Function() listen(void Function(String, int) listener) {
     _listeners.add(listener);
-    if (_bound || !Platform.isAndroid) return;
+    void remove() => _listeners.remove(listener);
+    if (_bound || !Platform.isAndroid) return remove;
     _bound = true;
     // Avoid retaining the zone of a lifecycle transaction in future callbacks.
     Zone.root.run(
@@ -31,6 +32,7 @@ class PluginCoordinator {
         }
       }),
     );
+    return remove;
   }
 
   static Future<T> locked<T>(String key, Future<T> Function() work) async {

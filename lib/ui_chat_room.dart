@@ -10,6 +10,7 @@ import 'chat_media_gallery.dart';
 import 'chat_media_stack.dart';
 import 'telegram_message_metadata.dart';
 import 'reply_display_metadata.dart';
+import 'reply_footer_card.dart';
 import 'telegram_attachment_sheet.dart';
 import 'telegram_theme_widgets.dart';
 import 'chat_header_color.dart';
@@ -583,7 +584,8 @@ class _ChatRoomPageState extends State<ChatRoomPage>
     if (row == null || id.isEmpty) return;
     // Persistence events arrive before sendMessage returns its final segments.
     // Foreground replies belong to the display queue until it finishes.
-    if (_loading && row['role'] == 'assistant') return;
+    final displayOnly = event.type == ChatEventType.replyDisplayUpdated;
+    if (_loading && row['role'] == 'assistant' && !displayOnly) return;
     final index = _msgs.indexWhere(
       (message) => message['id']?.toString() == id,
     );
@@ -598,6 +600,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
       }
       _msgs = normalizeChatMessages(_msgs);
     });
+    if (displayOnly) return;
     if (row['role'] == 'assistant') {
       unawaited(_markReadIfVisible());
     }
@@ -4209,6 +4212,44 @@ class _ChatRoomPageState extends State<ChatRoomPage>
     }
   }
 
+  Future<void> _replyFooterMenu(
+    BuildContext anchor,
+    Map<String, dynamic> message,
+    String display,
+    int index,
+  ) async {
+    final messageId = message['id']?.toString();
+    final botId = _bot['id']?.toString();
+    if (messageId == null || botId == null) return;
+    TideHaptics.tap();
+    final action = await showTidePopover<String>(
+      context: anchor,
+      preferAbove: true,
+      width: 156,
+      builder: (_) => const TidePopoverItem(
+        icon: Icons.delete_outline_rounded,
+        label: '删除页脚',
+        value: 'delete',
+      ),
+    );
+    if (!mounted || action != 'delete') return;
+    try {
+      await DBManager().deleteReplyFooter(
+        botId: botId,
+        messageId: messageId,
+        expectedDisplay: display,
+        footerIndex: index,
+      );
+    } catch (error) {
+      AppLogService.instance.add('ERROR', '删除回复页脚失败：$error');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('删除页脚失败，请重试')),
+        );
+      }
+    }
+  }
+
   // ========== 长按消息 ==========
   Future<void> _wechatMessageMenu(
     Map<String, dynamic> msg, {
@@ -5403,24 +5444,51 @@ class _ChatRoomPageState extends State<ChatRoomPage>
         if (TideTheme.of(context).isTelegram) {
           child = _telegramMessageRow(messageIndex, child);
         }
-        final footers = ReplyDisplayMetadata.footers(
-          _msgs[row.indexes.last][ReplyDisplayMetadata.column],
-        );
-        if (footers.isNotEmpty) {
+        final tail = _msgs[row.indexes.last];
+        final display = tail[ReplyDisplayMetadata.column];
+        final footers = ReplyDisplayMetadata.entries(display).toList();
+        if (tail['role'] == 'assistant' && display is String && footers.isNotEmpty) {
           child = Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               child,
               Padding(
                 padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
-                child: Text(
-                  footers.join('\n'),
-                  style: TextStyle(
-                    color: chatTheme.textWeak,
-                    fontSize: 11,
-                    height: 1.4,
-                    fontFamily: 'TideFont',
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final entry in footers)
+                      Builder(
+                        key: ValueKey((
+                          entry.index,
+                          entry.card == null ? null : jsonEncode(entry.card!.json),
+                        )),
+                        builder: (anchor) => GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onLongPress: () =>
+                              _replyFooterMenu(anchor, tail, display, entry.index),
+                          child: switch (entry.card) {
+                            final ReplyFooterCard card => Padding(
+                                  padding: const EdgeInsets.symmetric(vertical: 3),
+                                  child: ChatReplyFooterCard(
+                                    card: card,
+                                    botId: _bot['id'].toString(),
+                                    scrollController: _scrollC,
+                                  ),
+                                ),
+                            null => Text(
+                                  entry.text!.text,
+                                  style: TextStyle(
+                                    color: replyFooterColor(entry.text!.color, chatTheme.textWeak),
+                                    fontSize: 11,
+                                    height: 1.4,
+                                    fontFamily: 'TideFont',
+                                  ),
+                                ),
+                          },
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ],

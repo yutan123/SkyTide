@@ -38,7 +38,8 @@ dependencies:
   flutter_markdown_plus: 1.0.12
   liquid_glass_widgets: 0.30.2 # tide_live_glass.dart adapts this renderer version
   rive: ^0.13.0
-  webview_flutter: ^4.7.0
+  webview_flutter: ^4.14.1
+  webview_flutter_android: ^4.14.1
   # 6.x 的 Android 插件已声明 namespace，兼容 AGP 8+。
   record: ^6.1.1
   audioplayers: ^6.5.0

@@ -7,10 +7,13 @@ import 'plugin_package_files.dart';
 
 /// A page-scoped, loopback-only static server. It never executes plugin code.
 class PluginWebServer {
-  PluginWebServer(this.files, this.entry, this.check);
+  PluginWebServer(this.files, this.entry, this.check, {this.inlineDataJson});
   final PluginPackageFiles files;
   final String entry;
   final Future<void> Function() check;
+
+  /// Non-null for inline cards. They get data, never a native action bridge.
+  final String? inlineDataJson;
   HttpServer? _server;
   final _token = List.generate(
     24,
@@ -32,7 +35,8 @@ class PluginWebServer {
     '.ttf': 'font/ttf',
   };
   Uri get origin => Uri.parse('http://127.0.0.1:${_server!.port}');
-  Uri get url => origin.resolve('/$_token/${p.posix.basename(entry)}');
+  Uri get url =>
+      origin.replace(pathSegments: [_token, p.posix.basename(entry)]);
   bool allows(Uri uri) =>
       _server != null &&
       uri.origin == origin.origin &&
@@ -57,7 +61,16 @@ class PluginWebServer {
           request.response.statusCode = 415;
           return;
         }
-        var bytes = await files.read(path, maxBytes: 4 * 1024 * 1024);
+        final inline = inlineDataJson;
+        final isHtml = p.posix.extension(path).toLowerCase() == '.html';
+        if (inline != null && isHtml && path != entry) {
+          request.response.statusCode = 404;
+          return;
+        }
+        var bytes = await files.read(
+          path,
+          maxBytes: inline != null && isHtml ? 1024 * 1024 : 4 * 1024 * 1024,
+        );
         await check();
         request.response.headers
           ..set('Content-Type', type)
@@ -68,7 +81,7 @@ class PluginWebServer {
             'Content-Security-Policy',
             "sandbox allow-scripts; default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
           );
-        if (path.endsWith('.html')) {
+        if (path.endsWith('.html') || isHtml && inline != null) {
           final html = utf8.decode(bytes);
           final head = RegExp(
             r'<head(?:\s[^>]*)?>',
@@ -81,8 +94,12 @@ class PluginWebServer {
                 caseSensitive: false,
               ).firstMatch(html)?.end ??
               0;
+          final script = inline == null
+              ? bridge
+              : 'Object.defineProperty(window,"tideFooterData",{value:JSON.parse('
+                    '${jsonEncode(inline).replaceAll('<', r'\u003C').replaceAll('\u2028', r'\u2028').replaceAll('\u2029', r'\u2029')})});';
           bytes = utf8.encode(
-            '${html.substring(0, insertion)}<script>$bridge</script>${html.substring(insertion)}',
+            '${html.substring(0, insertion)}<script>$script</script>${html.substring(insertion)}',
           );
         }
         request.response.add(bytes);

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -24,7 +25,7 @@ class DailyLaunchAnimation extends StatefulWidget {
   });
 
   static const background = Colors.black;
-  static const duration = Duration(seconds: 3);
+  static const duration = Duration(milliseconds: 1440);
   static const systemUiStyle = SystemUiOverlayStyle(
     statusBarColor: Colors.transparent,
     systemNavigationBarColor: Colors.transparent,
@@ -41,6 +42,7 @@ class _DailyLaunchAnimationState extends State<DailyLaunchAnimation>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final AnimationController _controller;
   late bool _visible;
+  static final _noBlur = ui.ImageFilter.blur();
 
   String get _today {
     final now = DateTime.now();
@@ -115,7 +117,27 @@ class _DailyLaunchAnimationState extends State<DailyLaunchAnimation>
     return Stack(
       fit: StackFit.expand,
       children: [
-        widget.child,
+        AnimatedBuilder(
+          animation: _controller,
+          child: widget.child,
+          builder: (context, child) {
+            final t = _controller.value;
+            final blur = _visible && !reduced && t >= .38
+                ? 12 * (1 - _phase(t, .50, .94))
+                : 0.0;
+            return ImageFiltered(
+              enabled: blur > 0,
+              imageFilter: blur > 0
+                  ? ui.ImageFilter.blur(
+                      sigmaX: blur,
+                      sigmaY: blur,
+                      tileMode: TileMode.clamp,
+                    )
+                  : _noBlur,
+              child: child,
+            );
+          },
+        ),
         if (_visible)
           BlockSemantics(
             child: Semantics(
@@ -132,13 +154,10 @@ class _DailyLaunchAnimationState extends State<DailyLaunchAnimation>
                   child: AnimatedBuilder(
                     animation: _controller,
                     child: RepaintBoundary(
-                      key: const ValueKey('builtin-launch-stars'),
-                      child: ColoredBox(
-                        color: DailyLaunchAnimation.background,
-                        child: CustomPaint(
-                          painter: _ConstellationPainter(_controller, reduced),
-                          child: const SizedBox.expand(),
-                        ),
+                      key: const ValueKey('builtin-launch-slash'),
+                      child: CustomPaint(
+                        painter: _SlitOpeningPainter(_controller, reduced),
+                        child: const SizedBox.expand(),
                       ),
                     ),
                     builder: (context, scene) => Opacity(
@@ -161,232 +180,147 @@ double _phase(double t, double from, double to) =>
 
 double _curtainOpacity(double t, bool reduced) {
   if (reduced) return 1 - _phase(t, .35, 1);
-  // Keep the final stars visible while they are still lighting up.
+  // Fade out the last trace of the curtain.
   final fade = ((t - .94) / .06).clamp(0.0, 1.0);
   return 1 - fade * fade * fade;
 }
 
-typedef _Star = ({
-  Offset point,
-  double birth,
-  double phase,
-  double weight,
-  int? parent,
-});
-typedef _Link = ({int from, int to, double birth, bool cross});
-
-class _ConstellationPainter extends CustomPainter {
-  _ConstellationPainter(this.progress, this.reduced)
+class _SlitOpeningPainter extends CustomPainter {
+  _SlitOpeningPainter(this.progress, this.reduced)
     : super(repaint: reduced ? null : progress);
 
   final Animation<double> progress;
   final bool reduced;
 
-  static const _ice = Color(0xFFABDBFF);
-  static const _violet = Color(0xFFADADFF);
-  static const _white = Color(0xFFF1F8FF);
-  static final _network = _makeNetwork();
-  static const _shrinkStart = .50;
-  static const _shrinkEnd = .66;
-  static const _coreCount = 30;
-  static const _outerStart = 54;
-  static const _outerBirthStart = .70;
-  static const _lastBirth = .994;
-  static const _branchLead = .012;
-  static const _branchGrowth = .050;
-
-  static double _tailSpeed(double birth) =>
-      ((birth - .52) / (_lastBirth - .52)).clamp(0.0, 1.0);
-
-  // Evenly spaced star indices on an accelerating emission clock.
-  static double _outerBirth(double index) =>
-      _outerBirthStart +
-      (_lastBirth - _outerBirthStart) * (1 - math.pow(1 - index, 1.58));
-
-  static double _branchDuration(double birth) =>
-      _branchGrowth - .038 * _tailSpeed(birth);
-
-  static ({List<_Star> stars, List<_Link> links}) _makeNetwork() {
-    const count = 108;
-    final random = math.Random(77231);
-    final stars = <_Star>[];
-    final links = <_Link>[];
-    for (var i = 0; i < count; i++) {
-      // Keep the opening constellation, then grow in outward waves instead
-      // of putting new stars inside the same shrinking footprint.
-      final birth = switch (i) {
-        < _coreCount => .015 + .48 * (1 - math.pow(1 - i / _coreCount, 1.35)),
-        < _outerStart =>
-          .52 + .18 * (i - _coreCount) / (_outerStart - _coreCount),
-        _ => _outerBirth((i - _outerStart) / (count - _outerStart - 1)),
-      };
-      final angle = i * 2.399963 + (random.nextDouble() - .5) * .68;
-      final radius = i == 0
-          ? 0.0
-          : i < _coreCount
-          ? math.sqrt(i / (_coreCount - 1)) * (.77 + random.nextDouble() * .23)
-          : (i < _outerStart
-                    ? .70 + .35 * (i - _coreCount) / (_outerStart - _coreCount)
-                    : 1.05 +
-                          1.35 *
-                              (i - _outerStart) /
-                              (count - _outerStart - 1)) +
-                (random.nextDouble() - .5) * .24;
-      final point = Offset(math.cos(angle), math.sin(angle)) * radius;
-      int? parent;
-      if (i > 0) {
-        final neighbors = List<int>.generate(i, (j) => j)
-          ..sort(
-            (a, b) => (stars[a].point - point).distanceSquared.compareTo(
-              (stars[b].point - point).distanceSquared,
-            ),
-          );
-        parent = neighbors.first;
-        links.add((
-          from: parent,
-          to: i,
-          birth: birth - (i < _coreCount ? .027 : _branchLead),
-          cross: false,
-        ));
-        if (i > 7 && (i % 3 != 0)) {
-          final other = neighbors[1 + (i % 4 == 0 ? 1 : 0)];
-          links.add((
-            from: i.isEven ? i : other,
-            to: i.isEven ? other : i,
-            birth:
-                birth +
-                .008 +
-                random.nextDouble() * (i < _coreCount ? .045 : .020),
-            cross: true,
-          ));
-        }
-      }
-      stars.add((
-        point: point,
-        birth: birth,
-        phase: random.nextDouble() * math.pi * 2,
-        weight: .65 + random.nextDouble() * 1.05,
-        parent: i < _coreCount ? null : parent,
-      ));
-    }
-    return (stars: stars, links: links);
-  }
-
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
-    final t = reduced ? 1.0 : progress.value;
-    final compact = _phase(t, _shrinkStart, _shrinkEnd);
+    final bounds = Offset.zero & size;
+    final black = Paint()..color = DailyLaunchAnimation.background;
+    final t = progress.value;
+    if (reduced) {
+      canvas.drawRect(bounds, black);
+      return;
+    }
+
+    const angle = -.52;
     final center = size.center(Offset.zero);
-    final spread = size.shortestSide;
-    final settle = _phase(t, _shrinkEnd, .74);
-    final scale = 1 - .59 * compact + .04 * settle;
-    final acceleration = math.max(0.0, t - .43);
-    final surge = math.max(0.0, t - .55);
-    // Continuous clock: no pulse jumps as the pullback gives way to the rush.
-    final motion = t + 3.6 * acceleration * acceleration + 6 * surge * surge;
-
+    final reach =
+        (size.width * math.cos(angle) + size.height * math.sin(angle).abs()) /
+            2 +
+        24;
+    final normalReach =
+        (size.height * math.cos(angle) + size.width * math.sin(angle).abs()) /
+        2;
+    final opening = _phase(t, .38, .91);
+    final halfGap = (normalReach + 24) * opening;
     canvas.save();
+    canvas.clipRect(bounds);
     canvas.translate(center.dx, center.dy);
-    canvas.scale(scale);
-    final points = <Offset>[];
-    final drift = reduced ? 0.0 : 3 - 2.5 * compact;
-    final height = math.min(size.height * .42, spread * .75);
-    for (final star in _network.stars) {
-      final target = Offset(
-        star.point.dx * spread * .47 +
-            drift * math.sin(star.phase + motion * 7.2),
-        star.point.dy * height + drift * math.cos(star.phase + motion * 6.4),
-      );
-      final parent = star.parent;
-      final start = star.birth - _branchLead;
-      points.add(
-        parent == null || reduced
-            ? target
-            : Offset.lerp(
-                points[parent],
-                target,
-                _phase(t, start, start + _branchDuration(star.birth)),
-              )!,
-      );
+    canvas.rotate(angle);
+    final edge = normalReach + 32;
+    if (halfGap == 0) {
+      canvas.drawRect(Rect.fromLTRB(-reach, -edge, reach, edge), black);
+    } else {
+      canvas.drawRect(Rect.fromLTRB(-reach, -edge, reach, -halfGap), black);
+      canvas.drawRect(Rect.fromLTRB(-reach, halfGap, reach, edge), black);
     }
-    final line = Paint()..strokeCap = StrokeCap.round;
-    final dot = Paint();
 
-    for (var i = 0; i < _network.links.length; i++) {
-      final link = _network.links[i];
-      if (t <= link.birth) continue;
-      final branch = !link.cross && _network.stars[link.to].parent != null;
-      final late = link.birth >= _shrinkStart;
-      final growTime = late
-          ? (branch
-                ? _branchDuration(_network.stars[link.to].birth)
-                : .045 - .033 * _tailSpeed(link.birth))
-          : (link.cross ? .095 : .128);
-      final age = ((t - link.birth) / growTime).clamp(0.0, 1.0);
-      final a = points[link.from];
-      final b = points[link.to];
-      final head = branch
-          ? b
-          : Offset.lerp(a, b, Curves.easeOutCubic.transform(age))!;
-      final ink = link.cross ? _violet : _ice;
-      line
-        ..strokeWidth = (link.cross ? .85 : 1.15) + compact * 1.25
-        ..color = ink.withValues(
-          alpha:
-              (late ? (link.cross ? .41 : .67) : (link.cross ? .27 : .48)) *
-              (.72 + .28 * math.sin(i * 1.7 + motion * 13)),
+    // One diagonal spine, with opposite glass faces widening away from its
+    // pinched center. The faces travel together instead of drawing a stripe.
+    final slide = _phase(t, .015, .44);
+    final visibleReach = math.min(
+      size.width / (2 * math.cos(angle)),
+      size.height / (2 * math.sin(angle).abs()),
+    );
+    final travel = (reach + visibleReach + 18) * (slide - 1);
+    final strength = _phase(t, .035, .14) * (1 - _phase(t, .46, .82));
+    if (strength > 0) {
+      final wing = reach * (.29 + .18 * _phase(t, .22, .50));
+      final gap = halfGap * .96;
+      for (final direction in [-1.0, 1.0]) {
+        canvas.save();
+        canvas.translate(travel, direction * gap);
+        canvas.scale(direction, direction);
+        _drawFace(
+          canvas,
+          length: reach,
+          width: wing,
+          strength: strength,
+          cool: direction > 0,
+          opening: opening,
         );
-      canvas.drawLine(a, head, line);
-      if (reduced) continue;
-
-      // Let older pulses recede so the newly extending branches read clearly.
-      if (age == 1 && compact > .9 && i % 4 != 0) continue;
-      final travel = age < 1
-          ? age
-          : ((motion - link.birth) * (2.0 + .23 * (i % 6)) + i * .133) % 1;
-      if (age == 1 && travel > .48) continue;
-      final fraction = age < 1
-          ? (branch ? 1.0 : Curves.easeOutCubic.transform(age))
-          : travel / .48;
-      final pulse = Offset.lerp(a, b, fraction)!;
-      final trail = Offset.lerp(a, b, math.max(0, fraction - .29))!;
-      final energy = age < 1 ? .9 : math.sin(fraction * math.pi) * .73;
-      line
-        ..strokeWidth = 1.55 + compact * 1.75
-        ..color = ink.withValues(alpha: energy * .79);
-      canvas.drawLine(trail, pulse, line);
-      dot.color = _white.withValues(alpha: energy);
-      canvas.drawCircle(pulse, 1.55 + compact * 1.45, dot);
-    }
-
-    for (var i = 0; i < points.length; i++) {
-      final star = _network.stars[i];
-      final fade = _phase(
-        t,
-        star.birth,
-        star.birth +
-            (star.birth < _shrinkStart
-                ? .12
-                : .042 - .036 * _tailSpeed(star.birth)),
-      );
-      if (fade == 0) continue;
-      final twinkle = reduced
-          ? .9
-          : .78 + .22 * math.sin(star.phase + motion * (12 + i % 8));
-      final alpha = fade * twinkle;
-      final r = (star.weight + compact * 1.40) * (.72 + twinkle * .40);
-      dot.color = _ice.withValues(alpha: alpha * .13);
-      canvas.drawCircle(points[i], r * 3.1, dot);
-      dot.color = _ice.withValues(alpha: alpha * .32);
-      canvas.drawCircle(points[i], r * 1.65, dot);
-      dot.color = _white.withValues(alpha: alpha);
-      canvas.drawCircle(points[i], r, dot);
+        canvas.restore();
+      }
     }
     canvas.restore();
   }
 
+  static void _drawFace(
+    Canvas canvas, {
+    required double length,
+    required double width,
+    required double strength,
+    required bool cool,
+    required double opening,
+  }) {
+    final tint = cool ? const Color(0xFFA3BAFF) : const Color(0xFF99D6FF);
+    final bright = cool ? const Color(0xFFD7E6FF) : const Color(0xFFFFF1D8);
+    final tip = Offset(length, 0);
+    final face = Path()
+      ..lineTo(tip.dx, tip.dy)
+      ..lineTo(length * .96, width * .82)
+      ..quadraticBezierTo(length * .93, width, length * .85, width * .91)
+      ..cubicTo(length * .55, width * .62, length * .20, width * .27, 0, 0)
+      ..close();
+    final bounds = Rect.fromLTWH(0, 0, length, width);
+    canvas.drawPath(
+      face,
+      Paint()
+        ..shader = LinearGradient(
+          colors: [
+            tint.withValues(alpha: .06 * strength),
+            Color.lerp(bright, tint, .55)!.withValues(alpha: .60 * strength),
+            tint.withValues(alpha: .34 * strength),
+            tint.withValues(alpha: 0),
+          ],
+          stops: const [0, .47, .86, 1],
+        ).createShader(bounds),
+    );
+    // A narrower facet catches the light along the diagonal edge.
+    final facet = Path()
+      ..lineTo(tip.dx, tip.dy)
+      ..quadraticBezierTo(length * .46, width * .30, 0, 0)
+      ..close();
+    canvas.drawPath(
+      facet,
+      Paint()
+        ..shader = LinearGradient(
+          colors: [
+            bright.withValues(alpha: .38 * strength),
+            bright.withValues(alpha: .61 * strength),
+            tint.withValues(alpha: 0),
+          ],
+          stops: const [0, .34, 1],
+        ).createShader(bounds),
+    );
+    canvas.drawLine(
+      Offset.zero,
+      tip,
+      Paint()
+        ..strokeWidth = 1.5 + 1.5 * (1 - opening)
+        ..shader = LinearGradient(
+          colors: [
+            Colors.white.withValues(alpha: .87 * strength),
+            bright.withValues(alpha: .78 * strength),
+            tint.withValues(alpha: 0),
+          ],
+          stops: const [0, .50, 1],
+        ).createShader(bounds),
+    );
+  }
+
   @override
-  bool shouldRepaint(covariant _ConstellationPainter old) =>
+  bool shouldRepaint(covariant _SlitOpeningPainter old) =>
       old.progress != progress || old.reduced != reduced;
 }

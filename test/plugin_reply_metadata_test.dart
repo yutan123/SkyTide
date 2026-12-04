@@ -59,12 +59,73 @@ void main() {
   });
 
   test('footers are single line and separate from the message', () {
-    expect(ReplyDisplayMetadata.normalizeFooter(' Input\n2 '), 'Input 2');
+    expect(ReplyDisplayMetadata.normalizeFooter(' Input\n2 '), (
+      text: 'Input 2',
+      color: null,
+    ));
     expect(
       () => ReplyDisplayMetadata.normalizeFooter(List.filled(241, 'x').join()),
       throwsFormatException,
     );
-    expect(ReplyDisplayMetadata.footers('{bad json'), isEmpty);
+    expect(ReplyDisplayMetadata.entries('{bad json'), isEmpty);
+    const display =
+        '{"footers":["legacy",5,{"text":"custom","color":"#3978C5"},{"text":"fallback","color":"red"}]}';
+    expect(
+      ReplyDisplayMetadata.entries(display).map((e) => (e.index, e.text)),
+      [
+        (0, (text: 'legacy', color: null)),
+        (2, (text: 'custom', color: '#3978C5')),
+        (3, (text: 'fallback', color: null)),
+      ],
+    );
+  });
+
+  test('mixed footers keep plugin order and host owns web source identity', () {
+    final web = ReplyFooterCard.parse(
+      {
+        'type': 'web',
+        'entry': 'web/footer.html',
+        'pluginId': 'spoofed',
+        'width': 1000,
+        'height': 100,
+        'transparent': true,
+        'data': {'tokens': 50},
+      },
+      sourceId: 'example.footer',
+      sourceVersion: '1.0.0',
+    )!;
+    expect(web.pluginId, 'example.footer');
+    expect(web.pluginVersion, '1.0.0');
+    expect(web.width, 720);
+    expect(web.height, 100);
+    expect(web.transparent, isTrue);
+    expect(jsonDecode(web.webData), {'tokens': 50});
+    final display = jsonEncode({
+      'footers': [
+        'legacy',
+        {'type': 'web', 'entry': '../bad.html'},
+        {'type': 'card', 'title': '原生卡片', 'text': '内容'},
+        web.json,
+      ],
+    });
+    final entries = ReplyDisplayMetadata.entries(display).toList();
+    expect(entries.map((item) => item.index), [0, 2, 3]);
+    expect(entries[1].card?.title, '原生卡片');
+    expect(entries[2].card?.isWeb, isTrue);
+    for (final invalid in [
+      '../footer.html',
+      'https://x.test/web.html',
+      'web/main.js',
+    ]) {
+      expect(
+        () => ReplyFooterCard.parse(
+          {'type': 'web', 'entry': invalid},
+          sourceId: 'example.footer',
+          sourceVersion: '1.0.0',
+        ),
+        throwsFormatException,
+      );
+    }
   });
 
   group('stored plugin data', () {

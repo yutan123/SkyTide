@@ -1778,6 +1778,37 @@ class DBManager {
     return usage is Map<String, dynamic> ? usage : null;
   }
 
+  Future<void> deleteReplyFooter({
+    required String botId,
+    required String messageId,
+    required String expectedDisplay,
+    required int footerIndex,
+  }) async {
+    final metadata = ReplyDisplayMetadata.decode(expectedDisplay);
+    final footers = metadata['footers'];
+    if (footers is! List || footerIndex < 0 || footerIndex >= footers.length) {
+      return;
+    }
+    footers.removeAt(footerIndex);
+    if (footers.isEmpty) metadata.remove('footers');
+    final db = await database;
+    // Only remove the entry the user saw; another edit may have shifted indexes.
+    final updated = await db.update(
+      'chat_history',
+      {
+        ReplyDisplayMetadata.column: metadata.isEmpty
+            ? null
+            : jsonEncode(metadata),
+      },
+      where:
+          'id = ? AND bot_id = ? AND role = ? AND ${ReplyDisplayMetadata.column} = ?',
+      whereArgs: [messageId, botId, 'assistant', expectedDisplay],
+    );
+    if (updated != 0) {
+      await _publishMessageEvent(messageId, ChatEventType.replyDisplayUpdated);
+    }
+  }
+
   Future<void> updateMessageContent(String id, String content) async {
     final db = await database;
     await db.update(

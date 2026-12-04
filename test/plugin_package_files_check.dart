@@ -130,6 +130,27 @@ Future<void> main() async {
     response = await request(server.url);
     await response.drain<void>();
     check(response.statusCode == 404, 'epoch invalidation');
+    await server.close();
+    server = PluginWebServer(
+      files,
+      'web/index.html',
+      () async {},
+      inlineDataJson: jsonEncode({'text': '</script><script>bad</script>'}),
+    );
+    await server.start();
+    response = await request(server.url);
+    final inlineHtml = await utf8.decoder.bind(response).join();
+    check(
+      response.statusCode == 200 &&
+          inlineHtml.contains('tideFooterData') &&
+          !inlineHtml.contains('tideUI') &&
+          !inlineHtml.contains('<script>bad') &&
+          inlineHtml.contains(r'\u003C/script>'),
+      'inline web card escapes data and exposes no UI bridge',
+    );
+    response = await request(server.url.resolve('app.js'));
+    await response.drain<void>();
+    check(response.statusCode == 200, 'inline web card relative CSS/JS assets');
     final manifest = <String, dynamic>{
       'id': 'skytide_package_test',
       'name': 'test',

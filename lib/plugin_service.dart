@@ -961,7 +961,7 @@ class PluginService {
   }
 
   /// A failing hook cannot prevent other plugins or the host from progressing.
-  Future<List<String>> replyFooters(
+  Future<List<Object>> replyFooters(
     String botId,
     String roundId,
     Map<String, Object?> usage, {
@@ -1009,7 +1009,14 @@ class PluginService {
             return null;
           });
           await session.check();
-          return ReplyDisplayMetadata.normalizeFooter(result);
+          final card = ReplyFooterCard.parse(
+            result,
+            sourceId: pack.id,
+            sourceVersion: pack.version,
+          );
+          if (card != null) return card.json;
+          final text = ReplyDisplayMetadata.normalizeFooter(result);
+          return text == null ? null : ReplyDisplayMetadata.encodeFooter(text);
         } catch (error) {
           _log(id, 'chat.reply.footer：$error');
           return null;
@@ -1024,7 +1031,7 @@ class PluginService {
       }),
     );
     cancellationToken?.throwIfCancelled();
-    return results.whereType<String>().toList();
+    return results.nonNulls.toList();
   }
 
   /// A failing hook cannot prevent other plugins or the host from progressing.

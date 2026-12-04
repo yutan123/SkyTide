@@ -33,6 +33,7 @@ class PluginContract {
     'chat.read',
     'chat.reply.intercept',
     'chat.reply.footer',
+    'chat.reply.footer.card',
     'chat.usage.read',
     'chat.botData.read',
     'chat.scheduleText',
