@@ -12,6 +12,7 @@ import 'package:skytide/db.dart';
 import 'package:skytide/reply_footer_card.dart';
 import 'package:skytide/theme.dart';
 import 'package:skytide/tide_liquid_glass.dart';
+import 'package:skytide/tide_live_glass.dart';
 import 'package:skytide/ui_chat_room.dart';
 import 'package:skytide/ui_components.dart';
 
@@ -331,7 +332,10 @@ void main() {
         await tester.pump(const Duration(milliseconds: 16));
       }
       expect(
-        await DBManager().getMessageReplyUsage('footer-bot', 'footer-segment-0'),
+        await DBManager().getMessageReplyUsage(
+          'footer-bot',
+          'footer-segment-0',
+        ),
         {'totalTokens': 50},
       );
       final saved = await DBManager().getMessageById('footer-segment-1');
@@ -490,6 +494,15 @@ void main() {
         final glass = tester.widget<TideLiquidGlass>(
           inside(find.byType(TideLiquidGlass)),
         );
+        final settings = tester
+            .widget<TideLiveGlass>(inside(find.byType(TideLiveGlass)))
+            .settings;
+        final optics = (
+          settings.blur,
+          settings.thickness,
+          settings.refractiveIndex,
+          settings.fresnelStrength,
+        );
         final box = glass.child as Container;
         TextStyle? textStyle(String text) =>
             tester.widget<Text>(inside(find.text(text))).style;
@@ -504,6 +517,7 @@ void main() {
             'radius': glass.radius,
             'padding': box.padding,
             'tint': glass.tint,
+            'optics': optics,
             'text': field.style,
             'hint': field.decoration?.hintStyle,
           };
@@ -512,6 +526,7 @@ void main() {
           'radius': glass.radius,
           'padding': box.padding,
           'tint': glass.tint,
+          'optics': optics,
           'border': (box.decoration as BoxDecoration).border,
           'text': textStyle(switch (part) {
             ChatLookPart.thought => _thought,
@@ -543,6 +558,22 @@ void main() {
         await tester.pump();
         await tapSetting(find.text('描边'));
         await tapSetting(find.text('液态玻璃'));
+        for (final (label, value) in [
+          ('模糊', 3.0),
+          ('厚度', 1.25),
+          ('折射', 1.2),
+          ('边缘高光', .5),
+        ]) {
+          tester.widget<Slider>(find.byKey(ValueKey(label))).onChanged!(value);
+          await tester.pump();
+        }
+        final (blur, thickness, refraction, highlight) =
+            snapshot(part, component)['optics']
+                as (double, double, double, double);
+        expect(blur, closeTo(1.8, .0001));
+        expect(thickness, 25);
+        expect(refraction, closeTo(1.504, .0001));
+        expect(highlight, closeTo(.475, .0001));
         if (part == ChatLookPart.voice) {
           expect(
             tester.widget<SkyTideVoiceBubble>(component).duration.inSeconds,

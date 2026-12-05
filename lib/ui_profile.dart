@@ -1,3 +1,4 @@
+import 'tide_appearance_surface.dart';
 import 'tide_glass_island.dart';
 import 'builtin_generation_settings.dart';
 import 'chat_api_endpoint.dart';
@@ -176,12 +177,10 @@ class _ProfilePageState extends State<ProfilePage> {
             children: [
               _buildProfileCard(),
               SizedBox(
-                height: theme.isTelegram
-                    ? 8
-                    : (theme.isWechat ? 12 : 24),
+                height: theme.isTelegram ? 8 : (theme.isWechat ? 12 : 24),
               ),
               if (theme.isTelegram)
-                Container(
+                TideDecoratedCard(
                   decoration: BoxDecoration(
                     color: TideTheme.of(context).surface,
                     borderRadius: BorderRadius.circular(24),
@@ -276,7 +275,7 @@ class _ProfilePageState extends State<ProfilePage> {
       ],
     );
     if (theme.isQq || theme.isTelegram) {
-      return Container(
+      return TideDecoratedCard(
         margin: EdgeInsets.only(bottom: theme.isTelegram ? 0 : 14),
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 20),
         decoration: BoxDecoration(
@@ -287,18 +286,11 @@ class _ProfilePageState extends State<ProfilePage> {
       );
     }
     if (theme.isWechat)
-      return Container(
-        color: theme.surface,
+      return TideDecoratedCard(
+        decoration: BoxDecoration(color: theme.surface),
         padding: const EdgeInsets.fromLTRB(20, 24, 20, 22),
         child: content,
       );
-    // 全局背景图下不显示卡片，直接返回内容
-    if (theme.useLiquidGlass) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 20),
-        child: content,
-      );
-    }
     return FrostCard(
       padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 20),
       child: content,
@@ -356,7 +348,7 @@ class _ProfilePageState extends State<ProfilePage> {
       ],
     );
     if (theme.isQq) {
-      return Container(
+      return TideDecoratedCard(
         margin: const EdgeInsets.only(bottom: 8),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
         decoration: BoxDecoration(
@@ -367,8 +359,8 @@ class _ProfilePageState extends State<ProfilePage> {
       );
     }
     if (theme.isWechat)
-      return Container(
-        color: theme.surface,
+      return TideDecoratedCard(
+        decoration: BoxDecoration(color: theme.surface),
         padding: const EdgeInsets.only(left: 20),
         child: Container(
           padding: const EdgeInsets.fromLTRB(0, 13, 20, 13),
@@ -378,16 +370,6 @@ class _ProfilePageState extends State<ProfilePage> {
           child: content,
         ),
       );
-    // 全局背景图下不显示卡片
-    if (theme.useLiquidGlass) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: 16,
-          vertical: 15,
-        ).copyWith(bottom: 10),
-        child: content,
-      );
-    }
     return FrostCard(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
@@ -654,12 +636,14 @@ class _ProfilePageState extends State<ProfilePage> {
       case 'api':
         Navigator.push(
           context,
-          PageRouteBuilder(
-            pageBuilder: (_, __, ___) => const ApiSettingsPage(),
-            transitionsBuilder: (_, a, __, c) =>
-                FadeTransition(opacity: a, child: c),
-            transitionDuration: const Duration(milliseconds: 300),
-          ),
+          TideTheme.of(context).useLiquidGlass
+              ? MaterialPageRoute(builder: (_) => const ApiSettingsPage())
+              : PageRouteBuilder(
+                  pageBuilder: (_, __, ___) => const ApiSettingsPage(),
+                  transitionsBuilder: (_, a, __, c) =>
+                      FadeTransition(opacity: a, child: c),
+                  transitionDuration: const Duration(milliseconds: 300),
+                ),
         );
         break;
       case 'theme':
@@ -1744,7 +1728,9 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
         header: tidePageHeader(
           context,
           title: '普通设置',
-          legacyBackground: theme.isWechat ? theme.wechatBar : Colors.transparent,
+          legacyBackground: theme.isWechat
+              ? theme.wechatBar
+              : Colors.transparent,
         ),
         body: (topInset) => ListView(
           padding: theme.isWechat
@@ -1769,8 +1755,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                   _settingSwitch(
                     theme: theme,
                     title: '世界书记录',
-                    help:
-                        '关闭后暂停内置记忆整理、复核和写入，已有记忆仍可查看和检索。',
+                    help: '关闭后暂停内置记忆整理、复核和写入，已有记忆仍可查看和检索。',
                     value: _worldBookRecording,
                     onChanged: (v) {
                       setState(() => _worldBookRecording = v);
@@ -1928,8 +1913,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                               _settingSwitch(
                                 theme: theme,
                                 title: '显示联网搜索消息来源',
-                                help:
-                                    '将联网搜索的来源显示在回复底部。',
+                                help: '将联网搜索的来源显示在回复底部。',
                                 value: _showSearchSources,
                                 onChanged: (v) {
                                   setState(() => _showSearchSources = v);
@@ -2134,8 +2118,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                   _settingSwitch(
                     theme: theme,
                     title: '通话情绪语音',
-                    help:
-                        '保留原音色，按对话调整情绪、重音和停顿。语音和文字输入均适用，效果取决于语音模型。',
+                    help: '保留原音色，按对话调整情绪、重音和停顿。语音和文字输入均适用，效果取决于语音模型。',
                     value: _callEmotionalVoice,
                     onChanged: (v) {
                       setState(() => _callEmotionalVoice = v);
@@ -2310,8 +2293,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                   _settingSwitch(
                     theme: theme,
                     title: '拟人化日程',
-                    help:
-                        '每天首次打开应用时，按各自模型生成生活状态。日程仅作为聊天和生图的背景。',
+                    help: '每天首次打开应用时，按各自模型生成生活状态。日程仅作为聊天和生图的背景。',
                     value: _lifeSchedule,
                     onChanged: (v) {
                       setState(() => _lifeSchedule = v);
@@ -2455,7 +2437,9 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
         header: tidePageHeader(
           context,
           title: '通知管理',
-          legacyBackground: theme.isWechat ? theme.wechatBar : Colors.transparent,
+          legacyBackground: theme.isWechat
+              ? theme.wechatBar
+              : Colors.transparent,
         ),
         body: (topInset) => ListView(
           padding: theme.isWechat
@@ -3600,7 +3584,7 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
                         decoration: InputDecoration(
                           hintText: '搜索已获取的模型',
                           hintStyle: TextStyle(
-                            color: theme.textFaint,
+                            color: theme.inputHintOnBackground,
                             fontFamily: 'TideFont',
                           ),
                           prefixIcon: Icon(

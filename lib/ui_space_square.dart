@@ -1,3 +1,4 @@
+import 'tide_appearance_surface.dart';
 import 'tide_glass_island.dart';
 import 'bot_encounter.dart';
 import 'tide_popover.dart';
@@ -864,9 +865,12 @@ class SquarePageState extends State<SquarePage>
     bool hasChatModel(Map<String, Object?> bot) {
       final id = bot['id']?.toString() ?? '';
       return id.isNotEmpty &&
-          configuredChatProviderIds(bot, prefs.getString('backup_model_$id'))
-              .isNotEmpty;
+          configuredChatProviderIds(
+            bot,
+            prefs.getString('backup_model_$id'),
+          ).isNotEmpty;
     }
+
     for (final bot in bots) {
       if (!hasChatModel(bot)) {
         continue;
@@ -993,9 +997,7 @@ class SquarePageState extends State<SquarePage>
         // 并把"点赞"与"评论"作为持久化事件写入 feed_events / post_comments。
         final otherBots = bots
             .where(
-                (cb) =>
-                    (cb['id']?.toString() ?? '') != botId &&
-                    hasChatModel(cb),
+              (cb) => (cb['id']?.toString() ?? '') != botId && hasChatModel(cb),
             )
             .toList();
         final shuffled = List<Map<String, dynamic>>.from(otherBots)
@@ -1511,11 +1513,11 @@ class SquarePageState extends State<SquarePage>
         icon: Icon(icon, size: 23),
         label: Text(label, style: const TextStyle(fontSize: 11)),
       );
-      return Container(
+      return TideDecoratedCard(
         key: key,
         margin: const EdgeInsets.only(bottom: 1),
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
-        color: theme.surface,
+        decoration: BoxDecoration(color: theme.surface),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -1719,7 +1721,7 @@ class SquarePageState extends State<SquarePage>
         key: key,
         onTap: () => _openFeedDetail(feed),
         onLongPress: () => _deleteFeed(feed, key),
-        child: Container(
+        child: TideDecoratedCard(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           decoration: BoxDecoration(
             color: theme.surface,
@@ -2127,8 +2129,8 @@ class SquarePageState extends State<SquarePage>
               Divider(height: .5, indent: 72, color: theme.border),
           itemBuilder: (_, index) {
             final game = _games[index];
-            return ColoredBox(
-              color: theme.surface,
+            return TideDecoratedCard(
+              decoration: BoxDecoration(color: theme.surface),
               child: ListTile(
                 contentPadding: const EdgeInsets.symmetric(
                   horizontal: 20,
@@ -2261,9 +2263,7 @@ class _PublishFeedPageState extends State<_PublishFeedPage> {
               ),
             ),
           ),
-          actions: [
-            TextButton(onPressed: _publish, child: const Text('发布')),
-          ],
+          actions: [TextButton(onPressed: _publish, child: const Text('发布'))],
         ),
         body: (topInset) => Column(
           children: [
@@ -2282,11 +2282,13 @@ class _PublishFeedPageState extends State<_PublishFeedPage> {
                     height: 1.8,
                   ),
                   textAlignVertical: TextAlignVertical.top,
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     hintText: '分享你的想法...',
                     hintStyle: TextStyle(
                       fontSize: 16,
-                      color: Color(0xFFC7C7CC),
+                      color: theme.hasGlobalBackground
+                          ? theme.onBackgroundWeak
+                          : const Color(0xFFC7C7CC),
                       fontFamily: 'TideFont',
                     ),
                     border: InputBorder.none,
@@ -2341,7 +2343,11 @@ class _PublishFeedPageState extends State<_PublishFeedPage> {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.image_rounded, size: 20, color: theme.textStrong),
+                    Icon(
+                      Icons.image_rounded,
+                      size: 20,
+                      color: theme.textStrong,
+                    ),
                     const SizedBox(width: 8),
                     Text(
                       '添加图片',

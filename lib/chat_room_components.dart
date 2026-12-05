@@ -4,6 +4,7 @@ import 'android_selection_menu.dart';
 import 'chat_look.dart';
 import 'chat_look_widgets.dart';
 import 'theme.dart';
+import 'wallpaper_readability.dart';
 import 'tide_appearance_surface.dart';
 import 'tide_button_feedback.dart';
 import 'tide_popover.dart';
@@ -293,6 +294,8 @@ class SkyTideComposerIsland extends StatelessWidget {
       fill,
       theme.textStrong,
     );
+    final wallpaper =
+        theme.hasGlobalBackground || LocalWallpaperReadability.of(context);
     return tideAppearanceSurface(
       context,
       'chat.input',
@@ -343,7 +346,11 @@ class SkyTideComposerIsland extends StatelessWidget {
                     decoration: InputDecoration(
                       hintText: '发消息...',
                       hintStyle: TextStyle(
-                        color: theme.chatLook.affects(ChatLookPart.composer)
+                        color: wallpaper
+                            ? (theme.chatLook.affects(ChatLookPart.composer)
+                                  ? fg
+                                  : wallpaperForeground(theme.textWeak, fill))
+                            : theme.chatLook.affects(ChatLookPart.composer)
                             ? fg.withValues(alpha: .6)
                             : theme.textFaint,
                         fontSize: chatExtraTextSize(

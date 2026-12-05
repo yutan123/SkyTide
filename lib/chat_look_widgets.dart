@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'chat_look.dart';
 import 'theme.dart';
 import 'tide_liquid_glass.dart';
+import 'wallpaper_readability.dart';
 import 'ui_components.dart' show SkyTideAvatar;
 
 double chatLookMessageWidth(
@@ -110,6 +111,11 @@ double chatLookMediaWidth(
 // Keep the saved material even if the global glass switch is disabled.
 ChatLookMaterial effectiveChatMaterial(TideTheme theme, ChatLookPart part) {
   final material = theme.chatLook.material(part);
+  if (part == ChatLookPart.card &&
+      material == ChatLookMaterial.inherit &&
+      theme.useLiquidGlass) {
+    return ChatLookMaterial.liquid;
+  }
   return material == ChatLookMaterial.liquid && !theme.enableLiquidGlass
       ? ChatLookMaterial.solid
       : material;
@@ -130,26 +136,28 @@ Color _visibleFill(TideTheme theme, ChatLookPart part, Color fill) =>
     );
 
 Color chatLookForeground(Color background) =>
-    ThemeData.estimateBrightnessForColor(background) == Brightness.dark
+    wallpaperContrast(Colors.white, background) >=
+        wallpaperContrast(const Color(0xFF24212A), background)
     ? Colors.white
-    : const Color(0xFF24212A);
+    : wallpaperForeground(const Color(0xFF24212A), background);
 
 bool chatLookLightHeader(TideTheme theme, Color background) =>
-    theme.chatLook.color(ChatLookColor.header) == null &&
-        _glassTintAlpha(effectiveChatMaterial(theme, ChatLookPart.header)) == 1
-    ? background.computeLuminance() > .45
-    : chatLookForeground(
-            _visibleFill(theme, ChatLookPart.header, background),
-          ) !=
-          Colors.white;
+    chatLookHeaderForeground(theme, background).computeLuminance() < .18;
 
 Color chatLookHeaderForeground(TideTheme theme, Color background) =>
     (theme.chatLook.color(ChatLookColor.header) == null
         ? theme.appearanceColor('textStrong')
         : null) ??
-    (chatLookLightHeader(theme, background)
-        ? const Color(0xFF24212A)
-        : const Color(0xFFF5F2F7));
+    _readableHeaderForeground(
+      _visibleFill(theme, ChatLookPart.header, background),
+    );
+
+Color _readableHeaderForeground(Color fill) {
+  final preferred = chatLookForeground(fill) == Colors.white
+      ? const Color(0xFFF5F2F7)
+      : const Color(0xFF24212A);
+  return wallpaperForeground(preferred, fill);
+}
 
 Color chatLookCardText(TideTheme theme, Color fallback, {bool muted = false}) {
   final color = theme.chatLook.color(ChatLookColor.card);
@@ -211,6 +219,7 @@ Widget chatLookSurface(
   EdgeInsetsGeometry? padding,
   BoxConstraints? constraints,
   Clip clipBehavior = Clip.none,
+  Color? foreground,
 }) {
   final theme = TideTheme.of(context);
   final look = theme.chatLook;
@@ -220,6 +229,31 @@ Widget chatLookSurface(
   final fill = decoration.color ?? theme.surface;
   final liquid = material == ChatLookMaterial.liquid;
   final frost = material == ChatLookMaterial.frost;
+  final tint = liquid || frost
+      ? theme.readableWallpaperTint(
+          foreground ??
+              switch (part) {
+                ChatLookPart.header => chatLookHeaderForeground(theme, fill),
+                ChatLookPart.card => chatLookCardText(theme, theme.textStrong),
+                ChatLookPart.bubble => chatLookForeground(
+                  _visibleFill(theme, part, fill),
+                ),
+                ChatLookPart.thought ||
+                ChatLookPart.voice ||
+                ChatLookPart.file ||
+                ChatLookPart.composer => chatExtraForeground(
+                  theme,
+                  part,
+                  fill,
+                  theme.textStrong,
+                ),
+                _ => theme.textStrong,
+              },
+          fill: fill.withValues(alpha: _glassTintAlpha(material)),
+          header: part == ChatLookPart.header,
+          localWallpaper: LocalWallpaperReadability.of(context),
+        )
+      : Colors.transparent;
   var effective = decoration;
   if (style == ChatLookStyle.flat) {
     effective = effective.copyWith(
@@ -254,11 +288,14 @@ Widget chatLookSurface(
     effective = effective.copyWith(color: fill.withValues(alpha: 1));
   } else if (frost) {
     effective = effective.copyWith(
-      color: fill.withValues(alpha: _glassTintAlpha(material)),
+      color: Color.alphaBlend(
+        tint,
+        fill.withValues(alpha: _glassTintAlpha(material)),
+      ),
     );
   } else if (liquid) {
-    // The glass shader owns the tint: a second fill here obscures refraction.
-    effective = effective.copyWith(color: Colors.transparent);
+    // Only add the local contrast layer; the shader still owns the base fill.
+    effective = effective.copyWith(color: tint);
   }
   final shadow = (liquid || frost) ? effective.boxShadow : null;
   if (shadow != null) effective = effective.copyWith(boxShadow: const []);
@@ -276,6 +313,9 @@ Widget chatLookSurface(
     final resolved = radius.resolve(Directionality.of(context));
     result = TideLiquidGlass.chat(
       tint: fill,
+      tuning: look.material(part) == ChatLookMaterial.liquid
+          ? look.glassTuning(part)
+          : null,
       radius: resolved.topLeft.x,
       child: result,
     );
@@ -352,6 +392,7 @@ class SkyTideChatBubble extends StatelessWidget {
     return chatLookSurface(
       context,
       ChatLookPart.bubble,
+      foreground: chatLookMessageStyle(theme, outgoing).color,
       padding: EdgeInsets.all(look.size(ChatLookMetric.bubblePadding)),
       decoration: BoxDecoration(
         color: chatLookBubbleColor(theme, outgoing),
@@ -460,8 +501,9 @@ class ChatLookCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final look = TideTheme.of(context).chatLook;
-    if (!look.affects(ChatLookPart.card)) {
+    final theme = TideTheme.of(context);
+    final look = theme.chatLook;
+    if (!look.affects(ChatLookPart.card) && !theme.useLiquidGlass) {
       return Container(
         width: width,
         constraints: constraints,

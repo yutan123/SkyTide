@@ -25,6 +25,7 @@ import 'app_log_service.dart';
 import 'package:flutter_background_service/flutter_background_service.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'theme.dart';
+import 'wallpaper_readability.dart';
 import 'interface_theme_page.dart';
 import 'wechat_theme_widgets.dart';
 import 'qq_theme_widgets.dart';
@@ -38,6 +39,7 @@ import 'ui_space_square.dart';
 import 'ui_profile.dart';
 import 'ui_components.dart';
 import 'tide_liquid_glass.dart';
+import 'glass_motion_repaint.dart';
 import 'app_state.dart';
 import 'app_navigation.dart';
 import 'tide_button_feedback.dart';
@@ -984,7 +986,9 @@ class _SkyTideAppState extends State<SkyTideApp> with WidgetsBindingObserver {
                 : null,
             fontFamily: 'TideFont',
             brightness: Brightness.light,
-            pageTransitionsTheme: tidePageTransitionsTheme,
+            pageTransitionsTheme: tideTheme.useLiquidGlass
+                ? tideLiveGlassPageTransitionsTheme
+                : tidePageTransitionsTheme,
             colorScheme: ColorScheme.light(
               primary: tideTheme.primary,
               secondary: tideTheme.primaryLight,
@@ -1026,7 +1030,9 @@ class _SkyTideAppState extends State<SkyTideApp> with WidgetsBindingObserver {
                 : null,
             fontFamily: 'TideFont',
             brightness: Brightness.dark,
-            pageTransitionsTheme: tidePageTransitionsTheme,
+            pageTransitionsTheme: tideTheme.useLiquidGlass
+                ? tideLiveGlassPageTransitionsTheme
+                : tidePageTransitionsTheme,
             scaffoldBackgroundColor: Colors.transparent,
             colorScheme: ColorScheme.dark(
               primary: tideTheme.primary,
@@ -1076,6 +1082,7 @@ class _SkyTideAppState extends State<SkyTideApp> with WidgetsBindingObserver {
             useMaterial3: true,
           ).withTideButtons(),
           builder: (context, child) {
+            final material = Theme.of(context);
             final routeChild = TideEdgeBackGesture(
               child: Overlay(
                 key: globalNoticeOverlayKey,
@@ -1086,7 +1093,30 @@ class _SkyTideAppState extends State<SkyTideApp> with WidgetsBindingObserver {
                 ],
               ),
             );
-            return FlowGlassBg(child: routeChild);
+            return FlowGlassBg(
+              child: Theme(
+                data: tideTheme.hasGlobalBackground
+                    ? material.copyWith(
+                        textTheme: material.textTheme.withWallpaperHalo(
+                          tideTheme.textStrong,
+                        ),
+                        inputDecorationTheme: material.inputDecorationTheme
+                            .copyWith(
+                              hintStyle:
+                                  (material.inputDecorationTheme.hintStyle ??
+                                          const TextStyle())
+                                      .copyWith(
+                                        color: tideTheme.textWeak,
+                                        shadows: wallpaperTextHalo(
+                                          tideTheme.textWeak,
+                                        ),
+                                      ),
+                            ),
+                      )
+                    : material,
+                child: routeChild,
+              ),
+            );
           },
           home: FirstLaunchFlow(onReady: _activateServices),
         ),
@@ -1114,7 +1144,6 @@ class JellyDock extends StatefulWidget {
 class _JellyDockState extends State<JellyDock>
     with SingleTickerProviderStateMixin {
   static const double _baseW = 62;
-  static const double _growW = 70;
   static const _icons = <IconData>[
     Icons.chat_bubble_rounded,
     Icons.space_dashboard_rounded,
@@ -1122,90 +1151,107 @@ class _JellyDockState extends State<JellyDock>
     Icons.person_rounded,
   ];
 
+  final _trackKey = GlobalKey();
+  final _dragSlot = ValueNotifier<double?>(null);
   late final AnimationController _controller;
-  late Animation<double> _position;
-  late Animation<double> _width;
-  late Animation<double> _scale;
-  int _previousIndex = 0;
-  bool _lifting = false;
-  void _startDrag(LongPressStartDetails details) {
-    TideHaptics.tap();
-    setState(() => _lifting = true);
+  late final Listenable _motion = Listenable.merge([_controller, _dragSlot]);
+  late double _fromSlot, _toSlot;
+  double _fromLift = 0, _toLift = 0;
+  int? _dragOrigin;
+
+  double get _slot {
+    final progress = Curves.easeOutBack.transform(_controller.value);
+    final tracked = _dragSlot.value;
+    if (tracked != null) {
+      return tracked + (_fromSlot - _toSlot) * (1 - progress).clamp(0, 1);
+    }
+    return lerpDouble(_fromSlot, _toSlot, progress)!;
   }
 
-  void _endDrag(LongPressEndDetails details) {
-    setState(() => _lifting = false);
+  double get _lift => lerpDouble(
+    _fromLift,
+    _toLift,
+    Curves.easeOutBack.transform(_controller.value),
+  )!;
+
+  double _slotAt(Offset globalPosition) {
+    final track = _trackKey.currentContext!.findRenderObject()! as RenderBox;
+    final slotWidth = track.size.width / _icons.length;
+    if (slotWidth <= 0) return widget.currentIndex.toDouble();
+    final x = track.globalToLocal(globalPosition).dx;
+    final logicalX = Directionality.of(context) == TextDirection.rtl
+        ? track.size.width - x
+        : x;
+    return (logicalX / slotWidth - .5).clamp(0, _icons.length - 1.0);
   }
 
-  void _cancelDrag() {
-    if (mounted) setState(() => _lifting = false);
+  void _animateTo(double slot, {required double lift, required int ms}) {
+    _fromSlot = _slot;
+    _fromLift = _lift;
+    _toSlot = slot;
+    _toLift = lift;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _controller
+        ..stop()
+        ..value = 1;
+    } else {
+      _controller
+        ..duration = Duration(milliseconds: ms)
+        ..forward(from: 0);
+    }
+  }
+
+  void _startDrag(int index, LongPressStartDetails details) {
+    if (_dragOrigin != null) return;
+    _dragOrigin = index;
+    final slot = _slotAt(details.globalPosition);
+    _animateTo(slot, lift: 1, ms: 190);
+    _dragSlot.value = slot;
+    TideHaptics.longPress();
+  }
+
+  void _moveDrag(int index, LongPressMoveUpdateDetails details) {
+    if (_dragOrigin != index) return;
+    final slot = _slotAt(details.globalPosition);
+    if (slot.round() != _dragSlot.value!.round()) TideHaptics.selection();
+    _dragSlot.value = slot;
+  }
+
+  void _finishDrag(int index, {Offset? releasePosition}) {
+    if (_dragOrigin != index) return;
+    final target = releasePosition == null
+        ? widget.currentIndex
+        : _slotAt(releasePosition).round();
+    _dragOrigin = null;
+    // Sample the live position before clearing it to avoid a jump on release.
+    _animateTo(target.toDouble(), lift: 0, ms: 365);
+    _dragSlot.value = null;
+    if (target != widget.currentIndex) widget.onTap(target);
   }
 
   @override
   void initState() {
     super.initState();
-    _previousIndex = widget.currentIndex;
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 360),
-      value: 1,
-    );
-    _configureAnimations();
-  }
-
-  void _configureAnimations() {
-    _position = Tween<double>(
-      begin: _previousIndex * 0.25,
-      end: widget.currentIndex * 0.25,
-    ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeOutQuart));
-    _width = TweenSequence<double>([
-      TweenSequenceItem(
-        tween: Tween(
-          begin: _baseW,
-          end: _growW,
-        ).chain(CurveTween(curve: Curves.easeOutCubic)),
-        weight: 55,
-      ),
-      TweenSequenceItem(
-        tween: Tween(
-          begin: _growW,
-          end: _baseW,
-        ).chain(CurveTween(curve: Curves.easeInOutCubic)),
-        weight: 45,
-      ),
-    ]).animate(_controller);
-    _scale = TweenSequence<double>([
-      TweenSequenceItem(
-        tween: Tween(
-          begin: 1.0,
-          end: 1.12,
-        ).chain(CurveTween(curve: Curves.easeOutBack)),
-        weight: 60,
-      ),
-      TweenSequenceItem(
-        tween: Tween(
-          begin: 1.12,
-          end: 1.0,
-        ).chain(CurveTween(curve: Curves.easeInOutCubic)),
-        weight: 40,
-      ),
-    ]).animate(_controller);
+    _fromSlot = _toSlot = widget.currentIndex.toDouble();
+    _controller = AnimationController(vsync: this, value: 1);
   }
 
   @override
   void didUpdateWidget(JellyDock oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.currentIndex == widget.currentIndex) return;
-    _previousIndex = oldWidget.currentIndex;
-    _configureAnimations();
-    _controller
-      ..reset()
-      ..forward();
+    if (oldWidget.currentIndex == widget.currentIndex || _dragOrigin != null) {
+      return;
+    }
+    // A drag release is already settling toward this selection.
+    if (_toSlot != widget.currentIndex || _toLift != 0) {
+      _animateTo(widget.currentIndex.toDouble(), lift: 0, ms: 320);
+    }
   }
 
   @override
   void dispose() {
     _controller.dispose();
+    _dragSlot.dispose();
     super.dispose();
   }
 
@@ -1247,116 +1293,145 @@ class _JellyDockState extends State<JellyDock>
         builder: (ctx, cs) {
           final totalW = cs.maxWidth;
           final slotW = totalW / _icons.length;
-          return Stack(
-            clipBehavior: Clip.none,
-            children: [
-              AnimatedBuilder(
-                animation: Listenable.merge([_position, _width, _scale]),
-                builder: (c, child) {
-                  final pillX =
-                      _position.value * totalW + (slotW - _width.value) / 2;
-                  final pill = Container(
-                    width: _width.value,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: theme.useLiquidGlass
-                          ? (theme.isDark
-                                ? const Color(0x261D2C33)
-                                : const Color(0x24FFFFFF))
-                          : theme.primary.withValues(
-                              alpha: isDark ? (_lifting ? 0.42 : 0.28) : 0.18,
-                            ),
-                      borderRadius: BorderRadius.circular(20),
-                      border: theme.useLiquidGlass
-                          ? Border.all(
-                              color: Colors.white.withValues(alpha: .34),
-                            )
-                          : null,
-                      boxShadow: theme.useLiquidGlass
-                          ? [
-                              BoxShadow(
-                                color: Colors.black.withValues(alpha: .12),
-                                blurRadius: 10,
-                                offset: const Offset(0, 3),
-                              ),
-                            ]
-                          : (isDark
-                                ? [
-                                    BoxShadow(
-                                      color: theme.primary.withValues(
-                                        alpha: _lifting ? 0.42 : 0.20,
-                                      ),
-                                      blurRadius: _lifting ? 18 : 10,
-                                      spreadRadius: _lifting ? 1 : 0,
-                                      offset: const Offset(0, -2),
-                                    ),
-                                  ]
-                                : null),
-                    ),
-                  );
-                  final selectedPill = theme.useLiquidGlass
-                      ? TideLiquidGlass.accentCapsule(radius: 20, child: pill)
-                      : pill;
-                  return Positioned(
-                    left: pillX,
-                    top: isDark && _lifting ? 0 : 2,
+          return AnimatedBuilder(
+            animation: _motion,
+            builder: (context, _) {
+              final lift = _lift;
+              final usePillGlass =
+                  theme.useLiquidGlass ||
+                  (theme.enableLiquidGlass &&
+                      (_dragOrigin != null ||
+                          (_fromLift != 0 && _controller.isAnimating)));
+              final travel =
+                  _dragOrigin == null &&
+                      _fromLift == 0 &&
+                      _controller.isAnimating
+                  ? sin(pi * _controller.value)
+                  : 0.0;
+              final width = min(slotW, _baseW + 4 * lift + 7 * travel);
+              final slot = _slot.clamp(-.12, _icons.length - 1 + .12);
+              final highlighted =
+                  _dragSlot.value?.round() ?? widget.currentIndex;
+              final pill = Container(
+                width: width,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: usePillGlass
+                      ? (theme.isDark
+                            ? const Color(0x261D2C33)
+                            : const Color(0x24FFFFFF))
+                      : theme.primary.withValues(alpha: isDark ? 0.28 : 0.18),
+                  borderRadius: BorderRadius.circular(20),
+                  border: usePillGlass
+                      ? Border.all(color: Colors.white.withValues(alpha: .34))
+                      : null,
+                  boxShadow: usePillGlass
+                      ? [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: .12),
+                            blurRadius: 10,
+                            offset: const Offset(0, 3),
+                          ),
+                        ]
+                      : (isDark
+                            ? [
+                                BoxShadow(
+                                  color: theme.primary.withValues(alpha: 0.20),
+                                  blurRadius: 10,
+                                  offset: const Offset(0, -2),
+                                ),
+                              ]
+                            : null),
+                ),
+              );
+              final selectedPill = usePillGlass
+                  ? TideLiquidGlass.accentCapsule(
+                      radius: 20,
+                      enabled: true,
+                      child: pill,
+                    )
+                  : pill;
+              final indicator = PositionedDirectional(
+                start: slot * slotW + (slotW - width) / 2,
+                top: 2 - lift * 7,
+                child: IgnorePointer(
+                  child: GlassMotionRepaint(
+                    motion: _motion,
                     child: Transform.scale(
-                      scale: _scale.value * (isDark && _lifting ? 1.08 : 1.0),
-                      alignment: Alignment.center,
+                      key: const ValueKey('jelly-dock-capsule'),
+                      scaleX: 1 + .09 * lift + .05 * travel,
+                      scaleY: 1 + .15 * lift + .08 * travel,
                       child: selectedPill,
                     ),
-                  );
-                },
-              ),
-              Row(
-                children: List.generate(_icons.length, (i) {
-                  final act = widget.currentIndex == i;
-                  return Expanded(
-                    child: TideTapGesture(
-                      behavior: HitTestBehavior.opaque,
-                      onLongPressStart: isDark ? _startDrag : null,
-                      onLongPressEnd: isDark ? _endDrag : null,
-                      onLongPressCancel: isDark ? _cancelDrag : null,
-                      onTap: () {
-                        TideHaptics.tap();
-                        widget.onTap(i);
-                      },
-                      child: Center(
-                        child: Stack(
-                          clipBehavior: Clip.none,
-                          children: [
-                            Icon(
-                              _icons[i],
-                              color: act
-                                  ? theme.primary
-                                  : const Color(0xFFAEAEB2),
-                              size: 22,
+                  ),
+                ),
+              );
+              return Stack(
+                key: _trackKey,
+                clipBehavior: Clip.none,
+                children: [
+                  indicator,
+                  Row(
+                    children: List.generate(_icons.length, (i) {
+                      final act = highlighted == i;
+                      return Expanded(
+                        child: Listener(
+                          onPointerCancel: (_) => _finishDrag(i),
+                          child: TideTapGesture(
+                            key: ValueKey('jelly-dock-tab-$i'),
+                            behavior: HitTestBehavior.opaque,
+                            onLongPressStart: (details) =>
+                                _startDrag(i, details),
+                            onLongPressMoveUpdate: (details) =>
+                                _moveDrag(i, details),
+                            onLongPressEnd: (details) => _finishDrag(
+                              i,
+                              releasePosition: details.globalPosition,
                             ),
-                            if (i == 0 && widget.unreadCount > 0)
-                              Positioned(
-                                right: -5,
-                                top: -5,
-                                child: Container(
-                                  width: 9,
-                                  height: 9,
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFFF3B30),
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                      color: theme.surface,
-                                      width: 1.5,
-                                    ),
+                            onTap: () {
+                              if (_dragOrigin != null) return;
+                              TideHaptics.tap();
+                              widget.onTap(i);
+                            },
+                            child: Center(
+                              child: Stack(
+                                clipBehavior: Clip.none,
+                                children: [
+                                  Icon(
+                                    _icons[i],
+                                    color: act
+                                        ? theme.primary
+                                        : const Color(0xFFAEAEB2),
+                                    size: 22,
                                   ),
-                                ),
+                                  if (i == 0 && widget.unreadCount > 0)
+                                    Positioned(
+                                      right: -5,
+                                      top: -5,
+                                      child: Container(
+                                        width: 9,
+                                        height: 9,
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFFF3B30),
+                                          shape: BoxShape.circle,
+                                          border: Border.all(
+                                            color: theme.surface,
+                                            width: 1.5,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                ],
                               ),
-                          ],
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
-                  );
-                }),
-              ),
-            ],
+                      );
+                    }),
+                  ),
+                ],
+              );
+            },
           );
         },
       ),
@@ -1380,7 +1455,8 @@ class TideMainScaffold extends StatefulWidget {
 
 class _TideMainScaffoldState extends State<TideMainScaffold>
     with WidgetsBindingObserver, TickerProviderStateMixin {
-  int _idx = 0;
+  final _activeTab = ValueNotifier<int>(0);
+  int get _idx => _activeTab.value;
   int _unreadCount = 0;
   StreamSubscription<ChatEvent>? _chatEvents;
 
@@ -1515,7 +1591,7 @@ class _TideMainScaffoldState extends State<TideMainScaffold>
       setState(() {
         if (i == 1 || _idx == 1) _pages[1] = SpacePage(isActive: i == 1);
         if (i == 3) _pages[i] ??= const ProfilePage();
-        _idx = i;
+        _activeTab.value = i;
       });
       if (i == 0) {
         _chatListKey.currentState?.load();
@@ -1536,6 +1612,7 @@ class _TideMainScaffoldState extends State<TideMainScaffold>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _chatEvents?.cancel();
+    _activeTab.dispose();
     _pageCtrl.dispose();
     _sidebar.dispose();
     flowProvider.dispose();
@@ -1558,11 +1635,16 @@ class _TideMainScaffoldState extends State<TideMainScaffold>
           : null,
       body: Stack(
         children: [
-          IndexedStack(
-            index: _idx,
-            children: [
-              for (final page in _pages) page ?? const SizedBox.shrink(),
-            ],
+          // IndexedStack retains hidden tabs. Invalidate any retained glass
+          // matte when the tab starts painting again, before that first paint.
+          GlassMotionRepaint(
+            motion: _activeTab,
+            child: IndexedStack(
+              index: _idx,
+              children: [
+                for (final page in _pages) page ?? const SizedBox.shrink(),
+              ],
+            ),
           ),
           if (!theme.usesMessagingLayout)
             Positioned(
@@ -1619,7 +1701,9 @@ class _TideMainScaffoldState extends State<TideMainScaffold>
                                 curve: Curves.easeOutCubic,
                               ),
                             ),
-                        child: FadeTransition(opacity: a, child: child),
+                        child: TideTheme.of(c).useLiquidGlass
+                            ? child
+                            : FadeTransition(opacity: a, child: child),
                       ),
                     ),
                   );

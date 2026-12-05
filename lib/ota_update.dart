@@ -124,11 +124,14 @@ class OtaUpdate {
     required bool showWhenCurrent,
     BuildContext? context,
   }) async {
-    final (release, installed) = result;
-    if (release == null ||
-        !release.isNewerThan(installed.version, installed.buildNumber)) {
+    final (latest, installed) = result;
+    final release = latest?.availableFor(
+      installed.version,
+      installed.buildNumber,
+    );
+    if (release == null) {
       if (showWhenCurrent && context != null && context.mounted) {
-        GlobalNotice.show(release == null ? '暂未发布可用更新' : '当前已是最新版本');
+        GlobalNotice.show(latest == null ? '暂未发布可用更新' : '当前已是最新版本');
       }
       return;
     }
@@ -213,13 +216,14 @@ class OtaUpdate {
         }
         final picked = OtaReleasePicker.pickLatest(decoded);
         if (picked != null) {
+          final packages = OtaReleasePicker.apkPackages(picked);
+          final primary =
+              OtaPackage.recommend(packages, const []) ?? packages.first;
           return OtaRelease(
             versionName: OtaReleasePicker.versionOf(picked),
             releaseNotes: picked['body']?.toString().trim() ?? '',
-            downloadUrl: Uri.parse(OtaReleasePicker.apkUrls(picked).first),
-            mirrors: OtaReleasePicker.apkUrls(
-              picked,
-            ).skip(1).map(Uri.parse).toList(),
+            downloadUrl: primary.downloadUrl,
+            packages: packages,
           );
         }
         errors.add('$endpoint 未找到可用 Release');

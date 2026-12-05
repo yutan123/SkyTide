@@ -17,6 +17,7 @@ import 'link_preview_models.dart';
 import 'theme.dart';
 import 'tide_appearance_surface.dart';
 import 'tide_glass_island.dart';
+import 'tide_glass_controls.dart';
 import 'ui_components.dart';
 
 class ChatLookPage extends StatefulWidget {
@@ -203,7 +204,8 @@ class _ChatLookPageState extends State<ChatLookPage> {
                                               ),
                                             ),
                                           ),
-                                          if (look.affects(_part))
+                                          if (look.affects(_part) ||
+                                              look.glassTuning(_part) != null)
                                             TextButton(
                                               onPressed: () =>
                                                   _edit(look.resetPart(_part)),
@@ -294,6 +296,38 @@ class _ChatLookPageState extends State<ChatLookPage> {
                                               look.withMaterial(_part, v),
                                             ),
                                           ),
+                                        if (_part.supportsMaterial &&
+                                            look.material(_part) ==
+                                                ChatLookMaterial.liquid) ...[
+                                          TideGlassControls(
+                                            key: ValueKey(
+                                              '${_part.name}-glass',
+                                            ),
+                                            tuning:
+                                                look.glassTuning(_part) ??
+                                                theme.glassTuning,
+                                            onChanged: (value) => _edit(
+                                              look.withGlassTuning(
+                                                _part,
+                                                value,
+                                              ),
+                                            ),
+                                          ),
+                                          if (look.glassTuning(_part) != null)
+                                            Align(
+                                              alignment: AlignmentDirectional
+                                                  .centerEnd,
+                                              child: TextButton(
+                                                onPressed: () => _edit(
+                                                  look.withGlassTuning(
+                                                    _part,
+                                                    null,
+                                                  ),
+                                                ),
+                                                child: const Text('跟随全局玻璃效果'),
+                                              ),
+                                            ),
+                                        ],
                                         _Choices(
                                           title: '样式',
                                           values: _part.styles,

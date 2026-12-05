@@ -7,6 +7,9 @@ import 'dart:ui' as ui;
 import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 import 'db.dart';
+import 'tide_live_page_transition.dart';
+import 'tide_glass_tuning.dart';
+import 'wallpaper_readability.dart';
 
 // Keep route transitions transparent so the app-wide background remains
 // visible while pages fade or move. Material's default surface scrim would
@@ -27,6 +30,17 @@ const tidePageTransitionsTheme = PageTransitionsTheme(
     TargetPlatform.fuchsia: FadeForwardsPageTransitionsBuilder(
       backgroundColor: Colors.transparent,
     ),
+  },
+);
+
+const tideLiveGlassPageTransitionsTheme = PageTransitionsTheme(
+  builders: {
+    TargetPlatform.android: TideLivePageTransition(androidPredictiveBack: true),
+    TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+    TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+    TargetPlatform.windows: TideLivePageTransition(),
+    TargetPlatform.linux: TideLivePageTransition(),
+    TargetPlatform.fuchsia: TideLivePageTransition(),
   },
 );
 
@@ -92,7 +106,7 @@ class _TideBackgroundState extends State<TideBackground> {
         (path.isEmpty || File(path).existsSync());
 
     final scrimOpacity = widget.opacity ?? theme.effectiveBackgroundOpacity;
-    final scrim = theme.isWechat
+    final scrim = theme.isWechat && !theme.useLiquidGlass
         ? theme.pageBackground.withValues(
             alpha: (.65 + scrimOpacity * .45).clamp(.70, .97),
           )
@@ -230,11 +244,14 @@ class TideTheme extends ChangeNotifier {
   static const _globalBackgroundSafetyKey = DBManager.globalBackgroundSafetyKey;
   double _globalBackgroundOpacity = 0.38;
   bool _enableLiquidGlass = true;
+  TideGlassTuning _glassTuning = TideGlassTuning.defaults;
   Future<bool>? _backgroundPreparation;
   String _backgroundPreparationPath = '';
   Size _backgroundPreparationSize = Size.zero;
   double _backgroundPreparationDpr = 0;
-  final Map<_BackgroundRegion, bool> _backgroundLightness = {};
+  final Map<_BackgroundRegion, List<Color>> _backgroundLightness = {};
+  final _wallpaperTints = <(Color, Color, Color, bool, bool, double), Color>{};
+  final _wallpaperForegrounds = <(_BackgroundRegion, Color, Color), Color>{};
 
   Color get primary =>
       appearanceColor('primary') ??
@@ -267,8 +284,8 @@ class TideTheme extends ChangeNotifier {
   double get globalBackgroundOpacity => _globalBackgroundOpacity;
   bool get hasGlobalBackground => _globalBackground.isNotEmpty;
   bool get enableLiquidGlass => _enableLiquidGlass;
-  bool get useLiquidGlass =>
-      hasGlobalBackground && enableLiquidGlass && !usesMessagingLayout;
+  TideGlassTuning get glassTuning => _glassTuning;
+  bool get useLiquidGlass => hasGlobalBackground && enableLiquidGlass;
 
   /// Dock refraction does not require a wallpaper, but honors the global switch.
   bool get useDockLiquidGlass => enableLiquidGlass && !usesMessagingLayout;
@@ -282,6 +299,8 @@ class TideTheme extends ChangeNotifier {
     _backgroundPreparationSize = Size.zero;
     _backgroundPreparationDpr = 0;
     _backgroundLightness.clear();
+    _wallpaperTints.clear();
+    _wallpaperForegrounds.clear();
     if (path.isEmpty) {
       _globalBackgroundImage = null;
       _globalBackgroundReady = true;
@@ -299,8 +318,10 @@ class TideTheme extends ChangeNotifier {
     required String path,
     required double opacity,
     required bool enableLiquidGlass,
+    TideGlassTuning? glassTuning,
     bool notify = true,
   }) {
+    _glassTuning = glassTuning ?? source.glassTuning;
     _interfaceTheme = source._interfaceTheme;
     _name = source._name;
     _mode = source._mode;
@@ -411,12 +432,16 @@ class TideTheme extends ChangeNotifier {
     try {
       await precacheImage(image, context, size: size);
       final stream = image.resolve(_imageConfiguration(context));
-      final ready = Completer<ui.Image>();
+      final ready = Completer<ImageInfo>();
       late final ImageStreamListener listener;
       listener = ImageStreamListener(
         (info, _) {
           stream.removeListener(listener);
-          if (!ready.isCompleted) ready.complete(info.image);
+          if (!ready.isCompleted) {
+            ready.complete(info);
+          } else {
+            info.dispose();
+          }
         },
         onError: (_, __) {
           stream.removeListener(listener);
@@ -426,8 +451,14 @@ class TideTheme extends ChangeNotifier {
         },
       );
       stream.addListener(listener);
-      await _sampleBackgroundLightness(await ready.future);
-      if (path != _globalBackground) return false;
+      final samples = await _sampleBackground(await ready.future, size);
+      if (path != _globalBackground ||
+          !identical(image, _globalBackgroundImage) ||
+          _backgroundPreparationSize != size ||
+          _backgroundPreparationDpr != dpr) {
+        return false;
+      }
+      _applyWallpaperSamples(samples);
       _configuredBackgroundPath = path;
       _configuredDevicePixelRatio = dpr;
       _configuredSize = size;
@@ -440,81 +471,173 @@ class TideTheme extends ChangeNotifier {
     }
   }
 
-  Future<void> _sampleBackgroundLightness(ui.Image image) async {
+  Future<Map<_BackgroundRegion, List<Color>>> _sampleBackground(
+    ImageInfo frame,
+    Size? viewport,
+  ) async {
+    try {
+      return await _sampleBackgroundImage(frame.image, viewport);
+    } finally {
+      frame.dispose();
+    }
+  }
+
+  Future<Map<_BackgroundRegion, List<Color>>> _sampleBackgroundImage(
+    ui.Image image,
+    Size? viewport,
+  ) async {
     // Read a small rendered thumbnail rather than allocating a full RGBA copy of
     // a potentially multi-megapixel camera image on the UI image pipeline.
     const sampleSize = 48;
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder);
     final paint = Paint()..filterQuality = FilterQuality.low;
+    final source = Size(image.width.toDouble(), image.height.toDouble());
+    final crop = viewport == null || viewport.isEmpty
+        ? source
+        : applyBoxFit(BoxFit.cover, source, viewport).source;
     canvas.drawImageRect(
       image,
-      Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
+      Alignment.center.inscribe(crop, Offset.zero & source),
       const Rect.fromLTWH(0, 0, 48, 48),
       paint,
     );
-    final thumbnail = await recorder.endRecording().toImage(
-      sampleSize,
-      sampleSize,
-    );
+    final picture = recorder.endRecording();
+    ui.Image? thumbnail;
     try {
+      thumbnail = await picture.toImage(sampleSize, sampleSize);
       final bytes = await thumbnail.toByteData(
-        format: ui.ImageByteFormat.rawRgba,
+        format: ui.ImageByteFormat.rawStraightRgba,
       );
-      if (bytes == null) return;
+      if (bytes == null) return const {};
+      final result = <_BackgroundRegion, List<Color>>{};
       final samples = <_BackgroundRegion, Rect>{
         _BackgroundRegion.header: const Rect.fromLTWH(.15, 0, .7, .18),
         _BackgroundRegion.content: const Rect.fromLTWH(.1, .25, .8, .5),
         _BackgroundRegion.footer: const Rect.fromLTWH(.15, .78, .7, .2),
       };
       for (final entry in samples.entries) {
-        var total = 0.0;
-        var count = 0;
-        for (var y = 0; y < 3; y++) {
-          for (var x = 0; x < 3; x++) {
+        final colors = <Color>[];
+        for (var y = 0; y < 5; y++) {
+          for (var x = 0; x < 5; x++) {
             final px =
-                ((entry.value.left + entry.value.width * (x / 2)) *
+                ((entry.value.left + entry.value.width * (x / 4)) *
                         (sampleSize - 1))
                     .round()
                     .clamp(0, sampleSize - 1)
                     .toInt();
             final py =
-                ((entry.value.top + entry.value.height * (y / 2)) *
+                ((entry.value.top + entry.value.height * (y / 4)) *
                         (sampleSize - 1))
                     .round()
                     .clamp(0, sampleSize - 1)
                     .toInt();
             final offset = (py * sampleSize + px) * 4;
-            final r = bytes.getUint8(offset) / 255;
-            final g = bytes.getUint8(offset + 1) / 255;
-            final b = bytes.getUint8(offset + 2) / 255;
-            total += .2126 * r + .7152 * g + .0722 * b;
-            count++;
+            colors.add(
+              Color.alphaBlend(
+                Color.fromARGB(
+                  bytes.getUint8(offset + 3),
+                  bytes.getUint8(offset),
+                  bytes.getUint8(offset + 1),
+                  bytes.getUint8(offset + 2),
+                ),
+                pageBackground,
+              ),
+            );
           }
         }
-        _backgroundLightness[entry.key] = total / count > .55;
+        result[entry.key] = List.unmodifiable(colors);
       }
+      return result;
     } finally {
-      thumbnail.dispose();
+      thumbnail?.dispose();
+      picture.dispose();
     }
   }
 
-  bool _isBackgroundLight(_BackgroundRegion region) =>
-      _backgroundLightness[region] ?? !isDark;
+  void _applyWallpaperSamples(Map<_BackgroundRegion, List<Color>> samples) {
+    _wallpaperTints.clear();
+    _wallpaperForegrounds.clear();
+    _backgroundLightness
+      ..clear()
+      ..addAll(samples);
+  }
+
+  Color get wallpaperScrim => isWechat && !useLiquidGlass
+      ? pageBackground.withValues(
+          alpha: (.65 + effectiveBackgroundOpacity * .45).clamp(.70, .97),
+        )
+      : Colors.black.withValues(alpha: effectiveBackgroundOpacity);
 
   Color _onBackgroundFor(_BackgroundRegion region, {bool weak = false}) {
-    final override = appearanceColor(weak ? 'textWeak' : 'textStrong');
-    if (override != null) return override;
-    if (!useLiquidGlass) {
-      return weak
-          ? (isDark ? const Color(0xFF8A8F98) : const Color(0xFF636366))
-          : (isDark ? const Color(0xFFECEDF0) : const Color(0xFF1C1C1E));
+    final token = weak ? 'textWeak' : 'textStrong';
+    final base = weak ? textWeak : textStrong;
+    if (!hasGlobalBackground || appearanceColor(token) != null) return base;
+    final samples = _backgroundLightness[region];
+    if (samples == null || samples.isEmpty) return base;
+    final scrim = wallpaperScrim;
+    final key = (region, base, scrim);
+    final cached = _wallpaperForegrounds[key];
+    if (cached != null) return cached;
+    if (_wallpaperForegrounds.length >= 64) _wallpaperForegrounds.clear();
+    return _wallpaperForegrounds[key] = _foregroundForSamples(
+      base,
+      scrim,
+      samples,
+    );
+  }
+
+  Color _foregroundForSamples(Color base, Color scrim, List<Color> samples) {
+    var darkest = Colors.white;
+    var brightest = Colors.black;
+    var minLuminance = 1.0;
+    var maxLuminance = 0.0;
+    for (final sample in samples) {
+      final color = Color.alphaBlend(scrim, sample);
+      final luminance = color.computeLuminance();
+      if (luminance < minLuminance) {
+        darkest = color;
+        minLuminance = luminance;
+      }
+      if (luminance > maxLuminance) {
+        brightest = color;
+        maxLuminance = luminance;
+      }
     }
-    final onLightImage = _isBackgroundLight(region);
-    if (weak) {
-      return onLightImage ? const Color(0xDD14171C) : const Color(0xFFF3F5F7);
+    // Mixed backgrounds keep their theme foreground; shared surfaces provide
+    // a local tint or a halo instead of oscillating between black and white.
+    if (minLuminance >= .35) return wallpaperForeground(base, darkest);
+    if (maxLuminance <= .11) return wallpaperForeground(base, brightest);
+    return base;
+  }
+
+  Color readableWallpaperTint(
+    Color foreground, {
+    Color fill = Colors.transparent,
+    bool header = false,
+    bool localWallpaper = false,
+    double target = 4.5,
+  }) {
+    if (fill.a >= 1 || (!hasGlobalBackground && !localWallpaper)) {
+      return Colors.transparent;
     }
-    return onLightImage ? const Color(0xFF101216) : Colors.white;
+    final scrim = wallpaperScrim;
+    final key = (foreground, fill, scrim, header, localWallpaper, target);
+    if (_wallpaperTints.length >= 128) _wallpaperTints.clear();
+    return _wallpaperTints.putIfAbsent(key, () {
+      final samples = localWallpaper
+          ? wallpaperUnknownBackdrop
+          : (_backgroundLightness[header
+                        ? _BackgroundRegion.header
+                        : _BackgroundRegion.content] ??
+                    wallpaperUnknownBackdrop)
+                .map((color) => Color.alphaBlend(scrim, color));
+      return wallpaperLocalTint(
+        foreground,
+        samples.map((color) => Color.alphaBlend(fill, color)).toList(),
+        target: target,
+      );
+    });
   }
 
   Color get onBackgroundStrong => _onBackgroundFor(_BackgroundRegion.content);
@@ -577,13 +700,20 @@ class TideTheme extends ChangeNotifier {
   Color get textStrong =>
       appearanceColor('textStrong') ??
       (isDark ? const Color(0xFFECEDF0) : const Color(0xFF1C1C1E));
-  Color get textWeak =>
-      appearanceColor('textWeak') ??
-      (isDark ? const Color(0xFF8A8F98) : const Color(0xFF636366));
+  Color get textWeak {
+    final custom = appearanceColor('textWeak');
+    if (custom != null) return custom;
+    final base = isDark ? const Color(0xFF8A8F98) : const Color(0xFF636366);
+    if (!hasGlobalBackground) return base;
+    final preferred = Color.lerp(base, textStrong, .18)!;
+    return wallpaperForeground(preferred, surface);
+  }
+
   // 更弱的文字/图标色
   Color get textFaint =>
       appearanceColor('textFaint') ??
       (isDark ? const Color(0xFF5A5F68) : const Color(0xFFC7C7CC));
+  Color get inputHintOnBackground => hasGlobalBackground ? textWeak : textFaint;
   // 分割线
   Color get divider =>
       appearanceColor('divider') ??
@@ -683,7 +813,9 @@ class TideTheme extends ChangeNotifier {
       final style = settings['interface_theme'];
       _appliedChatLook = ChatLook.decode(settings[ChatLook.storageKey]);
       final draft = settings[ChatLook.draftStorageKey];
-      _savedChatLook = draft == null ? _appliedChatLook : ChatLook.decode(draft);
+      _savedChatLook = draft == null
+          ? _appliedChatLook
+          : ChatLook.decode(draft);
       _interfaceTheme = const {'wechat', 'qq', 'telegram'}.contains(style)
           ? style!
           : 'default';
@@ -728,6 +860,9 @@ class TideTheme extends ChangeNotifier {
               .clamp(0.18, 0.70);
       final enableLiquidGlass = settings['enable_liquid_glass'];
       _enableLiquidGlass = enableLiquidGlass != 'false';
+      _glassTuning = TideGlassTuning.decode(
+        settings[TideGlassTuning.storageKey],
+      );
     } catch (error) {
       debugPrint('[theme] using defaults after database load failure: $error');
     }
@@ -786,25 +921,28 @@ class TideTheme extends ChangeNotifier {
     required BuildContext context,
     double? opacity,
     bool? enableLiquidGlass,
+    TideGlassTuning? glassTuning,
   }) async {
     final nextOpacity = opacity == null
         ? _globalBackgroundOpacity
         : opacity.clamp(0.18, 0.70);
     final nextEnableLiquidGlass = enableLiquidGlass ?? _enableLiquidGlass;
+    final nextGlassTuning = (glassTuning ?? _glassTuning).copyWith();
 
-    if (path.isEmpty) {
-      await DBManager().insertKV('global_background_image', '');
-      await DBManager().insertKV(_globalBackgroundSafetyKey, '');
-      await DBManager().insertKV(
-        'global_background_opacity',
-        nextOpacity.toStringAsFixed(2),
-      );
-      await DBManager().insertKV(
-        'enable_liquid_glass',
-        nextEnableLiquidGlass.toString(),
+    Future<void> persistAppearance() async {
+      await DBManager().saveGlobalBackgroundAppearance(
+        path: path,
+        opacity: nextOpacity,
+        enableLiquidGlass: nextEnableLiquidGlass,
+        tuning: nextGlassTuning,
       );
       _globalBackgroundOpacity = nextOpacity;
       _enableLiquidGlass = nextEnableLiquidGlass;
+      _glassTuning = nextGlassTuning;
+    }
+
+    if (path.isEmpty) {
+      await persistAppearance();
       _globalBackground = '';
       _setGlobalBackgroundImage('');
       notifyListeners();
@@ -818,18 +956,19 @@ class TideTheme extends ChangeNotifier {
     try {
       // Decode before making the selection live. This keeps a bad image from
       // causing every rebuilt screen to retry its decoder.
-      await precacheImage(
-        candidate,
-        context,
-        size: MediaQuery.maybeOf(context)?.size,
-      );
+      final viewport = MediaQuery.maybeSizeOf(context);
+      await precacheImage(candidate, context, size: viewport);
       final stream = candidate.resolve(_imageConfiguration(context));
-      final ready = Completer<ui.Image>();
+      final ready = Completer<ImageInfo>();
       late final ImageStreamListener listener;
       listener = ImageStreamListener(
         (info, __) {
           stream.removeListener(listener);
-          if (!ready.isCompleted) ready.complete(info.image);
+          if (!ready.isCompleted) {
+            ready.complete(info);
+          } else {
+            info.dispose();
+          }
         },
         onError: (_, __) {
           stream.removeListener(listener);
@@ -839,24 +978,20 @@ class TideTheme extends ChangeNotifier {
         },
       );
       stream.addListener(listener);
-      final image = await ready.future.timeout(const Duration(seconds: 12));
-      await _sampleBackgroundLightness(image);
+      final frame = await ready.future.timeout(
+        const Duration(seconds: 12),
+        onTimeout: () {
+          stream.removeListener(listener);
+          throw TimeoutException('背景图片解码超时');
+        },
+      );
+      final samples = await _sampleBackground(frame, viewport);
 
-      await DBManager().insertKV('global_background_image', path);
-      await DBManager().insertKV(_globalBackgroundSafetyKey, 'true');
-      await DBManager().insertKV(
-        'global_background_opacity',
-        nextOpacity.toStringAsFixed(2),
-      );
-      await DBManager().insertKV(
-        'enable_liquid_glass',
-        nextEnableLiquidGlass.toString(),
-      );
-      _globalBackgroundOpacity = nextOpacity;
-      _enableLiquidGlass = nextEnableLiquidGlass;
+      await persistAppearance();
       _globalBackground = path;
       _setGlobalBackgroundImage(path);
       _globalBackgroundImage = candidate;
+      _applyWallpaperSamples(samples);
       notifyListeners();
       unawaited(precacheGlobalBackground(context));
     } catch (_) {
@@ -874,13 +1009,16 @@ class TideTheme extends ChangeNotifier {
     _setGlobalBackgroundImage('');
     _globalBackgroundOpacity = 0.38;
     _enableLiquidGlass = true;
+    _glassTuning = TideGlassTuning.defaults;
     _applyColors();
     await DBManager().insertKV('theme_color', _name);
     await DBManager().insertKV('theme_mode', 'system');
-    await DBManager().insertKV('global_background_image', '');
-    await DBManager().insertKV(_globalBackgroundSafetyKey, '');
-    await DBManager().insertKV('global_background_opacity', '0.38');
-    await DBManager().insertKV('enable_liquid_glass', 'true');
+    await DBManager().saveGlobalBackgroundAppearance(
+      path: '',
+      opacity: _globalBackgroundOpacity,
+      enableLiquidGlass: _enableLiquidGlass,
+      tuning: _glassTuning,
+    );
     notifyListeners();
   }
 

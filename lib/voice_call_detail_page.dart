@@ -1,3 +1,4 @@
+import 'tide_appearance_surface.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'chat_event_bus.dart';
@@ -86,12 +87,14 @@ class _VoiceCallDetailPageState extends State<VoiceCallDetailPage> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => TideBackground(child: _buildPage(context));
+
+  Widget _buildPage(BuildContext context) {
     final theme = TideTheme.of(context);
 
     if (_loading) {
       return Scaffold(
-        backgroundColor: theme.pageBackground,
+        backgroundColor: Colors.transparent,
         appBar: AppBar(
           backgroundColor: theme.surface,
           elevation: 0,
@@ -114,7 +117,7 @@ class _VoiceCallDetailPageState extends State<VoiceCallDetailPage> {
 
     if (_record == null) {
       return Scaffold(
-        backgroundColor: theme.pageBackground,
+        backgroundColor: Colors.transparent,
         appBar: AppBar(
           backgroundColor: theme.surface,
           elevation: 0,
@@ -150,7 +153,7 @@ class _VoiceCallDetailPageState extends State<VoiceCallDetailPage> {
     final dateTime = DateTime.fromMillisecondsSinceEpoch(timestamp);
 
     return Scaffold(
-      backgroundColor: theme.pageBackground,
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
         backgroundColor: theme.surface,
         elevation: 0,
@@ -168,7 +171,7 @@ class _VoiceCallDetailPageState extends State<VoiceCallDetailPage> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          Container(
+          TideDecoratedCard(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
               color: theme.surface,
@@ -218,7 +221,7 @@ class _VoiceCallDetailPageState extends State<VoiceCallDetailPage> {
           ),
           if (status == 'ended' && summary.isNotEmpty) ...[
             const SizedBox(height: 16),
-            Container(
+            TideDecoratedCard(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
                 color: theme.surface,
@@ -259,7 +262,7 @@ class _VoiceCallDetailPageState extends State<VoiceCallDetailPage> {
           ],
           if (status == 'ended' && transcript.isNotEmpty) ...[
             const SizedBox(height: 16),
-            Container(
+            TideDecoratedCard(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
                 color: theme.surface,

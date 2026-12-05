@@ -144,27 +144,24 @@ class _FutureTasksPageState extends State<FutureTasksPage>
     }
   }
 
-  Widget _surface(TideTheme theme, Widget child) => tideAppearanceSurface(
-    context,
-    'card',
-    Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: theme.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: theme.border.withValues(alpha: .16),
-          width: .5,
-        ),
+  Widget _surface(TideTheme theme, Widget child) => TideDecoratedCard(
+    target: 'card',
+    padding: const EdgeInsets.all(16),
+    decoration: BoxDecoration(
+      color: theme.surface,
+      borderRadius: BorderRadius.circular(20),
+      border: Border.all(
+        color: theme.border.withValues(alpha: .16),
+        width: .5,
       ),
-      child: AnimatedSize(
-        duration: MediaQuery.disableAnimationsOf(context)
-            ? Duration.zero
-            : const Duration(milliseconds: 240),
-        curve: Curves.easeOutCubic,
-        alignment: Alignment.topCenter,
-        child: child,
-      ),
+    ),
+    child: AnimatedSize(
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 240),
+      curve: Curves.easeOutCubic,
+      alignment: Alignment.topCenter,
+      child: child,
     ),
   );
 

@@ -1,3 +1,5 @@
+import 'package:skytide/tide_appearance_surface.dart';
+import 'package:skytide/tide_live_glass.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -401,25 +403,26 @@ void main() {
       }
     }
 
-    Color installedFill() =>
-        (tester.widget<Container>(installed).decoration! as BoxDecoration)
-            .color!;
-
     final marketEntry = find.text('Wallpaper test plugin');
-    Color marketFill() => tester
-        .widget<Material>(
-          find
-              .ancestor(
-                of: marketEntry,
-                matching: find.byWidgetPredicate(
-                  (widget) =>
-                      widget is Material &&
-                      widget.borderRadius == BorderRadius.circular(18),
-                ),
-              )
-              .first,
-        )
-        .color!;
+    final marketCard = find.ancestor(
+      of: marketEntry,
+      matching: find.byType(TideDecoratedCard),
+    );
+    Color cardFill(Finder finder) =>
+        (tester
+                    .widget<Container>(
+                      find
+                          .descendant(
+                            of: finder,
+                            matching: find.byType(Container),
+                          )
+                          .first,
+                    )
+                    .decoration!
+                as BoxDecoration)
+            .color!;
+    Color installedFill() => cardFill(installed);
+    Color marketFill() => cardFill(marketCard);
 
     await expectWallpaper();
     expect(installedFill().a, closeTo(.72, .01));
@@ -454,6 +457,23 @@ void main() {
         await tester.pumpAndSettle();
       }
     }
+    theme.configureBackgroundPreview(
+      theme,
+      path: image.path,
+      opacity: .24,
+      enableLiquidGlass: true,
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: marketCard, matching: find.byType(TideLiveGlass)),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('插件列表'));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: installed, matching: find.byType(TideLiveGlass)),
+      findsOneWidget,
+    );
     await tester.pumpWidget(const SizedBox());
   });
 

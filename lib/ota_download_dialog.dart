@@ -45,9 +45,10 @@ class OtaDownloadStatus {
 }
 
 class OtaDownloadDialog extends StatefulWidget {
-  const OtaDownloadDialog._(this.release, this.initial);
+  const OtaDownloadDialog._(this.release, this.initial, this.pending);
   final OtaRelease release;
   final OtaDownloadStatus? initial;
+  final OtaRelease? pending;
 
   static const _channel = MethodChannel('skytide.native.channel');
   static bool _open = false;
@@ -82,11 +83,12 @@ class OtaDownloadDialog extends StatefulWidget {
   ) async {
     if (_open) return false;
     _open = true;
+    final pending = startingRelease;
     try {
       return await TideDialogs.show<bool>(
             context: context,
             barrierDismissible: true,
-            builder: (_) => OtaDownloadDialog._(release, initial),
+            builder: (_) => OtaDownloadDialog._(release, initial, pending),
           ) ??
           false;
     } finally {
@@ -132,13 +134,16 @@ class OtaDownloadDialog extends StatefulWidget {
 
 class _OtaDownloadDialogState extends State<OtaDownloadDialog> {
   late OtaDownloadStatus? _status = widget.initial;
-  late bool _requested =
-      _status != null || OtaDownloadDialog.startingRelease != null;
+  late bool _requested;
+  OtaRelease? _activeRelease;
+  late final List<OtaPackage> _packages = widget.release.choices;
+  OtaPackage? _selected;
+  List<String> _abis = const [];
   Timer? _timer;
   bool _refreshing = false;
   bool _acting = false;
   String? _error;
-  List<Uri> get _routes => widget.release.routes;
+  List<Uri> get _routes => _activeRelease!.routes;
   int get _index {
     final index = _routes.indexOf(_status?.url ?? _routes.first);
     return index < 0 ? 0 : index;
@@ -147,10 +152,24 @@ class _OtaDownloadDialogState extends State<OtaDownloadDialog> {
   @override
   void initState() {
     super.initState();
+    _activeRelease = widget.pending ?? widget.initial?.release;
+    _requested = _activeRelease != null;
     if (!_requested) OtaDownloadDialog._startError = null;
+    if (!_requested) unawaited(_detectArchitecture());
     _timer = Timer.periodic(const Duration(milliseconds: 650), (_) {
       if (_requested) unawaited(_refresh());
     });
+  }
+
+  Future<void> _detectArchitecture() async {
+    try {
+      final abis = await OtaDownloadDialog._channel.invokeListMethod<String>(
+        'otaSupportedAbis',
+      );
+      if (mounted && abis != null) setState(() => _abis = abis);
+    } catch (_) {
+      // Older or non-Android hosts still allow manual package selection.
+    }
   }
 
   @override
@@ -178,11 +197,17 @@ class _OtaDownloadDialogState extends State<OtaDownloadDialog> {
   }
 
   Future<void> _download([int? route]) async {
+    final selected = _selected;
+    final release =
+        _activeRelease ??
+        (selected == null ? null : widget.release.forPackage(selected));
+    if (release == null) return;
     setState(() {
+      _activeRelease = release;
       _requested = true;
       _error = null;
     });
-    await OtaDownloadDialog._start(widget.release, route);
+    await OtaDownloadDialog._start(release, route);
     if (mounted) {
       setState(() => _error = OtaDownloadDialog._startError);
       await _refresh();
@@ -244,6 +269,62 @@ class _OtaDownloadDialogState extends State<OtaDownloadDialog> {
 
   static String _label(int i) => '线路${'一二三四五六七八'[i]}';
 
+  Widget _packagePicker(TideTheme theme) {
+    final recommended = OtaPackage.recommend(_packages, _abis);
+    final device = _abis.isEmpty ? null : OtaPackage.abiLabel(_abis.first);
+    final hint = device == null
+        ? '无法检测您的手机架构，请根据设备情况自行选择安装包。'
+        : recommended == null
+        ? '检测到您的手机是 $device 架构，暂无对应的推荐安装包，请自行选择。'
+        : '由于您的手机是 $device 架构，因此建议下载${recommended.edition}版安装包。'
+              '下载其他版本可能无法正常使用部分功能，如检测错误，您也可自行选择安装包下载。';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 16),
+        const Text('选择安装包', style: TextStyle(fontWeight: FontWeight.w700)),
+        for (final package in _packages)
+          Semantics(
+            selected: identical(_selected, package),
+            child: TidePressTarget(
+              child: OutlinedButton(
+                onPressed: () => setState(() => _selected = package),
+                style: OutlinedButton.styleFrom(
+                  overlayColor: Colors.transparent,
+                  foregroundColor: theme.textStrong,
+                  backgroundColor: identical(_selected, package)
+                      ? theme.primary.withValues(alpha: .14)
+                      : Colors.transparent,
+                  side: BorderSide(
+                    color: identical(_selected, package)
+                        ? theme.primary
+                        : theme.textWeak.withValues(alpha: .35),
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(child: Text(package.fileName)),
+                    if (identical(recommended, package))
+                      Padding(
+                        padding: const EdgeInsets.only(left: 8),
+                        child: Text(
+                          '推荐',
+                          style: TextStyle(color: theme.primary),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        Text(hint, style: TextStyle(color: theme.textWeak, fontSize: 12)),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
@@ -298,11 +379,23 @@ class _OtaDownloadDialogState extends State<OtaDownloadDialog> {
         children: [
           Flexible(
             child: SingleChildScrollView(
-              child: Text(
-                widget.release.releaseNotes.isEmpty
-                    ? '有新的 SkyTide 版本可用。'
-                    : widget.release.releaseNotes,
-                style: TextStyle(color: theme.textWeak),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    widget.release.releaseNotes.isEmpty
+                        ? '有新的 SkyTide 版本可用。'
+                        : widget.release.releaseNotes,
+                    style: TextStyle(color: theme.textWeak),
+                  ),
+                  if (!_requested)
+                    _packagePicker(theme)
+                  else if (_activeRelease case final active?)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: Text('安装包：${active.choices.first.fileName}'),
+                    ),
+                ],
               ),
             ),
           ),
@@ -375,13 +468,29 @@ class _OtaDownloadDialogState extends State<OtaDownloadDialog> {
               ),
               const SizedBox(width: 10),
               Expanded(
-                child: TideDialogs.glassButton(
-                  _requested ? '浏览器下载' : '去下载',
-                  onTap: () {
-                    if (_acting || starting) return;
-                    unawaited(_requested ? _browser() : _download());
-                  },
-                ),
+                child: !_requested && _selected == null
+                    ? Semantics(
+                        button: true,
+                        enabled: false,
+                        label: '去下载',
+                        child: ExcludeSemantics(
+                          child: IgnorePointer(
+                            child: TideDialogs.glassButton(
+                              '去下载',
+                              color: theme.buttonSecondary,
+                              textColor: theme.textWeak,
+                              onTap: () {},
+                            ),
+                          ),
+                        ),
+                      )
+                    : TideDialogs.glassButton(
+                        _requested ? '浏览器下载' : '去下载',
+                        onTap: () {
+                          if (_acting || starting) return;
+                          unawaited(_requested ? _browser() : _download());
+                        },
+                      ),
               ),
             ],
           ),

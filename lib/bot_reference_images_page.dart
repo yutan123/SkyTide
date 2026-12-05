@@ -1,3 +1,4 @@
+import 'tide_appearance_surface.dart';
 import 'tide_glass_island.dart';
 import 'photo_image_provider.dart';
 import 'dart:io';
@@ -203,7 +204,7 @@ class _BotReferenceImagesPageState extends State<BotReferenceImagesPage> {
                     final id = bot['id'].toString();
                     final path = _paths[id] ?? '';
                     final busy = _busy.contains(id);
-                    return Container(
+                    return TideDecoratedCard(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
                           color: theme.surface,

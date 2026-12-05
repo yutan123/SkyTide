@@ -7,6 +7,7 @@ import 'glass_motion_repaint.dart';
 import 'theme.dart';
 import 'tide_button_feedback.dart';
 import 'tide_liquid_glass.dart';
+import 'wallpaper_readability.dart';
 
 /// SkyTide 的独立玻璃浮岛。静态内容与可交互动作共享同一套表面。
 class TideGlassIsland extends StatelessWidget {
@@ -35,17 +36,27 @@ class TideGlassIsland extends StatelessWidget {
     final theme = TideTheme.of(context);
     final radius = BorderRadius.circular(size / 2);
     final tint = accent;
+    final fill = tint == null
+        ? (theme.useLiquidGlass
+              ? Colors.transparent
+              : theme.surface.withValues(alpha: theme.isDark ? .36 : .34))
+        : tint.withValues(alpha: theme.isDark ? .15 : .12);
+    final readableFill = Color.alphaBlend(
+      theme.readableWallpaperTint(
+        theme.textStrong,
+        fill: fill,
+        header: true,
+        localWallpaper: LocalWallpaperReadability.of(context),
+      ),
+      fill,
+    );
     final content = Container(
       height: size,
       constraints: BoxConstraints(minWidth: circular ? size : capsuleMinWidth),
       width: circular ? size : null,
       padding: circular ? null : const EdgeInsets.symmetric(horizontal: 15),
       decoration: BoxDecoration(
-        color: tint == null
-            ? (theme.useLiquidGlass
-                  ? Colors.transparent
-                  : theme.surface.withValues(alpha: theme.isDark ? .36 : .34))
-            : tint.withValues(alpha: theme.isDark ? .15 : .12),
+        color: readableFill,
         borderRadius: radius,
         border: Border.all(
           color:
@@ -166,6 +177,9 @@ class TideGlassIslandHeader extends StatelessWidget
               fontFamily: 'TideFont',
               fontWeight: FontWeight.w700,
               color: theme.textStrong,
+              shadows: theme.hasGlobalBackground
+                  ? wallpaperTextHalo(theme.textStrong)
+                  : null,
             ),
           ),
           if (caption != null &&
@@ -177,7 +191,9 @@ class TideGlassIslandHeader extends StatelessWidget
               style: TextStyle(
                 fontSize: 11,
                 fontFamily: 'TideFont',
-                color: theme.textWeak,
+                color: theme.hasGlobalBackground
+                    ? wallpaperForeground(theme.textWeak, theme.surface)
+                    : theme.textWeak,
               ),
             ),
         ],
@@ -329,15 +345,21 @@ PreferredSizeWidget tidePageHeader(
 }) {
   final theme = TideTheme.of(context);
   if (theme.usesMessagingLayout) {
+    final foreground = legacyBackground.a >= 1 || !theme.hasGlobalBackground
+        ? theme.textStrong
+        : theme.onBackgroundStrong;
     return AppBar(
       title: Text(
         title,
-        style: const TextStyle(
+        style: TextStyle(
           fontFamily: 'TideFont',
           fontWeight: FontWeight.w600,
+          shadows: theme.hasGlobalBackground && legacyBackground.a < 1
+              ? wallpaperTextHalo(foreground)
+              : null,
         ),
       ),
-      foregroundColor: theme.onBackgroundStrong,
+      foregroundColor: foreground,
       backgroundColor: legacyBackground,
       surfaceTintColor: Colors.transparent,
       elevation: 0,

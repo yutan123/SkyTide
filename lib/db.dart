@@ -1,5 +1,6 @@
 import 'bot_state.dart';
 import 'chat_look.dart';
+import 'tide_glass_tuning.dart';
 import 'reply_display_metadata.dart';
 import 'plugin_backup_data.dart';
 import 'plugin_failure_store.dart';
@@ -2345,7 +2346,31 @@ class DBManager {
         globalBackgroundSafetyKey,
         'global_background_opacity',
         'enable_liquid_glass',
+        TideGlassTuning.storageKey,
       ]);
+
+  Future<void> saveGlobalBackgroundAppearance({
+    required String path,
+    required double opacity,
+    required bool enableLiquidGlass,
+    required TideGlassTuning tuning,
+  }) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      for (final entry in {
+        'global_background_image': path,
+        globalBackgroundSafetyKey: path.isEmpty ? '' : 'true',
+        'global_background_opacity': opacity.toStringAsFixed(2),
+        'enable_liquid_glass': enableLiquidGlass.toString(),
+        TideGlassTuning.storageKey: tuning.encode(),
+      }.entries) {
+        await txn.insert('kv_store', {
+          'key': entry.key,
+          'value': entry.value,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+    });
+  }
 
   Future<void> applySkyTideChatLook(ChatLook look) async {
     final db = await database;

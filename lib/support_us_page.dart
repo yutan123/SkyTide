@@ -1,3 +1,4 @@
+import 'tide_appearance_surface.dart';
 import 'tide_glass_island.dart';
 import 'package:flutter/material.dart';
 
@@ -263,7 +264,7 @@ class _SupportPaymentDialogState extends State<_SupportPaymentDialog> {
     return TideDialogSurface(
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: 460, maxHeight: availableHeight),
-        child: Container(
+        child: TideDecoratedCard(
           padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
             color: theme.surface,

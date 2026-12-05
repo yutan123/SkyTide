@@ -85,6 +85,61 @@ void main() {
         throwsFormatException,
       );
     });
+
+    test('keeps legacy manifests usable as a single package', () {
+      final release = OtaRelease.fromManifest(manifest)!;
+      final package = release.choices.single;
+      expect(package.fileName, 'SkyTide.apk');
+      expect(package.abi, 'universal');
+      expect(release.forPackage(package).routes, release.routes);
+    });
+
+    test('recommends in device ABI order, then falls back to universal', () {
+      OtaPackage package(String abi) => OtaPackage(
+        fileName: '$abi.apk',
+        abi: abi,
+        downloadUrl: Uri.https('download.example', '/$abi.apk'),
+      );
+      final arm32 = package('armeabi-v7a');
+      final arm64 = package('arm64-v8a');
+      final universal = package('universal');
+      final packages = [universal, arm32, arm64];
+      expect(
+        OtaPackage.recommend(packages, ['arm64-v8a', 'armeabi-v7a']),
+        arm64,
+      );
+      expect(OtaPackage.recommend(packages, ['armeabi-v7a']), arm32);
+      expect(OtaPackage.recommend(packages, ['x86_64']), universal);
+      expect(OtaPackage.recommend([arm64], ['armeabi-v7a']), isNull);
+    });
+
+    test('checks the selected build code and restores only its routes', () {
+      final data = {
+        ...manifest,
+        'packages': [
+          {
+            'fileName': 'SkyTide.apk',
+            'abi': 'universal',
+            'downloadUrl': 'https://example.com/universal.apk',
+          },
+          {
+            'fileName': 'SkyTide-arm64-v8a.apk',
+            'abi': 'arm64-v8a',
+            'versionCode': 8,
+            'downloadUrl': 'https://example.com/arm.apk',
+            'downloadUrls': ['https://mirror.example/arm.apk'],
+          },
+        ],
+      };
+      final release = OtaRelease.fromManifest(data)!;
+      expect(release.availableFor('1.2.0', '7'), isNull);
+      final available = release.availableFor('1.1.0', '7')!;
+      final selected = available.forPackage(available.choices.single);
+      final restored = OtaRelease.fromManifest(selected.toDownloadRecord())!;
+      expect(restored.choices.single.abi, 'arm64-v8a');
+      expect(restored.versionCode, 8);
+      expect(restored.routes.map((url) => url.path), ['/arm.apk', '/arm.apk']);
+    });
   });
 
   group('OtaReleasePicker', () {
@@ -92,7 +147,7 @@ void main() {
       expect(OtaReleasePicker.versionOf({'tag_name': 'v1.0.2+3'}), '1.0.2');
     });
 
-    test('only accepts the SkyTide APK name regardless of case', () {
+    test('accepts canonical SkyTide APK names regardless of case', () {
       final urls = OtaReleasePicker.apkUrls({
         'assets': [
           {
@@ -103,9 +158,16 @@ void main() {
             'name': 'SKYTIDE.APK',
             'browser_download_url': 'https://example.com/SkyTide.apk',
           },
+          {
+            'name': 'SkyTide-arm64-v8a.apk',
+            'browser_download_url': 'https://example.com/SkyTide-arm64-v8a.apk',
+          },
         ],
       });
-      expect(urls, ['https://example.com/SkyTide.apk']);
+      expect(urls, [
+        'https://example.com/SkyTide.apk',
+        'https://example.com/SkyTide-arm64-v8a.apk',
+      ]);
       expect(
         OtaReleasePicker.apkUrls(
           release(

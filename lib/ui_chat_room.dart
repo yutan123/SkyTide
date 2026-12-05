@@ -66,6 +66,7 @@ import 'message_delivery_service.dart';
 import 'app_state.dart';
 import 'ui_components.dart';
 import 'theme.dart';
+import 'wallpaper_readability.dart';
 import 'wechat_theme_widgets.dart';
 import 'qq_theme_widgets.dart';
 import 'app_permissions.dart';
@@ -955,6 +956,14 @@ class _ChatRoomPageState extends State<ChatRoomPage>
   }
 
   bool get _hasBg => _customBg != null && _customBg!.isNotEmpty;
+
+  bool _hasChatWallpaper(TideTheme theme) =>
+      _hasBg || (theme.hasGlobalBackground && !_chatBackgroundCleared);
+
+  Color _chatWallpaperSecondary(TideTheme theme, Color fallback) {
+    if (!_hasChatWallpaper(theme)) return fallback;
+    return _hasBg ? theme.textStrong : theme.onBackgroundWeak;
+  }
 
   Future<void> _onUserInteracted() async {
     final botId = _bot['id']?.toString() ?? '';
@@ -4212,6 +4221,23 @@ class _ChatRoomPageState extends State<ChatRoomPage>
     }
   }
 
+  Widget _replyFooterText(TideTheme theme, String text, String? color) {
+    final foreground = replyFooterColor(
+      color,
+      _chatWallpaperSecondary(theme, theme.textWeak),
+    );
+    return Text(
+      text,
+      style: TextStyle(
+        color: foreground,
+        shadows: _hasChatWallpaper(theme) ? wallpaperTextHalo(foreground) : null,
+        fontSize: 11,
+        height: 1.4,
+        fontFamily: 'TideFont',
+      ),
+    );
+  }
+
   Future<void> _replyFooterMenu(
     BuildContext anchor,
     Map<String, dynamic> message,
@@ -4489,6 +4515,23 @@ class _ChatRoomPageState extends State<ChatRoomPage>
     // 背景优先级：单机器人自定义 > 全局主题背景 > 主题底色。
     // 有全局背景图时只增强前景对比度，不改变 2afdaae 的 Stack/Column 结构。
     final String? effBg = _hasBg ? _customBg : null;
+    final material = Theme.of(context);
+    return LocalWallpaperReadability(
+      active: effBg != null,
+      child: Theme(
+        data: effBg == null
+            ? material
+            : material.copyWith(
+                textTheme: material.textTheme.withWallpaperHalo(
+                  theme.textStrong,
+                ),
+              ),
+        child: _roomScaffold(theme, effBg),
+      ),
+    );
+  }
+
+  Widget _roomScaffold(TideTheme theme, String? effBg) {
     return Scaffold(
       resizeToAvoidBottomInset: true,
       extendBodyBehindAppBar: true,
@@ -5447,7 +5490,9 @@ class _ChatRoomPageState extends State<ChatRoomPage>
         final tail = _msgs[row.indexes.last];
         final display = tail[ReplyDisplayMetadata.column];
         final footers = ReplyDisplayMetadata.entries(display).toList();
-        if (tail['role'] == 'assistant' && display is String && footers.isNotEmpty) {
+        if (tail['role'] == 'assistant' &&
+            display is String &&
+            footers.isNotEmpty) {
           child = Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -5461,30 +5506,32 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                       Builder(
                         key: ValueKey((
                           entry.index,
-                          entry.card == null ? null : jsonEncode(entry.card!.json),
+                          entry.card == null
+                              ? null
+                              : jsonEncode(entry.card!.json),
                         )),
                         builder: (anchor) => GestureDetector(
                           behavior: HitTestBehavior.opaque,
-                          onLongPress: () =>
-                              _replyFooterMenu(anchor, tail, display, entry.index),
+                          onLongPress: () => _replyFooterMenu(
+                            anchor,
+                            tail,
+                            display,
+                            entry.index,
+                          ),
                           child: switch (entry.card) {
                             final ReplyFooterCard card => Padding(
-                                  padding: const EdgeInsets.symmetric(vertical: 3),
-                                  child: ChatReplyFooterCard(
-                                    card: card,
-                                    botId: _bot['id'].toString(),
-                                    scrollController: _scrollC,
-                                  ),
-                                ),
-                            null => Text(
-                                  entry.text!.text,
-                                  style: TextStyle(
-                                    color: replyFooterColor(entry.text!.color, chatTheme.textWeak),
-                                    fontSize: 11,
-                                    height: 1.4,
-                                    fontFamily: 'TideFont',
-                                  ),
-                                ),
+                              padding: const EdgeInsets.symmetric(vertical: 3),
+                              child: ChatReplyFooterCard(
+                                card: card,
+                                botId: _bot['id'].toString(),
+                                scrollController: _scrollC,
+                              ),
+                            ),
+                            null => _replyFooterText(
+                              chatTheme,
+                              entry.text!.text,
+                              entry.text!.color,
+                            ),
                           },
                         ),
                       ),
@@ -5666,6 +5713,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
         !isSticker &&
         hasVisibleContent;
     final showTimeForAssistant = showTimeHere && !isUser;
+    final timeColor = _chatWallpaperSecondary(theme, theme.textFaint);
     final isRetrying =
         m['is_retrying'] == true || m['retry_status'] == 'retrying';
     final hasRetryFailure =
@@ -5762,7 +5810,16 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                                     : fmtTime(ts),
                                 style: TextStyle(
                                   fontSize: 11,
-                                  color: theme.textWeak,
+                                  color: theme.isQq
+                                      ? _chatWallpaperSecondary(
+                                          theme,
+                                          theme.textWeak,
+                                        )
+                                      : theme.textWeak,
+                                  shadows:
+                                      theme.isQq && _hasChatWallpaper(theme)
+                                      ? wallpaperTextHalo(timeColor)
+                                      : null,
                                 ),
                               ),
                             ),
@@ -6004,9 +6061,10 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                                             fmtTime(ts),
                                             style: TextStyle(
                                               fontSize: 10,
-                                              color: TideTheme.of(
-                                                context,
-                                              ).textFaint,
+                                              color: timeColor,
+                                              shadows: _hasChatWallpaper(theme)
+                                                  ? wallpaperTextHalo(timeColor)
+                                                  : null,
                                               fontFamily: 'TideFont',
                                             ),
                                           ),

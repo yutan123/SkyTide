@@ -1,3 +1,4 @@
+import 'tide_appearance_surface.dart';
 import 'tide_glass_island.dart';
 import 'android_selection_menu.dart';
 import 'package:flutter/material.dart';
@@ -73,7 +74,7 @@ class _LifeSchedulePoolPageState extends State<LifeSchedulePoolPage> {
                       decoration: InputDecoration(
                         hintText: '输入内容',
                         hintStyle: TextStyle(
-                          color: theme.textFaint,
+                          color: theme.inputHintOnBackground,
                           fontFamily: 'TideFont',
                         ),
                         filled: true,
@@ -149,8 +150,12 @@ class _LifeSchedulePoolPageState extends State<LifeSchedulePoolPage> {
           padding: EdgeInsets.fromLTRB(16, topInset + 8, 16, 28),
           children: _labels.entries.map((entry) {
             final values = _pools[entry.key] ?? const <String>[];
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 18),
+            return TideDecoratedCard(
+              margin: const EdgeInsets.only(bottom: 18),
+              decoration: BoxDecoration(borderRadius: BorderRadius.circular(20)),
+              padding: theme.useLiquidGlass
+                  ? const EdgeInsets.fromLTRB(14, 8, 14, 14)
+                  : null,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [

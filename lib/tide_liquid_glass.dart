@@ -5,6 +5,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import 'glass_motion_repaint.dart';
 import 'tide_live_glass.dart';
+import 'tide_glass_tuning.dart';
 
 import 'theme.dart';
 
@@ -20,6 +21,7 @@ class TideLiquidGlass extends StatefulWidget {
     this.clipExpansion = EdgeInsets.zero,
     this.enabled,
   }) : tint = null,
+       tuning = null,
        preset = TideGlassPreset.base;
 
   /// A lightly tinted lens tuned for scrolling chat surfaces.
@@ -27,6 +29,7 @@ class TideLiquidGlass extends StatefulWidget {
     super.key,
     required this.child,
     required this.tint,
+    this.tuning,
     required this.radius,
   }) : enabled = true,
        padding = null,
@@ -42,6 +45,7 @@ class TideLiquidGlass extends StatefulWidget {
     this.interactive = false,
     this.clipExpansion = EdgeInsets.zero,
   }) : tint = null,
+       tuning = null,
        enabled = null,
        preset = TideGlassPreset.dock;
 
@@ -52,8 +56,9 @@ class TideLiquidGlass extends StatefulWidget {
     this.padding,
     this.interactive = false,
     this.clipExpansion = EdgeInsets.zero,
+    this.enabled,
   }) : tint = null,
-       enabled = null,
+       tuning = null,
        preset = TideGlassPreset.accentCapsule;
 
   const TideLiquidGlass({
@@ -65,7 +70,8 @@ class TideLiquidGlass extends StatefulWidget {
     this.preset = TideGlassPreset.base,
     this.clipExpansion = EdgeInsets.zero,
     this.enabled,
-  }) : tint = null;
+  }) : tint = null,
+       tuning = null;
 
   static const chatTintAlpha = .10;
 
@@ -77,6 +83,7 @@ class TideLiquidGlass extends StatefulWidget {
   final EdgeInsets clipExpansion;
   final bool? enabled;
   final Color? tint;
+  final TideGlassTuning? tuning;
 
   @override
   State<TideLiquidGlass> createState() => _TideLiquidGlassState();
@@ -203,15 +210,18 @@ class _TideLiquidGlassState extends State<TideLiquidGlass>
   }
 
   LiquidGlassSettings _settingsFor(TideTheme theme) {
+    final tuning = widget.tuning ?? theme.glassTuning;
+    double refraction(double baseline) =>
+        1 + (baseline - 1) * tuning.refraction;
     if (widget.tint case final tint?) {
       return LiquidGlassSettings(
         glassColor: tint.withValues(alpha: TideLiquidGlass.chatTintAlpha),
-        thickness: 20,
-        blur: .6,
-        refractiveIndex: 1.42,
+        thickness: 20 * tuning.thickness,
+        blur: .6 * tuning.blur,
+        refractiveIndex: refraction(1.42),
         chromaticAberration: .12,
-        fresnelStrength: .95,
-        lightIntensity: .85,
+        fresnelStrength: .95 * tuning.highlight,
+        lightIntensity: .85 * tuning.highlight,
         lightAngle: 5.35,
       );
     }
@@ -237,13 +247,13 @@ class _TideLiquidGlassState extends State<TideLiquidGlass>
           : widget.preset == TideGlassPreset.accentCapsule
           ? theme.primary.withValues(alpha: .16)
           : const Color(0x24F8FBFF),
-      thickness: thickness,
-      blur: blur,
-      refractiveIndex: refractiveIndex,
+      thickness: thickness * tuning.thickness,
+      blur: blur * tuning.blur,
+      refractiveIndex: refraction(refractiveIndex),
       chromaticAberration: chromaticAberration,
       lightAngle: 5.35 + _flow.value * math.pi * 2,
-      lightIntensity: lightIntensity,
-      fresnelStrength: fresnelStrength,
+      lightIntensity: lightIntensity * tuning.highlight,
+      fresnelStrength: fresnelStrength * tuning.highlight,
       saturation: 1.08,
       ambientStrength: .05,
       glowIntensity: widget.interactive ? .12 : 0,

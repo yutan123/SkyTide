@@ -1,12 +1,13 @@
 import 'tide_glass_island.dart';
-import 'tide_appearance_surface.dart';
+import 'ui_components.dart';
+import 'tide_glass_tuning.dart';
+import 'tide_glass_controls.dart';
 import 'dart:io';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 
 import 'tide_button_feedback.dart';
-import 'tide_haptics.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -29,7 +30,9 @@ class _GlobalBackgroundPageState extends State<GlobalBackgroundPage> {
   late String _path;
   late double _opacity;
   late bool _enableLiquidGlass;
+  late TideGlassTuning _glassTuning;
   bool _ready = false;
+  bool _saving = false;
 
   Future<void> _pick() async {
     try {
@@ -67,19 +70,23 @@ class _GlobalBackgroundPageState extends State<GlobalBackgroundPage> {
   }
 
   Future<void> _save(TideTheme theme) async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    final path = _path;
     try {
       final old = theme.globalBackground;
       await theme.setGlobalBackground(
-        _path,
+        path,
         context: context,
         opacity: _opacity,
         enableLiquidGlass: _enableLiquidGlass,
+        glassTuning: _glassTuning,
       );
-      if (_path.isNotEmpty) {
+      if (path.isNotEmpty && path != old) {
         final documents = await getApplicationDocumentsDirectory();
         final bots = await DBManager().queryBots();
         await copyGlobalToUnsetChatBackgrounds(
-          sourcePath: _path,
+          sourcePath: path,
           botIds: bots.map((bot) => bot['id']?.toString() ?? ''),
           directory: Directory('${documents.path}/chat_backgrounds'),
           prefs: await SharedPreferences.getInstance(),
@@ -88,7 +95,7 @@ class _GlobalBackgroundPageState extends State<GlobalBackgroundPage> {
       // The candidate was precached before this page saves it; remove only the old
       // image after the new path has become the active theme value.
       if (old.isNotEmpty &&
-          old != _path &&
+          old != path &&
           old.contains('/global_backgrounds/')) {
         final file = File(old);
         if (await file.exists()) await file.delete();
@@ -100,6 +107,8 @@ class _GlobalBackgroundPageState extends State<GlobalBackgroundPage> {
           context,
         ).showSnackBar(SnackBar(content: Text('保存背景图失败：$error')));
       }
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
   }
 
@@ -111,10 +120,10 @@ class _GlobalBackgroundPageState extends State<GlobalBackgroundPage> {
       _path = theme.globalBackground;
       _opacity = theme.globalBackgroundOpacity;
       _enableLiquidGlass = theme.enableLiquidGlass;
+      _glassTuning = theme.glassTuning;
     }
     final hasImage = _path.isNotEmpty && File(_path).existsSync();
     return TideBackground(
-      excludeGlobalBackground: true,
       child: TideIslandScaffold(
         header: tidePageHeader(
           context,
@@ -122,43 +131,56 @@ class _GlobalBackgroundPageState extends State<GlobalBackgroundPage> {
           actions: [
             IconButton(
               tooltip: '保存',
-              onPressed: () => _save(theme),
+              onPressed: _saving ? null : () => _save(theme),
               icon: Icon(Icons.check_rounded, color: theme.primary),
             ),
           ],
         ),
         body: (topInset) => SafeArea(
           top: false,
-          child: Column(
-            children: [
-                  Expanded(
-                    child: Padding(
-                      padding: EdgeInsets.fromLTRB(20, topInset + 10, 20, 12),
-                      child: _BackgroundAppPreview(
-                        theme: theme,
-                        hasImage: hasImage,
-                        path: _path,
-                        opacity: _opacity,
-                        enableLiquidGlass: _enableLiquidGlass,
-                      ),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-                    child: _ControlSurface(
+          child: Padding(
+            padding: EdgeInsets.only(top: topInset),
+            child: Column(
+              children: [
+                Expanded(
+                  flex: 5,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
+                    child: _BackgroundAppPreview(
                       theme: theme,
                       hasImage: hasImage,
+                      path: _path,
                       opacity: _opacity,
                       enableLiquidGlass: _enableLiquidGlass,
-                      onPick: _pick,
-                      onClear: () => setState(() => _path = ''),
-                      onOpacityChanged: (value) =>
-                          setState(() => _opacity = value),
-                      onLiquidGlassChanged: (value) =>
-                          setState(() => _enableLiquidGlass = value),
+                      glassTuning: _glassTuning,
                     ),
                   ),
-            ],
+                ),
+                Expanded(
+                  flex: 6,
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+                    children: [
+                      _ControlSurface(
+                        theme: theme,
+                        hasImage: hasImage,
+                        opacity: _opacity,
+                        enableLiquidGlass: _enableLiquidGlass,
+                        glassTuning: _glassTuning,
+                        onPick: _pick,
+                        onClear: () => setState(() => _path = ''),
+                        onOpacityChanged: (value) =>
+                            setState(() => _opacity = value),
+                        onLiquidGlassChanged: (value) =>
+                            setState(() => _enableLiquidGlass = value),
+                        onGlassTuningChanged: (value) =>
+                            setState(() => _glassTuning = value),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -175,12 +197,14 @@ class _BackgroundAppPreview extends StatefulWidget {
     required this.path,
     required this.opacity,
     required this.enableLiquidGlass,
+    required this.glassTuning,
   });
   final TideTheme theme;
   final bool hasImage;
   final String path;
   final double opacity;
   final bool enableLiquidGlass;
+  final TideGlassTuning glassTuning;
   @override
   State<_BackgroundAppPreview> createState() => _BackgroundAppPreviewState();
 }
@@ -196,19 +220,27 @@ class _BackgroundAppPreviewState extends State<_BackgroundAppPreview> {
   @override
   void didUpdateWidget(covariant _BackgroundAppPreview oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _updatePreview();
+    _updatePreview(
+      warmImage:
+          oldWidget.path != widget.path ||
+          oldWidget.hasImage != widget.hasImage,
+    );
   }
 
-  void _updatePreview() {
+  void _updatePreview({bool warmImage = true}) {
     _previewTheme.configureBackgroundPreview(
       widget.theme,
       path: widget.hasImage ? widget.path : '',
       opacity: widget.opacity,
       enableLiquidGlass: widget.enableLiquidGlass,
+      glassTuning: widget.glassTuning,
+      notify: false,
     );
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(_previewTheme.precacheGlobalBackground(context));
-    });
+    if (warmImage) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_previewTheme.precacheGlobalBackground(context));
+      });
+    }
   }
 
   @override
@@ -242,6 +274,12 @@ class _BackgroundAppPreviewState extends State<_BackgroundAppPreview> {
                   data: media.copyWith(viewInsets: EdgeInsets.zero),
                   child: SkyTideThemeProvider(
                     theme: _previewTheme,
+                    revision: (
+                      widget.path,
+                      widget.opacity,
+                      widget.enableLiquidGlass,
+                      widget.glassTuning,
+                    ),
                     child: TideBackground(
                       child: Stack(
                         children: [
@@ -274,98 +312,85 @@ class _ControlSurface extends StatelessWidget {
     required this.hasImage,
     required this.opacity,
     required this.enableLiquidGlass,
+    required this.glassTuning,
     required this.onPick,
     required this.onClear,
     required this.onOpacityChanged,
     required this.onLiquidGlassChanged,
+    required this.onGlassTuningChanged,
   });
 
   final TideTheme theme;
   final bool hasImage;
   final double opacity;
   final bool enableLiquidGlass;
+  final TideGlassTuning glassTuning;
   final VoidCallback onPick;
   final VoidCallback onClear;
   final ValueChanged<double> onOpacityChanged;
   final ValueChanged<bool> onLiquidGlassChanged;
+  final ValueChanged<TideGlassTuning> onGlassTuningChanged;
 
   @override
   Widget build(BuildContext context) {
-    final shape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(16),
-    );
-    return tideAppearanceSurface(
-      context,
-      'card.control',
-      Material(
-        color:
-            tideAppearanceFill(context, 'card.control') ??
-            theme.surface.withValues(alpha: theme.isDark ? 0.94 : 0.92),
-        elevation: 10,
-        shadowColor: Colors.black.withValues(alpha: 0.28),
-        shape: shape,
-        child: Padding(
-          padding: const EdgeInsets.all(8),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListTile(
-                leading: Icon(Icons.image_outlined, color: theme.primary),
-                title: Text(hasImage ? '替换图片' : '选择图片'),
-                onTap: onPick,
-              ).withTidePress,
-              if (hasImage)
-                ListTile(
-                  leading: const Icon(
-                    Icons.delete_outline_rounded,
-                    color: Color(0xFFFF3B30),
-                  ),
-                  title: const Text('清除全局背景图'),
-                  onTap: onClear,
-                ).withTidePress,
-              SwitchListTile(
-                secondary: Icon(Icons.blur_on_rounded, color: theme.primary),
-                title: const Text('启用液态玻璃'),
-                subtitle: const Text('开启流光折射；关闭后保留常规卡片和按钮样式'),
-                value: enableLiquidGlass,
-                onChanged: (value) {
-                  TideHaptics.selection();
-                  onLiquidGlassChanged(value);
-                },
+    return FrostCard(
+      appearanceTarget: 'card.control',
+      radius: 16,
+      padding: const EdgeInsets.all(8),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            leading: Icon(Icons.image_outlined, color: theme.primary),
+            title: Text(hasImage ? '替换图片' : '选择图片'),
+            onTap: onPick,
+          ).withTidePress,
+          if (hasImage)
+            ListTile(
+              leading: const Icon(
+                Icons.delete_outline_rounded,
+                color: Color(0xFFFF3B30),
               ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.contrast_rounded,
-                      color: theme.primary,
-                      size: 20,
-                    ),
-                    Expanded(
-                      child: SliderTheme(
-                        data: SliderTheme.of(context).copyWith(
-                          activeTrackColor: theme.primary,
-                          thumbColor: theme.primary,
-                          overlayColor: theme.primary.withValues(alpha: 0.16),
-                        ),
-                        child: Slider(
-                          value: opacity,
-                          min: .18,
-                          max: .70,
-                          onChanged: onOpacityChanged,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+              title: const Text('清除全局背景图'),
+              onTap: onClear,
+            ).withTidePress,
+          SwitchListTile(
+            secondary: Icon(Icons.blur_on_rounded, color: theme.primary),
+            title: const Text('启用液态玻璃'),
+            subtitle: const Text('开启流光折射；关闭后保留常规卡片和按钮样式'),
+            value: enableLiquidGlass,
+            onChanged: (value) {
+              TideHaptics.selection();
+              onLiquidGlassChanged(value);
+            },
           ),
-        ),
+          TideGlassSlider(
+            label: '背景遮罩',
+            value: opacity,
+            min: .18,
+            max: .70,
+            onChanged: onOpacityChanged,
+          ),
+          if (enableLiquidGlass) ...[
+            if (!hasImage)
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                child: Text('选择图片后可预览折射效果'),
+              ),
+            TideGlassControls(
+              tuning: glassTuning,
+              onChanged: onGlassTuningChanged,
+            ),
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: TextButton(
+                onPressed: () => onGlassTuningChanged(TideGlassTuning.defaults),
+                child: const Text('恢复默认'),
+              ),
+            ),
+          ],
+        ],
       ),
-      radius: BorderRadius.circular(16),
-      paintFill: false,
     );
   }
 }

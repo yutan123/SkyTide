@@ -1,3 +1,4 @@
+import 'tide_appearance_surface.dart';
 import 'tide_glass_island.dart';
 import 'package:flutter/material.dart';
 
@@ -111,7 +112,8 @@ class _DiaryCalendarWidgetState extends State<DiaryCalendarWidget> {
     final leading = (first.weekday - 1) % 7;
     return _loading
         ? Center(child: CircularProgressIndicator(color: theme.primary))
-        : Padding(
+        : TideDecoratedCard(
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(20)),
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
             child: Column(
               children: [

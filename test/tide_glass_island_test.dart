@@ -57,7 +57,11 @@ Widget _app(TideTheme theme, Widget page, {double top = 0}) {
   return SkyTideThemeProvider(
     theme: theme,
     child: MaterialApp(
-      theme: ThemeData(pageTransitionsTheme: tidePageTransitionsTheme),
+      theme: ThemeData(
+        pageTransitionsTheme: theme.useLiquidGlass
+            ? tideLiveGlassPageTransitionsTheme
+            : tidePageTransitionsTheme,
+      ),
       builder: (context, child) => MediaQuery(
         data: MediaQuery.of(
           context,
@@ -248,7 +252,7 @@ void main() {
     },
   );
 
-  testWidgets('wallpaper glass is applied to the Space vital shortcut only', (
+  testWidgets('wallpaper glass is applied to both Space and TA data cards', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -282,7 +286,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 550));
     expect(find.byType(VitalMetricCard), findsOneWidget);
-    expect(find.byType(TideLiquidGlass), findsNothing);
+    expect(find.byType(TideLiquidGlass), findsOneWidget);
   });
 
   testWidgets('bot creation hints increase contrast with a wallpaper', (
@@ -331,33 +335,34 @@ void main() {
     expect(tester.getSize(islands.first), const Size.square(48));
   });
 
-  testWidgets('theme picker changes only its toolbar in SkyTide', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      _app(_TestTheme(background: true), const InterfaceThemePage()),
-    );
-    await tester.tap(find.text('open'));
-    await tester.pumpAndSettle();
-    expect(find.byType(AppBar), findsNothing);
-    expect(islands, findsNWidgets(2));
-    expect(find.text('界面风格'), findsOneWidget);
-    expect(find.byType(TideLiquidGlass), findsNWidgets(2));
-    expect(
-      find.descendant(
-        of: find.byType(ListView),
-        matching: find.byType(TideLiquidGlass),
-      ),
-      findsNothing,
-    );
-    await tester.tap(find.text('Telegram').first);
-    await tester.pumpAndSettle();
-    expect(find.byType(ListView), findsOneWidget);
-    expect(islands, findsNWidgets(2));
-    await tester.tap(back);
-    await tester.pumpAndSettle();
-    expect(find.text('open'), findsOneWidget);
-  });
+  testWidgets(
+    'theme picker has glass cards and a floating toolbar in SkyTide',
+    (tester) async {
+      await tester.pumpWidget(
+        _app(_TestTheme(background: true), const InterfaceThemePage()),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AppBar), findsNothing);
+      expect(islands, findsNWidgets(2));
+      expect(find.text('界面风格'), findsOneWidget);
+      expect(find.byType(TideLiquidGlass), findsNWidgets(4));
+      expect(
+        find.descendant(
+          of: find.byType(ListView),
+          matching: find.byType(TideLiquidGlass),
+        ),
+        findsNWidgets(2),
+      );
+      await tester.tap(find.text('Telegram').first);
+      await tester.pumpAndSettle();
+      expect(find.byType(ListView), findsOneWidget);
+      expect(islands, findsNWidgets(2));
+      await tester.tap(back);
+      await tester.pumpAndSettle();
+      expect(find.text('open'), findsOneWidget);
+    },
+  );
 
   testWidgets('data dashboard and all six details use the floating header', (
     tester,
@@ -777,7 +782,10 @@ void main() {
 
       await start();
       await tester.pump();
+      final dragged = tester.getRect(card);
       await gesture('commitBackGesture');
+      await tester.pump();
+      expect(tester.getRect(card), dragged);
       await tester.pumpAndSettle();
       expect(card, findsNothing);
       expect(find.text('open'), findsOneWidget);

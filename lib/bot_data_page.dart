@@ -1,3 +1,4 @@
+import 'tide_appearance_surface.dart';
 import 'android_selection_menu.dart';
 import 'dart:async';
 import 'dart:math';
@@ -175,13 +176,12 @@ List<Map<String, dynamic>> metricPoints(Map<String, dynamic> s, int index,
       .toList();
 }
 
-/// Uses the regular card by default; only the Space shortcut opts in.
 class _VitalDataCard extends StatelessWidget {
   const _VitalDataCard({
     required this.child,
     this.appearanceTarget = 'card.metrics',
     this.padding = const EdgeInsets.all(16),
-    this.liquid = false,
+    this.liquid = true,
   });
 
   final Widget child;
@@ -205,7 +205,7 @@ class VitalMetricCard extends StatelessWidget {
     required this.data,
     required this.index,
     this.onTap,
-    this.liquid = false,
+    this.liquid = true,
     this.transitionId,
   });
   final Map<String, dynamic> data;
@@ -923,7 +923,7 @@ class _VitalDetailPageState extends State<VitalDetailPage> {
                       if (i == 0) ...sleepContent(theme),
                       if (i == 3) ...[
                         const SizedBox(height: 16),
-                        _buildDisplayBodyCard(theme),
+                        _buildDisplayBodyCard(),
                       ],
                       if (i == 5) ...[
                         const SizedBox(height: 16),
@@ -1114,16 +1114,19 @@ class _VitalDetailPageState extends State<VitalDetailPage> {
                       fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                       color: selected ? Colors.white : theme.textStrong))));
 
-  Widget _bodyReadOnly(TideTheme theme) => _VitalDataCard(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-        info('身高', '${vitalDouble(data!['height']).toStringAsFixed(1)} cm'),
-        info('体重', '${vitalDouble(data!['weight']).toStringAsFixed(1)} kg'),
-        info(
-            '体温', '${vitalDouble(data!['temperature']).toStringAsFixed(1)} °C'),
-        info('平均心率', '${vitalInt(data!['heart'], 60)} 次/分'),
-      ]));
+  Widget _bodyReadOnly({bool bare = false}) {
+    final content = Column(mainAxisSize: MainAxisSize.min, children: [
+      info('身高', '${vitalDouble(data!['height']).toStringAsFixed(1)} cm'),
+      info('体重', '${vitalDouble(data!['weight']).toStringAsFixed(1)} kg'),
+      info('体温', '${vitalDouble(data!['temperature']).toStringAsFixed(1)} °C'),
+      info('平均心率', '${vitalInt(data!['heart'], 60)} 次/分'),
+    ]);
+    return bare
+        ? Padding(padding: const EdgeInsets.all(16), child: content)
+        : _VitalDataCard(child: content);
+  }
 
-  Widget _buildDisplayBodyCard(TideTheme theme) => GestureDetector(
+  Widget _buildDisplayBodyCard() => GestureDetector(
       onLongPressDown: (_) => setState(() => _bodyLifted = true),
       onLongPressCancel: () => setState(() => _bodyLifted = false),
       onLongPress: _showBodyEditor,
@@ -1152,7 +1155,7 @@ class _VitalDetailPageState extends State<VitalDetailPage> {
                   )
                 ],
               ),
-              child: _bodyReadOnly(theme),
+              child: _bodyReadOnly(),
             ),
           ),
         ),
@@ -1168,7 +1171,8 @@ class _VitalDetailPageState extends State<VitalDetailPage> {
     _temperatureCtrl.text =
         vitalDouble(data!['temperature']).toStringAsFixed(1);
     _heartCtrl.text = '${vitalInt(data!['heart'], 60)}';
-    final preview = _bodyReadOnly(TideTheme.of(context));
+    final glass = TideCardLens.enabledOf(context);
+    final preview = _bodyReadOnly(bare: glass);
     setState(() {
       _bodyEditing = true;
       _bodyLifted = false;
@@ -1208,14 +1212,20 @@ class _VitalDetailPageState extends State<VitalDetailPage> {
               rect: rect,
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(24),
-                child: SingleChildScrollView(
-                  child: Stack(children: [
-                    Opacity(opacity: 1 - progress, child: preview),
-                    Opacity(
+                child: _bodyEditorTransition(
+                  glass,
+                  SingleChildScrollView(
+                    child: Stack(children: [
+                      Opacity(opacity: 1 - progress, child: preview),
+                      Opacity(
                         opacity: progress,
                         child: IgnorePointer(
-                            ignoring: progress < .95, child: child)),
-                  ]),
+                          ignoring: progress < .95,
+                          child: child,
+                        ),
+                      ),
+                    ]),
+                  ),
                 ),
               ),
             ),
@@ -1230,6 +1240,9 @@ class _VitalDetailPageState extends State<VitalDetailPage> {
         });
     }
   }
+
+  Widget _bodyEditorTransition(bool glass, Widget child) =>
+      glass ? TideCardLens(radius: 24, child: child) : child;
 
   Widget _buildEditableBodyCard(
     TideTheme theme,

@@ -1,3 +1,4 @@
+import 'tide_appearance_surface.dart';
 import 'tide_glass_island.dart';
 import 'tool_bot_scope_field.dart';
 import 'android_selection_menu.dart';
@@ -755,7 +756,7 @@ class _ToolManagerPageState extends State<ToolManagerPage> {
                     separatorBuilder: (_, __) => const SizedBox(height: 8),
                     itemBuilder: (context, index) {
                       final item = _items[index];
-                      return Container(
+                      return TideDecoratedCard(
                         decoration: BoxDecoration(
                           color: theme.surface.withValues(alpha: .62),
                           borderRadius: BorderRadius.circular(16),
@@ -954,7 +955,7 @@ class _ToolToggleRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
-    return Container(
+    return TideDecoratedCard(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
         color: theme.surfaceVariant,

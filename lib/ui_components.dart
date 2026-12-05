@@ -3,7 +3,7 @@ import 'dart:io';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'theme.dart';
-import 'tide_liquid_glass.dart';
+import 'wallpaper_readability.dart';
 import 'tide_button_feedback.dart';
 
 export 'tide_haptics.dart';
@@ -695,11 +695,20 @@ class GlassCard extends StatelessWidget {
     this.radius = 20,
     this.onTap,
     this.onLongPress,
-    this.liquid = false,
+    this.liquid = true,
   });
   @override
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
+    final nested = liquid && TideCardLens.isInsideOf(context);
+    final fill = nested
+        ? theme.glass.withValues(alpha: .12)
+        : theme.isWechat
+        ? theme.surface
+        : theme.glass.withValues(alpha: .7);
+    final shape = BorderRadius.circular(theme.isWechat ? 5 : radius);
+    final foreground = theme.textStrong;
+    final local = LocalWallpaperReadability.of(context);
     final content = TideTapGesture(
       onTap: onTap,
       onLongPress: onLongPress,
@@ -709,10 +718,15 @@ class GlassCard extends StatelessWidget {
         Container(
           padding: padding,
           decoration: BoxDecoration(
-            color: theme.isWechat
-                ? theme.surface
-                : theme.glass.withValues(alpha: 0.7),
-            borderRadius: BorderRadius.circular(theme.isWechat ? 5 : radius),
+            color: Color.alphaBlend(
+              theme.readableWallpaperTint(
+                foreground,
+                fill: fill,
+                localWallpaper: local,
+              ),
+              fill,
+            ),
+            borderRadius: shape,
             border: Border.all(color: TideTheme.of(context).border, width: 0.5),
             boxShadow: theme.isWechat
                 ? []
@@ -726,19 +740,30 @@ class GlassCard extends StatelessWidget {
           ),
           child: child,
         ),
-        material: theme.isWechat ? 'normal' : 'frosted',
+        material: nested
+            ? 'liquid'
+            : theme.isWechat
+            ? 'normal'
+            : 'frosted',
       ),
     );
-    if (!liquid || !TideTheme.of(context).useLiquidGlass) return content;
-    return TideLiquidGlass(
-      radius: radius,
+    if (!liquid || !TideCardLens.enabledOf(context)) return content;
+    return TideCardLens(
+      radius: shape.topLeft.x,
       child: TideTapGesture(
         onTap: onTap,
         onLongPress: onLongPress,
         child: tideAppearanceSurface(
           context,
           appearanceTarget,
-          Padding(padding: padding, child: child),
+          wallpaperTintLayer(
+            tint: theme.readableWallpaperTint(
+              foreground,
+              localWallpaper: local,
+            ),
+            radius: shape,
+            child: Padding(padding: padding, child: child),
+          ),
           material: 'liquid',
           radius: BorderRadius.circular(radius),
         ),
@@ -766,12 +791,25 @@ class FrostCard extends StatelessWidget {
     this.radius = 20,
     this.onTap,
     this.onLongPress,
-    this.liquid = false,
+    this.liquid = true,
     this.transparent = false,
   });
   @override
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
+    final nested = liquid && TideCardLens.isInsideOf(context);
+    final fill = nested
+        ? theme.glass.withValues(alpha: .12)
+        : theme.isWechat
+        ? theme.surface
+        : transparent
+        ? Colors.transparent
+        : theme.glass.withValues(
+            alpha: theme.useLiquidGlass ? (theme.isDark ? .36 : .48) : .7,
+          );
+    final shape = BorderRadius.circular(theme.isWechat ? 5 : radius);
+    final foreground = theme.textStrong;
+    final local = LocalWallpaperReadability.of(context);
     // List tiles and other ink controls need a surface above the card's tint.
     final content = Material(type: MaterialType.transparency, child: child);
     final card = Padding(
@@ -785,14 +823,15 @@ class FrostCard extends StatelessWidget {
           Container(
             padding: padding,
             decoration: BoxDecoration(
-              color: theme.isWechat
-                  ? theme.surface
-                  : transparent
-                  ? Colors.transparent
-                  : theme.useLiquidGlass
-                  ? theme.glass.withValues(alpha: theme.isDark ? 0.36 : 0.48)
-                  : theme.glass.withValues(alpha: 0.7),
-              borderRadius: BorderRadius.circular(theme.isWechat ? 5 : radius),
+              color: Color.alphaBlend(
+                theme.readableWallpaperTint(
+                  foreground,
+                  fill: fill,
+                  localWallpaper: local,
+                ),
+                fill,
+              ),
+              borderRadius: shape,
               border: Border.all(
                 color: TideTheme.of(context).border,
                 width: 0.5,
@@ -809,22 +848,33 @@ class FrostCard extends StatelessWidget {
             ),
             child: content,
           ),
-          material: theme.isWechat ? 'normal' : 'frosted',
+          material: nested
+              ? 'liquid'
+              : theme.isWechat
+              ? 'normal'
+              : 'frosted',
         ),
       ),
     );
-    if (!liquid || !TideTheme.of(context).useLiquidGlass) return card;
+    if (!liquid || !TideCardLens.enabledOf(context)) return card;
     return Padding(
       padding: margin,
-      child: TideLiquidGlass(
-        radius: radius,
+      child: TideCardLens(
+        radius: shape.topLeft.x,
         child: TideTapGesture(
           onTap: onTap,
           onLongPress: onLongPress,
           child: tideAppearanceSurface(
             context,
             appearanceTarget,
-            Padding(padding: padding, child: content),
+            wallpaperTintLayer(
+              tint: theme.readableWallpaperTint(
+                foreground,
+                localWallpaper: local,
+              ),
+              radius: shape,
+              child: Padding(padding: padding, child: content),
+            ),
             material: 'liquid',
             radius: BorderRadius.circular(radius),
           ),
