@@ -23,6 +23,7 @@ import 'global_notice.dart';
 import 'message_delivery_service.dart';
 import 'db.dart';
 import 'theme.dart';
+import 'wallpaper_readability.dart';
 import 'qq_theme_widgets.dart';
 import 'world_book_preview_window.dart';
 import 'ai.dart';
@@ -361,16 +362,19 @@ class _SpacePageState extends State<SpacePage> {
                               );
                             },
                             icon: const Icon(Icons.menu_book_rounded, size: 16),
-                            label: const Text(
+                            label: WallpaperText(
                               '查看',
-                              style: TextStyle(fontFamily: 'TideFont'),
+                              style: TextStyle(
+                                fontFamily: 'TideFont',
+                                color: theme.primary,
+                              ),
                             ),
                           ),
                         ],
                       ),
                       const SizedBox(height: 8),
                       if (_memories.isEmpty)
-                        Text(
+                        WallpaperText(
                           '还没有记录',
                           style: TextStyle(
                             color: theme.textFaint,
@@ -441,7 +445,7 @@ class _SpacePageState extends State<SpacePage> {
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
+          WallpaperText(
             time,
             style: TextStyle(
               fontSize: 32,
@@ -450,7 +454,7 @@ class _SpacePageState extends State<SpacePage> {
               color: theme.textStrong,
             ),
           ),
-          Text(
+          WallpaperText(
             date,
             style: TextStyle(
               fontSize: 14,
@@ -464,7 +468,7 @@ class _SpacePageState extends State<SpacePage> {
         const SizedBox(width: 12),
         Flexible(
           child: _bots.length < 2
-              ? Text(
+              ? WallpaperText(
                   _botName,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -475,23 +479,12 @@ class _SpacePageState extends State<SpacePage> {
                     onTap: () => _pickSpaceBot(triggerContext),
                     child: Tooltip(
                       message: '切换机器人',
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(20),
-                          color: theme.surface.withValues(
-                            alpha: theme.isDark ? .82 : .80,
-                          ),
-                          border: Border.all(color: theme.border),
-                        ),
+                      child: TideGlassIsland(
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Flexible(
-                              child: Text(
+                              child: WallpaperText(
                                 _botName,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -660,8 +653,9 @@ class _SpacePageState extends State<SpacePage> {
           children: [
             Icon(Icons.format_quote_rounded, color: theme.primary, size: 20),
             const SizedBox(width: 8),
-            Text(
+            WallpaperText(
               '今日一言',
+              enabled: theme.useLiquidGlass,
               style: TextStyle(
                 fontSize: 15,
                 fontWeight: FontWeight.w600,
@@ -672,8 +666,9 @@ class _SpacePageState extends State<SpacePage> {
           ],
         ),
         const SizedBox(height: 10),
-        Text(
+        WallpaperText(
           _dailyQuote.isNotEmpty ? _dailyQuote : '今天也要认真照顾自己。',
+          enabled: theme.useLiquidGlass,
           style: TextStyle(
             fontSize: 16,
             fontFamily: 'TideFont',
@@ -692,8 +687,9 @@ class _SpacePageState extends State<SpacePage> {
       children: [
         FittedBox(
           fit: BoxFit.scaleDown,
-          child: Text(
+          child: WallpaperText(
             '$_daysSince',
+            enabled: theme.useLiquidGlass,
             style: TextStyle(
               fontSize: 56,
               fontWeight: FontWeight.w200,
@@ -704,8 +700,9 @@ class _SpacePageState extends State<SpacePage> {
           ),
         ),
         const SizedBox(height: 8),
-        Text(
+        WallpaperText(
           '相遇天数',
+          enabled: theme.useLiquidGlass,
           style: TextStyle(
             fontSize: 14,
             color: theme.textWeak,
@@ -736,7 +733,7 @@ class _SpacePageState extends State<SpacePage> {
 
   Widget _buildSectionTitle(String title) => Padding(
     padding: const EdgeInsets.only(left: 4),
-    child: Text(
+    child: WallpaperText(
       title,
       style: TextStyle(
         fontSize: 17,

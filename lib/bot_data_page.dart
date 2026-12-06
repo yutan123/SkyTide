@@ -9,6 +9,7 @@ import 'package:flutter/cupertino.dart';
 import 'bot_vital_model.dart';
 import 'bot_vital_signs_service.dart';
 import 'theme.dart';
+import 'wallpaper_readability.dart';
 import 'tide_glass_island.dart';
 import 'tide_popover.dart';
 import 'sleep_timeline.dart';
@@ -241,8 +242,9 @@ class VitalMetricCard extends StatelessWidget {
             ),
             const SizedBox(width: 7),
             Expanded(
-              child: Text(
+              child: WallpaperText(
                 vitalTitles[index],
+                enabled: liquid && theme.useLiquidGlass,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
@@ -256,8 +258,9 @@ class VitalMetricCard extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 9),
-        Text(
+        WallpaperText(
           metricValue(data, index),
+          enabled: liquid && theme.useLiquidGlass,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
@@ -278,8 +281,9 @@ class VitalMetricCard extends StatelessWidget {
             ),
           ),
         ),
-        Text(
+        WallpaperText(
           metricNote(data, index),
+          enabled: liquid && theme.useLiquidGlass,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(fontSize: 10, height: 1.4, color: theme.textWeak),

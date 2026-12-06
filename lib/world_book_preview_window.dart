@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'theme.dart';
+import 'wallpaper_readability.dart';
 import 'ui_components.dart';
 
 /// A content-sized rolling window: text, timestamp and separator never share a fixed row height.
@@ -73,7 +74,7 @@ class WorldBookPreviewWindow extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Text(
+                        WallpaperText(
                           window[i]['content'] ?? '',
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
@@ -86,7 +87,7 @@ class WorldBookPreviewWindow extends StatelessWidget {
                         ),
                         if (window[i]['timestamp'] != null) ...[
                           const SizedBox(height: 3),
-                          Text(
+                          WallpaperText(
                             formatTimestamp(window[i]['timestamp']),
                             style: TextStyle(
                               fontSize: 11,

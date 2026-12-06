@@ -178,6 +178,67 @@ void main() {
     expect(find.byType(TideLiveGlass), findsNothing);
   });
 
+  testWidgets('glass cards do not paint a contrast veil above the lens', (
+    tester,
+  ) async {
+    final theme = TideTheme();
+    addTearDown(theme.dispose);
+    theme.configureBackgroundPreview(
+      theme,
+      path: 'fixture.png',
+      opacity: .38,
+      enableLiquidGlass: true,
+    );
+
+    await tester.pumpWidget(
+      SkyTideThemeProvider(
+        theme: theme,
+        child: MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [
+                const FrostCard(child: Text('Frost')),
+                const GlassCard(child: Text('Glass')),
+                const TideMaterialCard(child: Text('Material')),
+                TideDecoratedCard(
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: const Text('Decorated'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final lenses = find.byType(TideLiveGlass);
+    expect(lenses, findsNWidgets(4));
+    for (final type in [
+      FrostCard,
+      GlassCard,
+      TideMaterialCard,
+      TideDecoratedCard,
+    ]) {
+      final card = find.byType(type);
+      final decorations = tester.widgetList<DecoratedBox>(
+        find.descendant(of: card, matching: find.byType(DecoratedBox)),
+      );
+      for (final box in decorations) {
+        final decoration = box.decoration;
+        if (decoration is BoxDecoration) {
+          expect(
+            decoration.color?.a ?? 0,
+            lessThanOrEqualTo(.25),
+            reason: type.toString(),
+          );
+        }
+      }
+    }
+  });
+
   testWidgets('nested public card types share one live backdrop', (
     tester,
   ) async {

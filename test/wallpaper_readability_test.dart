@@ -112,25 +112,95 @@ void main() {
     expect(sampled, Colors.black);
   });
 
-  testWidgets('wallpaper halo preserves the existing text role and label', (
+  test('local wallpaper contrast changes ink instead of adding shadows', () {
+    final adapted = wallpaperInk(darkInk, [
+      ...List.filled(19, const Color(0xff282428)),
+      Colors.white,
+      Colors.black,
+    ]);
+    expect(adapted.computeLuminance(), greaterThan(.18));
+    expect(
+      wallpaperContrast(adapted, const Color(0xff282428)),
+      greaterThanOrEqualTo(4.5),
+    );
+    expect(wallpaperInk(darkInk, List.filled(21, Colors.white)), darkInk);
+  });
+
+  testWidgets('a single ink follows actual wallpaper position on scroll', (
     tester,
   ) async {
-    const style = TextStyle(color: darkInk, fontSize: 17);
-    final protected = const TextTheme(
-      bodyMedium: style,
-    ).withWallpaperHalo(darkInk).bodyMedium!;
-    expect(protected.color, style.color);
-    expect(protected.fontSize, style.fontSize);
-    expect(protected.shadows, hasLength(1));
-    await tester.pumpWidget(
-      MaterialApp(
-        home: DefaultTextStyle(
-          style: protected,
-          child: const Text('同一句话保持同一个颜色'),
+    final bytes = (await tester.runAsync(() async {
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder);
+      canvas.drawRect(
+        const Rect.fromLTWH(0, 0, 200, 100),
+        Paint()..color = Colors.white,
+      );
+      canvas.drawRect(
+        const Rect.fromLTWH(0, 100, 200, 100),
+        Paint()..color = Colors.black,
+      );
+      final picture = recorder.endRecording();
+      final image = await picture.toImage(200, 200);
+      try {
+        final encoded = (await image.toByteData(
+          format: ui.ImageByteFormat.png,
+        ))!;
+        return encoded.buffer.asUint8List(
+          encoded.offsetInBytes,
+          encoded.lengthInBytes,
+        );
+      } finally {
+        image.dispose();
+        picture.dispose();
+      }
+    }))!;
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    final wallpaper = MemoryImage(bytes);
+    const label = '同一句话保持同一个颜色';
+    await tester.runAsync(() async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Center(
+            child: SizedBox.square(
+              dimension: 200,
+              child: WallpaperSampleSurface(
+                image: wallpaper,
+                child: SingleChildScrollView(
+                  controller: controller,
+                  child: const Column(
+                    children: [
+                      SizedBox(height: 150),
+                      WallpaperText(
+                        label,
+                        style: TextStyle(color: darkInk, fontSize: 17),
+                      ),
+                      SizedBox(height: 220),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
         ),
-      ),
-    );
-    expect(find.text('同一句话保持同一个颜色'), findsOneWidget);
+      );
+      for (var i = 0; i < 80; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        await tester.pump();
+        if (tester.widget<Text>(find.text(label)).style!.color != darkInk)
+          break;
+      }
+    });
+    final nightStyle = tester.widget<Text>(find.text(label)).style!;
+    expect(nightStyle.color!.computeLuminance(), greaterThan(.17));
+    expect(nightStyle.fontSize, 17);
+    expect(nightStyle.shadows, isNull);
+    controller.jumpTo(100);
+    await tester.pumpAndSettle();
+    final dayStyle = tester.widget<Text>(find.text(label)).style!;
+    expect(dayStyle.color, darkInk);
+    expect(dayStyle.shadows, isNull);
   });
 
   testWidgets('normal surfaces stay unchanged; local wallpaper is supported', (
@@ -155,7 +225,7 @@ void main() {
     );
   });
 
-  testWidgets('a shared island protects text without replacing its subtree', (
+  testWidgets('a shared island does not add a white contrast veil', (
     tester,
   ) async {
     final theme = TideTheme();
@@ -186,7 +256,7 @@ void main() {
     final normal = await render(false);
     final originalLabel = tester.element(find.text('浮岛标题'));
     final protected = await render(true);
-    expect(protected.a, greaterThan(normal.a));
+    expect(protected, normal);
     expect(protected.a, lessThan(1));
     expect(tester.element(find.text('浮岛标题')), same(originalLabel));
     expect(tester.widget<Text>(find.text('浮岛标题')).style!.color, darkInk);

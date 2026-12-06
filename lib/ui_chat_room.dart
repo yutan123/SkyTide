@@ -4226,11 +4226,11 @@ class _ChatRoomPageState extends State<ChatRoomPage>
       color,
       _chatWallpaperSecondary(theme, theme.textWeak),
     );
-    return Text(
+    return WallpaperText(
       text,
+      enabled: _hasChatWallpaper(theme),
       style: TextStyle(
         color: foreground,
-        shadows: _hasChatWallpaper(theme) ? wallpaperTextHalo(foreground) : null,
         fontSize: 11,
         height: 1.4,
         fontFamily: 'TideFont',
@@ -4269,9 +4269,9 @@ class _ChatRoomPageState extends State<ChatRoomPage>
     } catch (error) {
       AppLogService.instance.add('ERROR', '删除回复页脚失败：$error');
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('删除页脚失败，请重试')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('删除页脚失败，请重试')));
       }
     }
   }
@@ -4515,19 +4515,9 @@ class _ChatRoomPageState extends State<ChatRoomPage>
     // 背景优先级：单机器人自定义 > 全局主题背景 > 主题底色。
     // 有全局背景图时只增强前景对比度，不改变 2afdaae 的 Stack/Column 结构。
     final String? effBg = _hasBg ? _customBg : null;
-    final material = Theme.of(context);
     return LocalWallpaperReadability(
       active: effBg != null,
-      child: Theme(
-        data: effBg == null
-            ? material
-            : material.copyWith(
-                textTheme: material.textTheme.withWallpaperHalo(
-                  theme.textStrong,
-                ),
-              ),
-        child: _roomScaffold(theme, effBg),
-      ),
+      child: _roomScaffold(theme, effBg),
     );
   }
 
@@ -4536,113 +4526,121 @@ class _ChatRoomPageState extends State<ChatRoomPage>
       resizeToAvoidBottomInset: true,
       extendBodyBehindAppBar: true,
       backgroundColor: Colors.transparent,
-      body: Stack(
-        children: [
-          Positioned.fill(
-            child: effBg != null
-                ? Image.file(
-                    File(effBg),
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, __, ___) => theme.hasGlobalBackground
-                        ? const SizedBox.expand()
-                        : const DefaultChatBackground(),
-                  )
-                : theme.hasGlobalBackground && !_chatBackgroundCleared
-                ? const SizedBox.expand()
-                : theme.isTelegram
-                ? const TelegramWallpaper()
-                : const DefaultChatBackground(),
-          ),
-          if (theme.isQq || theme.isTelegram || _floatingChatHeader(theme)) ...[
+      body: WallpaperSampleSurface(
+        // Match the exact cover crop of the room body. With no local image,
+        // leave the inherited global sampler available.
+        image: effBg == null ? null : FileImage(File(effBg)),
+        inheritWhenEmpty: !_chatBackgroundCleared,
+        child: Stack(
+          children: [
             Positioned.fill(
-              child: AnimatedBuilder(
-                animation: _emojiPanelCtrl,
-                builder: (_, _) => _chatBody(),
-              ),
+              child: effBg != null
+                  ? Image.file(
+                      File(effBg),
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => theme.hasGlobalBackground
+                          ? const SizedBox.expand()
+                          : const DefaultChatBackground(),
+                    )
+                  : theme.hasGlobalBackground && !_chatBackgroundCleared
+                  ? const SizedBox.expand()
+                  : theme.isTelegram
+                  ? const TelegramWallpaper()
+                  : const DefaultChatBackground(),
             ),
-            if (theme.isTelegram)
-              Positioned(
-                left: 0,
-                right: 0,
-                top: 0,
-                height: MediaQuery.paddingOf(context).top + 100,
-                child: IgnorePointer(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          Colors.black.withValues(alpha: .18),
-                          Colors.transparent,
-                        ],
+            if (theme.isQq ||
+                theme.isTelegram ||
+                _floatingChatHeader(theme)) ...[
+              Positioned.fill(
+                child: AnimatedBuilder(
+                  animation: _emojiPanelCtrl,
+                  builder: (_, _) => _chatBody(),
+                ),
+              ),
+              if (theme.isTelegram)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  top: 0,
+                  height: MediaQuery.paddingOf(context).top + 100,
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Colors.black.withValues(alpha: .18),
+                            Colors.transparent,
+                          ],
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
 
-            Positioned(
-              left: 0,
-              right: 0,
-              top: 0,
-              child: _floatingChatHeader(theme)
-                  ? ThemeMeasuredSize(
-                      onChange: (size) {
-                        if (mounted &&
-                            (_glassHeaderHeight - size.height).abs() > .5) {
-                          setState(() => _glassHeaderHeight = size.height);
-                        }
-                      },
-                      child: _chatHeader(),
-                    )
-                  : _chatHeader(),
-            ),
-            Positioned(
-              top: _floatingChatHeader(theme)
-                  ? _glassHeaderHeight + 8
-                  : MediaQuery.paddingOf(context).top + _qqHeaderHeight + 8,
-              left: 16,
-              right: 16,
-              child: IncomingCallBanner(botId: _bot['id']?.toString() ?? ''),
-            ),
-          ] else
-            Column(
-              children: [
-                _chatHeader(),
-                Expanded(
-                  child: Stack(
-                    children: [
-                      Positioned.fill(
-                        child: AnimatedBuilder(
-                          animation: _emojiPanelCtrl,
-                          builder: (context, _) => _chatBody(),
-                        ),
-                      ),
-                      Positioned(
-                        top: 8,
-                        left: 16,
-                        right: 16,
-                        child: IncomingCallBanner(
-                          botId: _bot['id']?.toString() ?? '',
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          if (!_botUnavailable)
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              child: IgnorePointer(
-                ignoring: !_historyComplete,
-                child: _composer(),
+              Positioned(
+                left: 0,
+                right: 0,
+                top: 0,
+                child: _floatingChatHeader(theme)
+                    ? ThemeMeasuredSize(
+                        onChange: (size) {
+                          if (mounted &&
+                              (_glassHeaderHeight - size.height).abs() > .5) {
+                            setState(() => _glassHeaderHeight = size.height);
+                          }
+                        },
+                        child: _chatHeader(),
+                      )
+                    : _chatHeader(),
               ),
-            ),
-        ],
+              Positioned(
+                top: _floatingChatHeader(theme)
+                    ? _glassHeaderHeight + 8
+                    : MediaQuery.paddingOf(context).top + _qqHeaderHeight + 8,
+                left: 16,
+                right: 16,
+                child: IncomingCallBanner(botId: _bot['id']?.toString() ?? ''),
+              ),
+            ] else
+              Column(
+                children: [
+                  _chatHeader(),
+                  Expanded(
+                    child: Stack(
+                      children: [
+                        Positioned.fill(
+                          child: AnimatedBuilder(
+                            animation: _emojiPanelCtrl,
+                            builder: (context, _) => _chatBody(),
+                          ),
+                        ),
+                        Positioned(
+                          top: 8,
+                          left: 16,
+                          right: 16,
+                          child: IncomingCallBanner(
+                            botId: _bot['id']?.toString() ?? '',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            if (!_botUnavailable)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: IgnorePointer(
+                  ignoring: !_historyComplete,
+                  child: _composer(),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -5804,10 +5802,11 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                                     : theme.surface.withValues(alpha: .88),
                                 borderRadius: BorderRadius.circular(4),
                               ),
-                              child: Text(
+                              child: WallpaperText(
                                 theme.isTelegram
                                     ? _telegramDayLabel(ts)
                                     : fmtTime(ts),
+                                enabled: theme.isQq && _hasChatWallpaper(theme),
                                 style: TextStyle(
                                   fontSize: 11,
                                   color: theme.isQq
@@ -5816,10 +5815,6 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                                           theme.textWeak,
                                         )
                                       : theme.textWeak,
-                                  shadows:
-                                      theme.isQq && _hasChatWallpaper(theme)
-                                      ? wallpaperTextHalo(timeColor)
-                                      : null,
                                 ),
                               ),
                             ),
@@ -6057,14 +6052,12 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                                             ),
                                           ),
                                         if (showTimeHere)
-                                          Text(
+                                          WallpaperText(
                                             fmtTime(ts),
+                                            enabled: _hasChatWallpaper(theme),
                                             style: TextStyle(
                                               fontSize: 10,
                                               color: timeColor,
-                                              shadows: _hasChatWallpaper(theme)
-                                                  ? wallpaperTextHalo(timeColor)
-                                                  : null,
                                               fontFamily: 'TideFont',
                                             ),
                                           ),

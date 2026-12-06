@@ -5,7 +5,6 @@ import 'package:path/path.dart' as p;
 
 import 'theme.dart';
 import 'tide_liquid_glass.dart';
-import 'wallpaper_readability.dart';
 
 class _AppearanceImage extends FileImage {
   const _AppearanceImage(super.file, this.revision);
@@ -114,17 +113,7 @@ class TideDecoratedCard extends StatelessWidget {
       );
     }
     if (glass) {
-      body = TideCardLens(
-        radius: radius.topLeft.x,
-        child: wallpaperTintLayer(
-          tint: theme.readableWallpaperTint(
-            theme.textStrong,
-            localWallpaper: LocalWallpaperReadability.of(context),
-          ),
-          radius: radius,
-          child: body,
-        ),
-      );
+      body = TideCardLens(radius: radius.topLeft.x, child: body);
     }
     return margin == null ? body : Padding(padding: margin!, child: body);
   }
@@ -162,17 +151,7 @@ class TideMaterialCard extends StatelessWidget {
       radius: radius,
     );
     if (glass) {
-      body = TideCardLens(
-        radius: resolvedRadius.topLeft.x,
-        child: wallpaperTintLayer(
-          tint: TideTheme.of(context).readableWallpaperTint(
-            TideTheme.of(context).textStrong,
-            localWallpaper: LocalWallpaperReadability.of(context),
-          ),
-          radius: resolvedRadius,
-          child: body,
-        ),
-      );
+      body = TideCardLens(radius: resolvedRadius.topLeft.x, child: body);
     }
     return Card(
       color: glass || nested ? Colors.transparent : fill ?? color,

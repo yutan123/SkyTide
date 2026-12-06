@@ -9,7 +9,7 @@ import 'tide_glass_tuning.dart';
 
 import 'theme.dart';
 
-enum TideGlassPreset { base, dock, accentCapsule, island }
+enum TideGlassPreset { base, dock, accentCapsule, island, dockLens }
 
 class TideLiquidGlass extends StatefulWidget {
   const TideLiquidGlass.base({
@@ -237,10 +237,14 @@ class _TideLiquidGlassState extends State<TideLiquidGlass>
       TideGlassPreset.dock => (21.0, 1.2, 1.37, .12, .80, .90),
       TideGlassPreset.accentCapsule => (18.0, .9, 1.39, .12, .82, .92),
       TideGlassPreset.island => (19.0, .35, 1.39, .12, .82, .92),
+      TideGlassPreset.dockLens => (24.0, .25, 1.49, .12, .9, 1.0),
     };
     final isIsland = widget.preset == TideGlassPreset.island;
+    final isDockLens = widget.preset == TideGlassPreset.dockLens;
     return LiquidGlassSettings(
-      glassColor: isIsland
+      glassColor: isDockLens
+          ? const Color(0x08F8FBFF)
+          : isIsland
           ? (theme.isDark ? const Color(0x101B2028) : const Color(0x10F8FBFF))
           : theme.isDark
           ? const Color(0x241B2028)
@@ -257,7 +261,9 @@ class _TideLiquidGlassState extends State<TideLiquidGlass>
       saturation: 1.08,
       ambientStrength: .05,
       glowIntensity: widget.interactive ? .12 : 0,
-      backerColor: isIsland
+      backerColor: isDockLens
+          ? const Color(0x0CFFFFFF)
+          : isIsland
           ? (theme.isDark ? const Color(0x22151A22) : const Color(0x14FFFFFF))
           : theme.isDark
           ? const Color(0x52151A22)

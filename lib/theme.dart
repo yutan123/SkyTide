@@ -114,31 +114,36 @@ class _TideBackgroundState extends State<TideBackground> {
 
     // Use a single RepaintBoundary for the background stack to ensure
     // BackdropFilter in child widgets can reference it correctly during animations
-    return Stack(
-      fit: StackFit.passthrough,
-      children: [
-        Positioned.fill(
-          child: hasImage
-              ? RepaintBoundary(
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      Image(
-                        image: image,
-                        fit: BoxFit.cover,
-                        gaplessPlayback: true,
-                        errorBuilder: (_, __, ___) =>
-                            ColoredBox(color: theme.pageBackground),
-                      ),
-                      IgnorePointer(child: ColoredBox(color: scrim)),
-                    ],
-                  ),
-                )
-              : ColoredBox(color: theme.pageBackground),
-        ),
-        // Keep the foreground mounted while the background is restored.
-        widget.child,
-      ],
+    return WallpaperSampleSurface(
+      image: hasImage ? image : null,
+      scrim: scrim,
+      background: theme.pageBackground,
+      child: Stack(
+        fit: StackFit.passthrough,
+        children: [
+          Positioned.fill(
+            child: hasImage
+                ? RepaintBoundary(
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        Image(
+                          image: image,
+                          fit: BoxFit.cover,
+                          gaplessPlayback: true,
+                          errorBuilder: (_, __, ___) =>
+                              ColoredBox(color: theme.pageBackground),
+                        ),
+                        IgnorePointer(child: ColoredBox(color: scrim)),
+                      ],
+                    ),
+                  )
+                : ColoredBox(color: theme.pageBackground),
+          ),
+          // Keep the foreground mounted while the background is restored.
+          widget.child,
+        ],
+      ),
     );
   }
 }
@@ -588,27 +593,10 @@ class TideTheme extends ChangeNotifier {
   }
 
   Color _foregroundForSamples(Color base, Color scrim, List<Color> samples) {
-    var darkest = Colors.white;
-    var brightest = Colors.black;
-    var minLuminance = 1.0;
-    var maxLuminance = 0.0;
-    for (final sample in samples) {
-      final color = Color.alphaBlend(scrim, sample);
-      final luminance = color.computeLuminance();
-      if (luminance < minLuminance) {
-        darkest = color;
-        minLuminance = luminance;
-      }
-      if (luminance > maxLuminance) {
-        brightest = color;
-        maxLuminance = luminance;
-      }
-    }
-    // Mixed backgrounds keep their theme foreground; shared surfaces provide
-    // a local tint or a halo instead of oscillating between black and white.
-    if (minLuminance >= .35) return wallpaperForeground(base, darkest);
-    if (maxLuminance <= .11) return wallpaperForeground(base, brightest);
-    return base;
+    return wallpaperInk(
+      base,
+      samples.map((color) => Color.alphaBlend(scrim, color)).toList(),
+    );
   }
 
   Color readableWallpaperTint(

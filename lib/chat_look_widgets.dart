@@ -229,7 +229,7 @@ Widget chatLookSurface(
   final fill = decoration.color ?? theme.surface;
   final liquid = material == ChatLookMaterial.liquid;
   final frost = material == ChatLookMaterial.frost;
-  final tint = liquid || frost
+  final tint = frost
       ? theme.readableWallpaperTint(
           foreground ??
               switch (part) {
@@ -294,8 +294,8 @@ Widget chatLookSurface(
       ),
     );
   } else if (liquid) {
-    // Only add the local contrast layer; the shader still owns the base fill.
-    effective = effective.copyWith(color: tint);
+    // Leave the live shader visible instead of painting a contrast veil over it.
+    effective = effective.copyWith(color: Colors.transparent);
   }
   final shadow = (liquid || frost) ? effective.boxShadow : null;
   if (shadow != null) effective = effective.copyWith(boxShadow: const []);

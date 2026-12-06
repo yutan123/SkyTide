@@ -70,35 +70,17 @@ class _NativeReplyFooterCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
     final color = replyFooterColor(card.color, theme.textStrong);
-    final local = LocalWallpaperReadability.of(context);
-    final shadows = local || theme.hasGlobalBackground
-        ? wallpaperTextHalo(color)
-        : null;
     final fill = card.transparent
         ? Colors.transparent
         : theme.textWeak.withValues(alpha: .10);
-    final body = Text(
+    final body = WallpaperText(
       card.text,
       maxLines: fixedHeight ? 2 : 12,
       overflow: TextOverflow.ellipsis,
-      style: TextStyle(
-        color: color,
-        shadows: shadows,
-        fontSize: 12,
-        fontFamily: 'TideFont',
-      ),
+      style: TextStyle(color: color, fontSize: 12, fontFamily: 'TideFont'),
     );
     final decoration = BoxDecoration(
-      color: card.transparent
-          ? fill
-          : Color.alphaBlend(
-              theme.readableWallpaperTint(
-                color,
-                fill: fill,
-                localWallpaper: local,
-              ),
-              fill,
-            ),
+      color: fill,
       borderRadius: BorderRadius.circular(12),
     );
     final content = Padding(
@@ -109,13 +91,12 @@ class _NativeReplyFooterCard extends StatelessWidget {
         children: [
           if (card.title case final String title)
             Flexible(
-              child: Text(
+              child: WallpaperText(
                 title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   color: color,
-                  shadows: shadows,
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
                   fontFamily: 'TideFont',

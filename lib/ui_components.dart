@@ -719,11 +719,13 @@ class GlassCard extends StatelessWidget {
           padding: padding,
           decoration: BoxDecoration(
             color: Color.alphaBlend(
-              theme.readableWallpaperTint(
-                foreground,
-                fill: fill,
-                localWallpaper: local,
-              ),
+              nested
+                  ? Colors.transparent
+                  : theme.readableWallpaperTint(
+                      foreground,
+                      fill: fill,
+                      localWallpaper: local,
+                    ),
               fill,
             ),
             borderRadius: shape,
@@ -756,14 +758,7 @@ class GlassCard extends StatelessWidget {
         child: tideAppearanceSurface(
           context,
           appearanceTarget,
-          wallpaperTintLayer(
-            tint: theme.readableWallpaperTint(
-              foreground,
-              localWallpaper: local,
-            ),
-            radius: shape,
-            child: Padding(padding: padding, child: child),
-          ),
+          Padding(padding: padding, child: child),
           material: 'liquid',
           radius: BorderRadius.circular(radius),
         ),
@@ -824,11 +819,13 @@ class FrostCard extends StatelessWidget {
             padding: padding,
             decoration: BoxDecoration(
               color: Color.alphaBlend(
-                theme.readableWallpaperTint(
-                  foreground,
-                  fill: fill,
-                  localWallpaper: local,
-                ),
+                nested
+                    ? Colors.transparent
+                    : theme.readableWallpaperTint(
+                        foreground,
+                        fill: fill,
+                        localWallpaper: local,
+                      ),
                 fill,
               ),
               borderRadius: shape,
@@ -867,14 +864,7 @@ class FrostCard extends StatelessWidget {
           child: tideAppearanceSurface(
             context,
             appearanceTarget,
-            wallpaperTintLayer(
-              tint: theme.readableWallpaperTint(
-                foreground,
-                localWallpaper: local,
-              ),
-              radius: shape,
-              child: Padding(padding: padding, child: content),
-            ),
+            Padding(padding: padding, child: content),
             material: 'liquid',
             radius: BorderRadius.circular(radius),
           ),

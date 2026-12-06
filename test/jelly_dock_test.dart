@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:skytide/main.dart' show JellyDock;
 import 'package:skytide/theme.dart';
@@ -50,8 +51,12 @@ Future<void> _mount(
 
 void main() {
   final pill = find.byKey(_pillKey);
+  final lens = find.byWidgetPredicate(
+    (widget) =>
+        widget is TideLiquidGlass && widget.preset == TideGlassPreset.dockLens,
+  );
   final livePill = find.descendant(
-    of: pill,
+    of: lens,
     matching: find.byType(TideLiveGlass),
   );
 
@@ -59,6 +64,17 @@ void main() {
     testWidgets(
       'dock lens follows drag and rebounds (wallpaper: $hasWallpaper)',
       (tester) async {
+        const hapticsChannel = MethodChannel('skytide.native.channel');
+        final vibrationDurations = <int>[];
+        final messenger = tester.binding.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(hapticsChannel, (call) async {
+          if (call.method != 'vibrate') return null;
+          vibrationDurations.add(call.arguments['duration'] as int);
+          return true;
+        });
+        addTearDown(
+          () => messenger.setMockMethodCallHandler(hapticsChannel, null),
+        );
         final theme = TideTheme()
           ..configureBackgroundPreview(
             TideTheme(),
@@ -69,37 +85,59 @@ void main() {
         final selections = <int>[];
         await _mount(tester, selections, theme: theme);
         expect(theme.hasGlobalBackground, hasWallpaper);
-        expect(livePill, hasWallpaper ? findsOneWidget : findsNothing);
+        expect(livePill, findsNothing);
 
-        final restingY = tester.getCenter(pill).dy;
+        final restingRect = tester.getRect(pill);
         final start = tester.getCenter(_tab(0));
+        expect(restingRect.center.dy, closeTo(start.dy, .01));
         final snap = tester.getCenter(_tab(2));
         final step = snap.dx - tester.getCenter(_tab(1)).dx;
         final insideSlot = Offset(snap.dx - step * .35, start.dy - 30);
         final gesture = await tester.startGesture(start);
         await tester.pump(const Duration(milliseconds: 520));
         await tester.pump(const Duration(milliseconds: 200));
-        expect(tester.getCenter(pill).dy, lessThan(restingY - 5));
+        final raisedRect = tester.getRect(pill);
+        expect(raisedRect.center.dy, closeTo(start.dy, .01));
+        expect(raisedRect.height, greaterThan(restingRect.height + 4));
+        expect(raisedRect.width, greaterThan(restingRect.width));
         expect(livePill, findsOneWidget);
-        final glass = tester.widget<TideLiquidGlass>(
-          find.descendant(of: pill, matching: find.byType(TideLiquidGlass)),
-        );
-        expect(glass.preset, TideGlassPreset.accentCapsule);
+        final settings = tester.widget<TideLiveGlass>(livePill).settings;
+        expect(settings.refractiveIndex, greaterThan(1.4));
+        expect(settings.glassColor.a, lessThan(.06));
+        expect(settings.backerColor?.a, lessThan(.06));
+        expect(tester.widget<Container>(pill).decoration, isNull);
+        expect(vibrationDurations, [38]);
+        Color? iconColor(int tab) => tester
+            .widget<Icon>(
+              find.descendant(of: _tab(tab), matching: find.byType(Icon)),
+            )
+            .color;
 
+        await gesture.moveTo(tester.getCenter(_tab(1)));
+        await tester.pump();
         await gesture.moveTo(insideSlot);
         await tester.pump();
         expect(tester.getCenter(pill).dx, closeTo(insideSlot.dx, .01));
+        expect(tester.getCenter(pill).dy, closeTo(start.dy, .01));
         expect(selections, isEmpty);
+        expect(iconColor(0), theme.primary);
+        expect(iconColor(1), isNot(theme.primary));
+        expect(iconColor(2), isNot(theme.primary));
+        expect(vibrationDurations, [38]);
         await gesture.up();
         await tester.pump();
         expect(tester.getCenter(pill).dx, closeTo(insideSlot.dx, .01));
+        expect(livePill, findsNothing);
         expect(selections, [2]);
+        expect(iconColor(0), isNot(theme.primary));
+        expect(iconColor(2), theme.primary);
+        expect(vibrationDurations, [38, 16]);
         await tester.pump(const Duration(milliseconds: 215));
         expect(tester.getCenter(pill).dx, greaterThan(snap.dx));
         await tester.pump(const Duration(milliseconds: 200));
         expect(tester.getCenter(pill).dx, closeTo(snap.dx, .01));
-        expect(tester.getCenter(pill).dy, closeTo(restingY, .01));
-        expect(livePill, hasWallpaper ? findsOneWidget : findsNothing);
+        expect(tester.getCenter(pill).dy, closeTo(start.dy, .01));
+        expect(tester.getRect(pill).height, closeTo(restingRect.height, .01));
       },
     );
   }

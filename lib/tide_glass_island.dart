@@ -41,22 +41,13 @@ class TideGlassIsland extends StatelessWidget {
               ? Colors.transparent
               : theme.surface.withValues(alpha: theme.isDark ? .36 : .34))
         : tint.withValues(alpha: theme.isDark ? .15 : .12);
-    final readableFill = Color.alphaBlend(
-      theme.readableWallpaperTint(
-        theme.textStrong,
-        fill: fill,
-        header: true,
-        localWallpaper: LocalWallpaperReadability.of(context),
-      ),
-      fill,
-    );
     final content = Container(
       height: size,
       constraints: BoxConstraints(minWidth: circular ? size : capsuleMinWidth),
       width: circular ? size : null,
       padding: circular ? null : const EdgeInsets.symmetric(horizontal: 15),
       decoration: BoxDecoration(
-        color: readableFill,
+        color: fill,
         borderRadius: radius,
         border: Border.all(
           color:
@@ -165,7 +156,7 @@ class TideGlassIslandHeader extends StatelessWidget
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
+          WallpaperText(
             title,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -177,14 +168,11 @@ class TideGlassIslandHeader extends StatelessWidget
               fontFamily: 'TideFont',
               fontWeight: FontWeight.w700,
               color: theme.textStrong,
-              shadows: theme.hasGlobalBackground
-                  ? wallpaperTextHalo(theme.textStrong)
-                  : null,
             ),
           ),
           if (caption != null &&
               MediaQuery.textScalerOf(context).scale(11) < 15)
-            Text(
+            WallpaperText(
               caption,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -351,12 +339,9 @@ PreferredSizeWidget tidePageHeader(
     return AppBar(
       title: Text(
         title,
-        style: TextStyle(
+        style: const TextStyle(
           fontFamily: 'TideFont',
           fontWeight: FontWeight.w600,
-          shadows: theme.hasGlobalBackground && legacyBackground.a < 1
-              ? wallpaperTextHalo(foreground)
-              : null,
         ),
       ),
       foregroundColor: foreground,

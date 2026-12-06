@@ -55,9 +55,24 @@ Future<void> main() async {
       check(!RegExp('独白|inner_thought').hasMatch(instructions),
           'Disabled thoughts leak for $mask');
     } else {
-      check(system.contains('<inner_thought>'),
-          'Enabled thought output protocol');
+      check(
+          system.contains('正确示例：<inner_thought>') &&
+              system.contains('[/inner_thought]') &&
+              system.contains('</inner_thought>你今天过得怎么样？'),
+          'Enabled thought protocol demonstrates right and wrong formats');
     }
+    check(
+        system.contains('[工具调用] 工具名') &&
+            system.contains('参数：{"prompt":"示例"}') &&
+            system.contains('发起原生调用') &&
+            system.contains('[发送时间：22:52]'),
+        'Teach the model to keep tool payloads and metadata out of text');
+    check(
+        system.contains('不要说“图片已生成”') &&
+            system.contains('确实生成了也不要播报') &&
+            system.contains('未调用、仍在处理、失败或结果不明确时') &&
+            system.contains('绝不能说或暗示图片已经生成或发出'),
+        'Never announce image completion or fabricate a successful result');
     check(system.contains('表情包') == features.stickers,
         'Sticker instructions for $mask');
     check(instructions.contains('choose_silence') == features.silence,
@@ -105,6 +120,11 @@ Future<void> main() async {
       ],
     );
     final reads = <String>[];
+    check(
+        buildChatSystemPrompt(bot, null, features)
+                .contains('[工具调用] generate_image') ==
+            features.has('generate_image'),
+        'Concrete image example only when image tool is available');
     final context = await buildRequestToolContext(
       readSetting: (key) async {
         reads.add(key);

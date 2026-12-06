@@ -25,7 +25,6 @@ import 'app_log_service.dart';
 import 'package:flutter_background_service/flutter_background_service.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'theme.dart';
-import 'wallpaper_readability.dart';
 import 'interface_theme_page.dart';
 import 'wechat_theme_widgets.dart';
 import 'qq_theme_widgets.dart';
@@ -1097,20 +1096,12 @@ class _SkyTideAppState extends State<SkyTideApp> with WidgetsBindingObserver {
               child: Theme(
                 data: tideTheme.hasGlobalBackground
                     ? material.copyWith(
-                        textTheme: material.textTheme.withWallpaperHalo(
-                          tideTheme.textStrong,
-                        ),
                         inputDecorationTheme: material.inputDecorationTheme
                             .copyWith(
                               hintStyle:
                                   (material.inputDecorationTheme.hintStyle ??
                                           const TextStyle())
-                                      .copyWith(
-                                        color: tideTheme.textWeak,
-                                        shadows: wallpaperTextHalo(
-                                          tideTheme.textWeak,
-                                        ),
-                                      ),
+                                      .copyWith(color: tideTheme.textWeak),
                             ),
                       )
                     : material,
@@ -1212,9 +1203,7 @@ class _JellyDockState extends State<JellyDock>
 
   void _moveDrag(int index, LongPressMoveUpdateDetails details) {
     if (_dragOrigin != index) return;
-    final slot = _slotAt(details.globalPosition);
-    if (slot.round() != _dragSlot.value!.round()) TideHaptics.selection();
-    _dragSlot.value = slot;
+    _dragSlot.value = _slotAt(details.globalPosition);
   }
 
   void _finishDrag(int index, {Offset? releasePosition}) {
@@ -1226,7 +1215,10 @@ class _JellyDockState extends State<JellyDock>
     // Sample the live position before clearing it to avoid a jump on release.
     _animateTo(target.toDouble(), lift: 0, ms: 365);
     _dragSlot.value = null;
-    if (target != widget.currentIndex) widget.onTap(target);
+    if (target != widget.currentIndex) {
+      TideHaptics.selection();
+      widget.onTap(target);
+    }
   }
 
   @override
@@ -1298,10 +1290,7 @@ class _JellyDockState extends State<JellyDock>
             builder: (context, _) {
               final lift = _lift;
               final usePillGlass =
-                  theme.useLiquidGlass ||
-                  (theme.enableLiquidGlass &&
-                      (_dragOrigin != null ||
-                          (_fromLift != 0 && _controller.isAnimating)));
+                  theme.enableLiquidGlass && _dragOrigin != null;
               final travel =
                   _dragOrigin == null &&
                       _fromLift == 0 &&
@@ -1310,30 +1299,18 @@ class _JellyDockState extends State<JellyDock>
                   : 0.0;
               final width = min(slotW, _baseW + 4 * lift + 7 * travel);
               final slot = _slot.clamp(-.12, _icons.length - 1 + .12);
-              final highlighted =
-                  _dragSlot.value?.round() ?? widget.currentIndex;
               final pill = Container(
+                key: const ValueKey('jelly-dock-capsule'),
                 width: width,
                 height: 40,
-                decoration: BoxDecoration(
-                  color: usePillGlass
-                      ? (theme.isDark
-                            ? const Color(0x261D2C33)
-                            : const Color(0x24FFFFFF))
-                      : theme.primary.withValues(alpha: isDark ? 0.28 : 0.18),
-                  borderRadius: BorderRadius.circular(20),
-                  border: usePillGlass
-                      ? Border.all(color: Colors.white.withValues(alpha: .34))
-                      : null,
-                  boxShadow: usePillGlass
-                      ? [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: .12),
-                            blurRadius: 10,
-                            offset: const Offset(0, 3),
-                          ),
-                        ]
-                      : (isDark
+                decoration: usePillGlass
+                    ? null
+                    : BoxDecoration(
+                        color: theme.primary.withValues(
+                          alpha: isDark ? 0.28 : 0.18,
+                        ),
+                        borderRadius: BorderRadius.circular(20),
+                        boxShadow: isDark
                             ? [
                                 BoxShadow(
                                   color: theme.primary.withValues(alpha: 0.20),
@@ -1341,27 +1318,31 @@ class _JellyDockState extends State<JellyDock>
                                   offset: const Offset(0, -2),
                                 ),
                               ]
-                            : null),
-                ),
+                            : null,
+                      ),
               );
               final selectedPill = usePillGlass
-                  ? TideLiquidGlass.accentCapsule(
+                  ? TideLiquidGlass(
                       radius: 20,
                       enabled: true,
+                      preset: TideGlassPreset.dockLens,
                       child: pill,
                     )
                   : pill;
               final indicator = PositionedDirectional(
                 start: slot * slotW + (slotW - width) / 2,
-                top: 2 - lift * 7,
+                top: 0,
+                bottom: 0,
                 child: IgnorePointer(
                   child: GlassMotionRepaint(
                     motion: _motion,
-                    child: Transform.scale(
-                      key: const ValueKey('jelly-dock-capsule'),
-                      scaleX: 1 + .09 * lift + .05 * travel,
-                      scaleY: 1 + .15 * lift + .08 * travel,
-                      child: selectedPill,
+                    child: Center(
+                      widthFactor: 1,
+                      child: Transform.scale(
+                        scaleX: 1 + .09 * lift + .05 * travel,
+                        scaleY: 1 + .15 * lift + .08 * travel,
+                        child: selectedPill,
+                      ),
                     ),
                   ),
                 ),
@@ -1373,7 +1354,7 @@ class _JellyDockState extends State<JellyDock>
                   indicator,
                   Row(
                     children: List.generate(_icons.length, (i) {
-                      final act = highlighted == i;
+                      final act = widget.currentIndex == i;
                       return Expanded(
                         child: Listener(
                           onPointerCancel: (_) => _finishDrag(i),
