@@ -50,6 +50,13 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
+          cache-dependency-path: |
+            android/**/*.gradle*
+            android/gradle/wrapper/gradle-wrapper.properties
+            android/gradle.properties
+            pubspec.lock
+            .github/workflows/build.yml
 
       - name: 配置 Flutter 3.44.8
         uses: subosito/flutter-action@v2
@@ -133,9 +140,25 @@ jobs:
           SKYTIDE_RELEASE_ABI: ${{ matrix.abi }}
           FLUTTER_TARGET_PLATFORM: ${{ matrix.platform }}
         run: |
+          set -euo pipefail
           # Use the explicit Gradle ABI filter without Flutter overriding it.
-          env 'ORG_GRADLE_PROJECT_disable-abi-filtering=true' \
-            flutter build apk --release --no-pub --target-platform="$FLUTTER_TARGET_PLATFORM"
+          build_apk() {
+            env 'ORG_GRADLE_PROJECT_disable-abi-filtering=true' \
+              flutter build apk --release --no-pub --target-platform="$FLUTTER_TARGET_PLATFORM"
+          }
+          BUILD_LOG="$RUNNER_TEMP/skytide-apk-build.log"
+          if build_apk 2>&1 | tee "$BUILD_LOG"; then
+            exit 0
+          else
+            build_status=$?
+          fi
+          # Wait once for Maven Central throttling; do not retry compiler or signing errors.
+          if ! grep -Eq 'repo\.maven\.apache\.org/.*status code 429([^0-9]|$)' "$BUILD_LOG"; then
+            exit "$build_status"
+          fi
+          echo "::warning::Maven Central returned HTTP 429; retrying this build once in 60 seconds."
+          sleep 60
+          build_apk
 
       - name: 验证签名、版本号和原生库
         env:
