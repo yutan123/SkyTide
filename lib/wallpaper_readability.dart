@@ -1,4 +1,3 @@
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -145,18 +144,124 @@ Color wallpaperInk(
   return best;
 }
 
-/// Shares a tiny decoded copy of the image, never screenshots the glass layer.
+/// Sample the entire image, not the current crop or a scrolling text box.
+Future<List<Color>> sampleWholeWallpaper(ui.Image image) async {
+  const grid = 24;
+  final recorder = ui.PictureRecorder();
+  Canvas(recorder).drawImageRect(
+    image,
+    Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
+    const Rect.fromLTWH(0, 0, 24, 24),
+    Paint()..filterQuality = FilterQuality.medium,
+  );
+  final picture = recorder.endRecording();
+  ui.Image? thumbnail;
+  try {
+    thumbnail = await picture.toImage(grid, grid);
+    final bytes = await thumbnail.toByteData(
+      format: ui.ImageByteFormat.rawStraightRgba,
+    );
+    if (bytes == null) return const [];
+    return List.unmodifiable([
+      for (var i = 0; i < bytes.lengthInBytes; i += 4)
+        Color.fromARGB(
+          bytes.getUint8(i + 3),
+          bytes.getUint8(i),
+          bytes.getUint8(i + 1),
+          bytes.getUint8(i + 2),
+        ),
+    ]);
+  } finally {
+    thumbnail?.dispose();
+    picture.dispose();
+  }
+}
+
+/// One contrast direction per wallpaper. Secondary text can use a nearby
+/// neutral shade, but never flips to the opposite polarity of primary text.
+class WallpaperPalette {
+  WallpaperPalette({
+    required List<Color> samples,
+    required Color scrim,
+    required Color background,
+    required Color primary,
+    required Color secondary,
+  }) : backgrounds = List.unmodifiable([
+         for (final color in samples)
+           Color.alphaBlend(scrim, Color.alphaBlend(color, background)),
+       ]) {
+    final ordered = backgrounds.toList()
+      ..sort((a, b) => a.computeLuminance().compareTo(b.computeLuminance()));
+    representative = ordered.isEmpty
+        ? background
+        : ordered[ordered.length ~/ 2];
+    strong = wallpaperInk(primary, backgrounds);
+    final weak = wallpaperInk(secondary, backgrounds);
+    this.weak =
+        (weak.computeLuminance() < .18) == (strong.computeLuminance() < .18)
+        ? weak
+        : strong;
+  }
+
+  final List<Color> backgrounds;
+  late final Color representative;
+  late final Color strong;
+  late final Color weak;
+
+  static WallpaperPalette? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_WallpaperScope>()?.palette;
+}
+
+class _WallpaperScope extends InheritedWidget {
+  const _WallpaperScope({
+    required this.palette,
+    required this.baseTheme,
+    required super.child,
+  });
+
+  final WallpaperPalette? palette;
+  final ThemeData baseTheme;
+
+  @override
+  bool updateShouldNotify(_WallpaperScope oldWidget) =>
+      palette != oldWidget.palette || baseTheme != oldWidget.baseTheme;
+}
+
+/// Keep inherited Material labels readable on opaque surfaces even when
+/// the wallpaper behind them needs the opposite text color.
+Widget wallpaperSurfaceText(
+  BuildContext context,
+  Widget child, {
+  required bool onWallpaper,
+}) {
+  if (onWallpaper) return child;
+  final scope = context.dependOnInheritedWidgetOfExactType<_WallpaperScope>();
+  if (scope?.palette == null) return child;
+  final base = scope!.baseTheme;
+  return Theme(
+    data: base,
+    child: DefaultTextStyle.merge(
+      style: TextStyle(color: base.colorScheme.onSurface),
+      child: child,
+    ),
+  );
+}
+
+/// Reuse the palette from the app theme for the global wallpaper; a local
+/// override (such as a bot wallpaper) resolves its own image once.
 class WallpaperSampleSurface extends StatefulWidget {
   const WallpaperSampleSurface({
     super.key,
-    required this.image,
+    this.image,
+    this.palette,
     required this.child,
     this.scrim = Colors.transparent,
-    this.background = Colors.transparent,
+    this.background = Colors.white,
     this.inheritWhenEmpty = false,
   });
 
   final ImageProvider? image;
+  final WallpaperPalette? palette;
   final Widget child;
   final Color scrim, background;
   final bool inheritWhenEmpty;
@@ -166,50 +271,26 @@ class WallpaperSampleSurface extends StatefulWidget {
 }
 
 class _WallpaperSampleSurfaceState extends State<WallpaperSampleSurface> {
-  final _bounds = GlobalKey();
   ImageStream? _stream;
-  Uint8List? _pixels;
-  double _aspect = 1;
+  bool _listening = false;
+  List<Color> _colors = const [];
+  (Color, Color, Color, Color)? _paletteKey;
+  WallpaperPalette? _palette;
   int _generation = 0;
-  static const _size = 48;
 
-  late final _listener = ImageStreamListener((frame, synchronousCall) {
-    final generation = ++_generation;
-    _readFrame(frame, generation);
-  }, onError: (_, _) {});
+  late final ImageStreamListener _listener = ImageStreamListener((frame, _) {
+    _stopListening();
+    _readFrame(frame, _generation);
+  }, onError: (_, _) => _stopListening());
 
   Future<void> _readFrame(ImageInfo frame, int generation) async {
     try {
-      final image = frame.image;
-      final aspect = image.width / image.height;
-      final recorder = ui.PictureRecorder();
-      Canvas(recorder).drawImageRect(
-        image,
-        Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
-        const Rect.fromLTWH(0, 0, 48, 48),
-        Paint()..filterQuality = FilterQuality.medium,
-      );
-      final picture = recorder.endRecording();
-      try {
-        final thumbnail = await picture.toImage(_size, _size);
-        try {
-          final data = await thumbnail.toByteData(
-            format: ui.ImageByteFormat.rawStraightRgba,
-          );
-          if (!mounted || generation != _generation || data == null) return;
-          setState(() {
-            _aspect = aspect;
-            _pixels = data.buffer.asUint8List(
-              data.offsetInBytes,
-              data.lengthInBytes,
-            );
-          });
-        } finally {
-          thumbnail.dispose();
-        }
-      } finally {
-        picture.dispose();
-      }
+      final colors = await sampleWholeWallpaper(frame.image);
+      if (!mounted || generation != _generation) return;
+      setState(() {
+        _palette = null;
+        _colors = colors;
+      });
     } catch (_) {
       // A sampling failure must not prevent the wallpaper from rendering.
     } finally {
@@ -217,15 +298,24 @@ class _WallpaperSampleSurfaceState extends State<WallpaperSampleSurface> {
     }
   }
 
+  void _stopListening() {
+    if (!_listening) return;
+    _listening = false;
+    _stream?.removeListener(_listener);
+  }
+
   void _resolve() {
-    final image = widget.image;
-    final next = image?.resolve(createLocalImageConfiguration(context));
+    final next = widget.image?.resolve(createLocalImageConfiguration(context));
     if (next?.key == _stream?.key) return;
     _generation++;
-    _pixels = null;
-    _stream?.removeListener(_listener);
+    _colors = const [];
+    _palette = null;
+    _stopListening();
     _stream = next;
-    next?.addListener(_listener);
+    if (next != null) {
+      _listening = true;
+      next.addListener(_listener);
+    }
   }
 
   @override
@@ -242,106 +332,69 @@ class _WallpaperSampleSurfaceState extends State<WallpaperSampleSurface> {
 
   @override
   void dispose() {
-    _stream?.removeListener(_listener);
+    _stopListening();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final parent = widget.inheritWhenEmpty && widget.image == null
-        ? context.dependOnInheritedWidgetOfExactType<_WallpaperSamples>()
-        : null;
-    return _WallpaperSamples(
-      bounds: parent?.bounds ?? _bounds,
-      pixels: parent?.pixels ?? _pixels,
-      aspect: parent?.aspect ?? _aspect,
-      scrim: parent?.scrim ?? widget.scrim,
-      background: parent?.background ?? widget.background,
-      child: KeyedSubtree(key: _bounds, child: widget.child),
-    );
-  }
-}
-
-class _WallpaperSamples extends InheritedWidget {
-  const _WallpaperSamples({
-    required this.bounds,
-    required this.pixels,
-    required this.aspect,
-    required this.scrim,
-    required this.background,
-    required super.child,
-  });
-  final GlobalKey bounds;
-  final Uint8List? pixels;
-  final double aspect;
-  final Color scrim, background;
-
-  Color inkFor(RenderBox text, Color preferred, double target) {
-    final bytes = pixels;
-    final root = bounds.currentContext?.findRenderObject();
-    if (bytes == null ||
-        root is! RenderBox ||
-        !root.hasSize ||
-        !text.hasSize ||
-        root.size.isEmpty ||
-        text.size.isEmpty)
-      return preferred;
-    final rect = MatrixUtils.transformRect(
-      text.getTransformTo(root),
-      Offset.zero & text.size,
-    );
-    final viewport = Offset.zero & root.size;
-    if (!rect.overlaps(viewport)) return preferred;
-    final area = rect.intersect(viewport);
-    final source = Size(aspect, 1);
-    final crop = Alignment.center.inscribe(
-      applyBoxFit(BoxFit.cover, source, root.size).source,
-      Offset.zero & source,
-    );
-    const size = _WallpaperSampleSurfaceState._size;
-    final samples = <Color>[];
-    for (var y = 0; y < 3; y++) {
-      for (var x = 0; x < 7; x++) {
-        final u = (area.left + area.width * (x + .5) / 7) / viewport.width;
-        final v = (area.top + area.height * (y + .5) / 3) / viewport.height;
-        final px = (((crop.left + crop.width * u) / aspect) * size)
-            .floor()
-            .clamp(0, size - 1);
-        final py = ((crop.top + crop.height * v) * size).floor().clamp(
-          0,
-          size - 1,
-        );
-        final i = (py * size + px) * 4;
-        samples.add(
-          Color.alphaBlend(
-            scrim,
-            Color.alphaBlend(
-              Color.fromARGB(
-                bytes[i + 3],
-                bytes[i],
-                bytes[i + 1],
-                bytes[i + 2],
-              ),
-              background,
-            ),
-          ),
+    var palette = widget.palette;
+    if (widget.image != null && _colors.isNotEmpty) {
+      final scheme = ColorScheme.of(context);
+      final key = (
+        widget.scrim,
+        widget.background,
+        scheme.onSurface,
+        scheme.onSurfaceVariant,
+      );
+      if (_palette == null || _paletteKey != key) {
+        _paletteKey = key;
+        _palette = WallpaperPalette(
+          samples: _colors,
+          scrim: key.$1,
+          background: key.$2,
+          primary: key.$3,
+          secondary: key.$4,
         );
       }
+      palette = _palette;
+    } else if (widget.inheritWhenEmpty &&
+        widget.image == null &&
+        palette == null) {
+      palette = WallpaperPalette.maybeOf(context);
     }
-    return wallpaperInk(preferred, samples, target: target);
+    final parent = context
+        .dependOnInheritedWidgetOfExactType<_WallpaperScope>();
+    final material = parent?.baseTheme ?? Theme.of(context);
+    final child = Theme(
+      data: palette == null
+          ? material
+          : material.copyWith(
+              textTheme: material.textTheme.apply(
+                bodyColor: palette.strong,
+                displayColor: palette.strong,
+              ),
+              iconTheme: material.iconTheme.copyWith(color: palette.strong),
+              listTileTheme: material.listTileTheme.copyWith(
+                textColor: palette.strong,
+                iconColor: palette.strong,
+              ),
+            ),
+      child: DefaultTextStyle.merge(
+        style: TextStyle(
+          color:
+              palette?.strong ??
+              (parent?.palette == null ? null : material.colorScheme.onSurface),
+        ),
+        child: widget.child,
+      ),
+    );
+    return _WallpaperScope(palette: palette, baseTheme: material, child: child);
   }
-
-  @override
-  bool updateShouldNotify(_WallpaperSamples oldWidget) =>
-      bounds != oldWidget.bounds ||
-      pixels != oldWidget.pixels ||
-      aspect != oldWidget.aspect ||
-      scrim != oldWidget.scrim ||
-      background != oldWidget.background;
 }
 
-/// Use only for text directly over the wallpaper, not text on opaque panels.
-class WallpaperText extends StatefulWidget {
+/// Use only for text directly over wallpaper or translucent glass.
+class WallpaperText extends StatelessWidget {
   const WallpaperText(
     this.data, {
     super.key,
@@ -349,7 +402,7 @@ class WallpaperText extends StatefulWidget {
     this.maxLines,
     this.overflow,
     this.textScaler,
-    this.target = 4.5,
+    this.secondary = false,
     this.enabled = true,
   });
   final String data;
@@ -357,91 +410,20 @@ class WallpaperText extends StatefulWidget {
   final int? maxLines;
   final TextOverflow? overflow;
   final TextScaler? textScaler;
-  final double target;
+  final bool secondary;
   final bool enabled;
 
   @override
-  State<WallpaperText> createState() => _WallpaperTextState();
-}
-
-class _WallpaperTextState extends State<WallpaperText> {
-  _WallpaperSamples? _samples;
-  final _motion = <Listenable>{};
-  bool _queued = false;
-  Color? _ink;
-
-  void _updateMotion() {
-    for (final item in _motion) {
-      item.removeListener(_schedule);
-    }
-    _motion.clear();
-    if (_samples?.pixels == null || !widget.enabled) return;
-    final route = ModalRoute.of(context);
-    if (route?.animation case final animation?) _motion.add(animation);
-    if (route?.secondaryAnimation case final animation?) _motion.add(animation);
-    context.visitAncestorElements((element) {
-      if (element is StatefulElement && element.state is ScrollableState) {
-        _motion.add((element.state as ScrollableState).position);
-      }
-      return true;
-    });
-    for (final item in _motion) {
-      item.addListener(_schedule);
-    }
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _samples = context.dependOnInheritedWidgetOfExactType<_WallpaperSamples>();
-    _updateMotion();
-    _schedule();
-  }
-
-  @override
-  void didUpdateWidget(covariant WallpaperText oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.enabled != widget.enabled) _updateMotion();
-    if (oldWidget.style.color != widget.style.color) _ink = null;
-    _schedule();
-  }
-
-  void _schedule() {
-    if (_queued || _samples?.pixels == null || !widget.enabled) return;
-    _queued = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _queued = false;
-      if (!mounted || !widget.enabled) return;
-      final render = context.findRenderObject();
-      final preferred = widget.style.color;
-      if (render is! RenderBox || preferred == null || !render.attached) return;
-      final next = _samples?.inkFor(render, preferred, widget.target);
-      if (next != _ink) setState(() => _ink = next);
-    });
-    WidgetsBinding.instance.ensureVisualUpdate();
-  }
-
-  @override
-  void dispose() {
-    for (final item in _motion) {
-      item.removeListener(_schedule);
-    }
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    // Subscribe to viewport changes (rotation/keyboard) as well as scrolling.
-    MediaQuery.sizeOf(context);
-    _schedule();
+    final palette = enabled ? WallpaperPalette.maybeOf(context) : null;
     return Text(
-      widget.data,
-      style: widget.style.copyWith(
-        color: widget.enabled && _samples?.pixels != null ? _ink : null,
-      ),
-      maxLines: widget.maxLines,
-      overflow: widget.overflow,
-      textScaler: widget.textScaler,
+      data,
+      style: style.foreground != null || palette == null
+          ? style
+          : style.copyWith(color: secondary ? palette.weak : palette.strong),
+      maxLines: maxLines,
+      overflow: overflow,
+      textScaler: textScaler,
     );
   }
 }

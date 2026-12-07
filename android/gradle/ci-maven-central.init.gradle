@@ -1,0 +1,36 @@
+import org.gradle.api.artifacts.repositories.MavenArtifactRepository
+
+// Switch Central for this CI invocation only. Keep Google Maven, the Plugin
+// Portal and any other repositories in their original positions.
+def centralUrl = System.getenv('SKYTIDE_CI_MAVEN_CENTRAL_URL')
+if (centralUrl) {
+    def redirectCentral = { repositories ->
+        repositories.withType(MavenArtifactRepository).all { repository ->
+            def url = repository.url
+            if (url?.scheme == 'https' &&
+                    url.host in ['repo.maven.apache.org', 'repo1.maven.org'] &&
+                    url.path in ['/maven2', '/maven2/']) {
+                repository.setUrl(centralUrl)
+            }
+        }
+    }
+
+    gradle.beforeSettings { settings ->
+        redirectCentral(settings.dependencyResolutionManagement.repositories)
+        def pluginRepositories = settings.pluginManagement.repositories
+        redirectCentral(pluginRepositories)
+        if (settings.settingsDir.toPath().endsWith('packages/flutter_tools/gradle')) {
+            // The Flutter included build resolves its own Gradle plugins.
+            // Resolve Central artifacts before the Portal can redirect to Central.
+            pluginRepositories.mavenCentral()
+            pluginRepositories.gradlePluginPortal()
+        }
+    }
+
+    gradle.projectsLoaded { build ->
+        build.rootProject.allprojects { project ->
+            redirectCentral(project.buildscript.repositories)
+            redirectCentral(project.repositories)
+        }
+    }
+}

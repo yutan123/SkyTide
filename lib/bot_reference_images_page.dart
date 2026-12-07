@@ -194,7 +194,7 @@ class _BotReferenceImagesPageState extends State<BotReferenceImagesPage> {
           ? Center(child: CircularProgressIndicator(color: theme.primary))
           : _bots!.isEmpty
               ? Center(
-                  child: Text('暂无机器人', style: TextStyle(color: theme.textWeak)))
+                  child: Text('暂无机器人', style: TextStyle(color: theme.onBackgroundWeak)))
               : ListView.separated(
                   padding: EdgeInsets.fromLTRB(16, topInset + 12, 16, 24),
                   itemCount: _bots!.length,

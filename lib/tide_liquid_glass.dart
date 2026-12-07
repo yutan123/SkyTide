@@ -110,11 +110,13 @@ class _TideLiquidGlassState extends State<TideLiquidGlass>
 
   bool get _glassEnabled {
     final theme = TideTheme.of(context);
+    if (widget.preset == TideGlassPreset.dock ||
+        widget.preset == TideGlassPreset.dockLens) {
+      return theme.useDockLiquidGlass && (widget.enabled ?? true);
+    }
     if (!theme.enableLiquidGlass) return false;
     if (widget.enabled case final enabled?) return enabled;
-    return widget.preset == TideGlassPreset.dock
-        ? theme.useDockLiquidGlass
-        : theme.useLiquidGlass;
+    return theme.useLiquidGlass;
   }
 
   void _syncFlow() {
@@ -210,7 +212,12 @@ class _TideLiquidGlassState extends State<TideLiquidGlass>
   }
 
   LiquidGlassSettings _settingsFor(TideTheme theme) {
-    final tuning = widget.tuning ?? theme.glassTuning;
+    final dock =
+        widget.preset == TideGlassPreset.dock ||
+        widget.preset == TideGlassPreset.dockLens;
+    final tuning = dock
+        ? TideGlassTuning.defaults
+        : widget.tuning ?? theme.glassTuning;
     double refraction(double baseline) =>
         1 + (baseline - 1) * tuning.refraction;
     if (widget.tint case final tint?) {
@@ -237,13 +244,13 @@ class _TideLiquidGlassState extends State<TideLiquidGlass>
       TideGlassPreset.dock => (21.0, 1.2, 1.37, .12, .80, .90),
       TideGlassPreset.accentCapsule => (18.0, .9, 1.39, .12, .82, .92),
       TideGlassPreset.island => (19.0, .35, 1.39, .12, .82, .92),
-      TideGlassPreset.dockLens => (24.0, .25, 1.49, .12, .9, 1.0),
+      TideGlassPreset.dockLens => (18.0, .12, 1.51, .07, .69, .84),
     };
     final isIsland = widget.preset == TideGlassPreset.island;
     final isDockLens = widget.preset == TideGlassPreset.dockLens;
     return LiquidGlassSettings(
       glassColor: isDockLens
-          ? const Color(0x08F8FBFF)
+          ? (theme.isDark ? const Color(0x06F8FBFF) : const Color(0x087F9DB5))
           : isIsland
           ? (theme.isDark ? const Color(0x101B2028) : const Color(0x10F8FBFF))
           : theme.isDark
@@ -262,7 +269,7 @@ class _TideLiquidGlassState extends State<TideLiquidGlass>
       ambientStrength: .05,
       glowIntensity: widget.interactive ? .12 : 0,
       backerColor: isDockLens
-          ? const Color(0x0CFFFFFF)
+          ? Colors.transparent
           : isIsland
           ? (theme.isDark ? const Color(0x22151A22) : const Color(0x14FFFFFF))
           : theme.isDark

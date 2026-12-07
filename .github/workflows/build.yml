@@ -124,41 +124,35 @@ jobs:
         run: |
           GRADLE_INIT_DIR="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
           mkdir -p "$GRADLE_INIT_DIR"
-          cat > "$GRADLE_INIT_DIR/skytide-flutter-repositories.gradle" <<'GRADLE'
-          gradle.beforeSettings { settings ->
-              if (settings.settingsDir.toPath().endsWith('packages/flutter_tools/gradle')) {
-                  // The included Flutter build resolves plugin dependencies independently.
-                  settings.pluginManagement.repositories {
-                      mavenCentral()
-                      gradlePluginPortal()
-                  }
-              }
-          }
-          GRADLE
+          cp android/gradle/ci-maven-central.init.gradle "$GRADLE_INIT_DIR/skytide-flutter-repositories.gradle"
       - name: 编译已签名 Release APK
         env:
           SKYTIDE_RELEASE_ABI: ${{ matrix.abi }}
           FLUTTER_TARGET_PLATFORM: ${{ matrix.platform }}
         run: |
           set -euo pipefail
-          # Use the explicit Gradle ABI filter without Flutter overriding it.
+          # The mirror has an independent hostname; the Plugin Portal alone does
+          # not help because it redirects Central dependencies to the origin.
+          MIRROR_URL=https://maven-central.storage-download.googleapis.com/maven2/
+          CENTRAL_URL=https://repo.maven.apache.org/maven2/
           build_apk() {
-            env 'ORG_GRADLE_PROJECT_disable-abi-filtering=true' \
+            # Use the explicit Gradle ABI filter without Flutter overriding it.
+            env "SKYTIDE_CI_MAVEN_CENTRAL_URL=$1" 'ORG_GRADLE_PROJECT_disable-abi-filtering=true' \
               flutter build apk --release --no-pub --target-platform="$FLUTTER_TARGET_PLATFORM"
           }
           BUILD_LOG="$RUNNER_TEMP/skytide-apk-build.log"
-          if build_apk 2>&1 | tee "$BUILD_LOG"; then
+          if build_apk "$MIRROR_URL" 2>&1 | tee "$BUILD_LOG"; then
             exit 0
           else
             build_status=$?
           fi
-          # Wait once for Maven Central throttling; do not retry compiler or signing errors.
-          if ! grep -Eq 'repo\.maven\.apache\.org/.*status code 429([^0-9]|$)' "$BUILD_LOG"; then
+          # Switch endpoints once on a repository throttling or temporary HTTP error.
+          # Do not retry compiler/signing failures or permanent dependency errors.
+          if ! grep -Eq '(maven-central\.storage-download\.googleapis\.com|repo\.maven\.apache\.org)/.*status code (429|50[0-4])([^0-9]|$)' "$BUILD_LOG"; then
             exit "$build_status"
           fi
-          echo "::warning::Maven Central returned HTTP 429; retrying this build once in 60 seconds."
-          sleep 60
-          build_apk
+          echo "::warning::Maven Central dependency download returned a temporary HTTP error; retrying once via the official endpoint."
+          build_apk "$CENTRAL_URL"
 
       - name: 验证签名、版本号和原生库
         env:

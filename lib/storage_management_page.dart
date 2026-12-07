@@ -248,7 +248,7 @@ class _StorageManagementPageState extends State<StorageManagementPage> {
                           style: TextStyle(
                             fontSize: 22,
                             fontWeight: FontWeight.w700,
-                            color: theme.textStrong,
+                            color: theme.onGlassStrong,
                             fontFamily: 'TideFont',
                           ),
                         ),
@@ -256,7 +256,7 @@ class _StorageManagementPageState extends State<StorageManagementPage> {
                         Text(
                           '占设备总存储 $pct${_total == 0 ? '（设备总容量不可用）' : ''}',
                           style: TextStyle(
-                            color: theme.textWeak,
+                            color: theme.onGlassWeak,
                             fontFamily: 'TideFont',
                           ),
                         ),
@@ -353,7 +353,7 @@ class _StorageManagementPageState extends State<StorageManagementPage> {
                     style: TextStyle(
                       fontSize: 17,
                       fontWeight: FontWeight.w700,
-                      color: theme.textStrong,
+                      color: theme.onGlassStrong,
                       fontFamily: 'TideFont',
                     ),
                   ),

@@ -985,9 +985,7 @@ class _SkyTideAppState extends State<SkyTideApp> with WidgetsBindingObserver {
                 : null,
             fontFamily: 'TideFont',
             brightness: Brightness.light,
-            pageTransitionsTheme: tideTheme.useLiquidGlass
-                ? tideLiveGlassPageTransitionsTheme
-                : tidePageTransitionsTheme,
+            pageTransitionsTheme: tidePageTransitionsTheme,
             colorScheme: ColorScheme.light(
               primary: tideTheme.primary,
               secondary: tideTheme.primaryLight,
@@ -1029,9 +1027,7 @@ class _SkyTideAppState extends State<SkyTideApp> with WidgetsBindingObserver {
                 : null,
             fontFamily: 'TideFont',
             brightness: Brightness.dark,
-            pageTransitionsTheme: tideTheme.useLiquidGlass
-                ? tideLiveGlassPageTransitionsTheme
-                : tidePageTransitionsTheme,
+            pageTransitionsTheme: tidePageTransitionsTheme,
             scaffoldBackgroundColor: Colors.transparent,
             colorScheme: ColorScheme.dark(
               primary: tideTheme.primary,
@@ -1133,7 +1129,7 @@ class JellyDock extends StatefulWidget {
 }
 
 class _JellyDockState extends State<JellyDock>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   static const double _baseW = 62;
   static const _icons = <IconData>[
     Icons.chat_bubble_rounded,
@@ -1145,10 +1141,21 @@ class _JellyDockState extends State<JellyDock>
   final _trackKey = GlobalKey();
   final _dragSlot = ValueNotifier<double?>(null);
   late final AnimationController _controller;
-  late final Listenable _motion = Listenable.merge([_controller, _dragSlot]);
+  late final AnimationController _dragBounce;
+  late final Listenable _motion = Listenable.merge([
+    _controller,
+    _dragSlot,
+    _dragBounce,
+  ]);
   late double _fromSlot, _toSlot;
   double _fromLift = 0, _toLift = 0;
+  double _dragImpulse = 0;
   int? _dragOrigin;
+
+  double get _dragDeformation {
+    final t = _dragBounce.value;
+    return _dragImpulse * cos(2.5 * pi * t) * pow(1 - t, 2);
+  }
 
   double get _slot {
     final progress = Curves.easeOutBack.transform(_controller.value);
@@ -1203,7 +1210,15 @@ class _JellyDockState extends State<JellyDock>
 
   void _moveDrag(int index, LongPressMoveUpdateDetails details) {
     if (_dragOrigin != index) return;
-    _dragSlot.value = _slotAt(details.globalPosition);
+    final next = _slotAt(details.globalPosition);
+    final delta = (next - _dragSlot.value!).abs();
+    if (delta > .002 && !MediaQuery.disableAnimationsOf(context)) {
+      // Keep the center attached to the finger; the shape stretches and
+      // springs back around it, rather than making the whole control lag.
+      _dragImpulse = (_dragDeformation + delta * .85).clamp(.08, 1.0);
+      _dragBounce.forward(from: 0);
+    }
+    _dragSlot.value = next;
   }
 
   void _finishDrag(int index, {Offset? releasePosition}) {
@@ -1226,6 +1241,11 @@ class _JellyDockState extends State<JellyDock>
     super.initState();
     _fromSlot = _toSlot = widget.currentIndex.toDouble();
     _controller = AnimationController(vsync: this, value: 1);
+    _dragBounce = AnimationController(
+      vsync: this,
+      value: 1,
+      duration: const Duration(milliseconds: 290),
+    );
   }
 
   @override
@@ -1243,6 +1263,7 @@ class _JellyDockState extends State<JellyDock>
   @override
   void dispose() {
     _controller.dispose();
+    _dragBounce.dispose();
     _dragSlot.dispose();
     super.dispose();
   }
@@ -1289,27 +1310,45 @@ class _JellyDockState extends State<JellyDock>
             animation: _motion,
             builder: (context, _) {
               final lift = _lift;
-              final usePillGlass =
-                  theme.enableLiquidGlass && _dragOrigin != null;
+              final usePillGlass = useDockGlass && _dragOrigin != null;
               final travel =
                   _dragOrigin == null &&
                       _fromLift == 0 &&
                       _controller.isAnimating
                   ? sin(pi * _controller.value)
                   : 0.0;
-              final width = min(slotW, _baseW + 4 * lift + 7 * travel);
+              final deformation = _dragDeformation;
+              final width =
+                  min(slotW, _baseW + 4 * lift + 7 * travel) *
+                  (1 + .09 * lift + .05 * travel + .19 * deformation);
+              final height = 40 *
+                  (1 + .15 * lift + .08 * travel - .12 * deformation);
+              final radius = height / 2;
               final slot = _slot.clamp(-.12, _icons.length - 1 + .12);
               final pill = Container(
                 key: const ValueKey('jelly-dock-capsule'),
                 width: width,
-                height: 40,
+                height: height,
+                foregroundDecoration: usePillGlass
+                    ? BoxDecoration(
+                        borderRadius: BorderRadius.circular(radius),
+                        // On a bright, nearly flat backdrop there is very
+                        // little to refract. Define only the rim, not the fill.
+                        border: Border.all(
+                          color: isDark
+                              ? const Color(0x3DE6F1FF)
+                              : const Color(0x44516C83),
+                          width: .8,
+                        ),
+                      )
+                    : null,
                 decoration: usePillGlass
                     ? null
                     : BoxDecoration(
                         color: theme.primary.withValues(
                           alpha: isDark ? 0.28 : 0.18,
                         ),
-                        borderRadius: BorderRadius.circular(20),
+                        borderRadius: BorderRadius.circular(radius),
                         boxShadow: isDark
                             ? [
                                 BoxShadow(
@@ -1323,26 +1362,25 @@ class _JellyDockState extends State<JellyDock>
               );
               final selectedPill = usePillGlass
                   ? TideLiquidGlass(
-                      radius: 20,
+                      radius: radius,
                       enabled: true,
                       preset: TideGlassPreset.dockLens,
                       child: pill,
                     )
                   : pill;
               final indicator = PositionedDirectional(
+                key: const ValueKey('jelly-dock-indicator'),
                 start: slot * slotW + (slotW - width) / 2,
+                width: width,
                 top: 0,
                 bottom: 0,
                 child: IgnorePointer(
                   child: GlassMotionRepaint(
                     motion: _motion,
-                    child: Center(
-                      widthFactor: 1,
-                      child: Transform.scale(
-                        scaleX: 1 + .09 * lift + .05 * travel,
-                        scaleY: 1 + .15 * lift + .08 * travel,
-                        child: selectedPill,
-                      ),
+                    child: OverflowBox(
+                      minHeight: 0,
+                      maxHeight: double.infinity,
+                      child: selectedPill,
                     ),
                   ),
                 ),
@@ -1351,8 +1389,9 @@ class _JellyDockState extends State<JellyDock>
                 key: _trackKey,
                 clipBehavior: Clip.none,
                 children: [
-                  indicator,
+                  if (!usePillGlass) indicator,
                   Row(
+                    key: const ValueKey('jelly-dock-buttons'),
                     children: List.generate(_icons.length, (i) {
                       final act = widget.currentIndex == i;
                       return Expanded(
@@ -1410,6 +1449,10 @@ class _JellyDockState extends State<JellyDock>
                       );
                     }),
                   ),
+                  // Backdrop shaders can only refract pixels already painted.
+                  // During a drag, put the lens above the icons without
+                  // letting it intercept their gestures.
+                  if (usePillGlass) indicator,
                 ],
               );
             },
@@ -1682,9 +1725,7 @@ class _TideMainScaffoldState extends State<TideMainScaffold>
                                 curve: Curves.easeOutCubic,
                               ),
                             ),
-                        child: TideTheme.of(c).useLiquidGlass
-                            ? child
-                            : FadeTransition(opacity: a, child: child),
+                        child: FadeTransition(opacity: a, child: child),
                       ),
                     ),
                   );

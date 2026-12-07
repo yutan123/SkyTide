@@ -152,7 +152,8 @@ void main() {
           ),
         ),
       );
-      expect(theme.useDockLiquidGlass, isFalse);
+      expect(theme.enableLiquidGlass, isFalse);
+      expect(theme.useDockLiquidGlass, isTrue);
       expect(
         theme.chatLook.material(ChatLookPart.bubble),
         ChatLookMaterial.liquid,

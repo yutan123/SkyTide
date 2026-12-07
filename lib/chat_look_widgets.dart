@@ -250,7 +250,6 @@ Widget chatLookSurface(
                 _ => theme.textStrong,
               },
           fill: fill.withValues(alpha: _glassTintAlpha(material)),
-          header: part == ChatLookPart.header,
           localWallpaper: LocalWallpaperReadability.of(context),
         )
       : Colors.transparent;

@@ -143,12 +143,12 @@ class _PermissionManagementPageState extends State<PermissionManagementPage>
           child: Icon(icon, color: theme.primary, size: 23),
         ),
         title: Text(title,
-            style: TextStyle(fontFamily: 'TideFont', color: theme.textStrong)),
+            style: TextStyle(fontFamily: 'TideFont', color: theme.onGlassStrong)),
         subtitle: Text(description,
             style: TextStyle(
                 fontFamily: 'TideFont',
                 fontSize: 12,
-                color: theme.textWeak,
+                color: theme.onGlassWeak,
                 height: 1.5)),
         trailing: Column(mainAxisSize: MainAxisSize.min, children: [
           Icon(
@@ -218,7 +218,7 @@ class _PermissionManagementPageState extends State<PermissionManagementPage>
                           style: TextStyle(
                               fontFamily: 'TideFont',
                               fontWeight: FontWeight.w600,
-                              color: theme.textStrong)),
+                              color: theme.onBackgroundStrong)),
                     ])),
             FrostCard(
                 padding: const EdgeInsets.symmetric(vertical: 6),
@@ -245,7 +245,7 @@ class _PermissionManagementPageState extends State<PermissionManagementPage>
                     style: TextStyle(
                         fontFamily: 'TideFont',
                         fontWeight: FontWeight.w600,
-                        color: theme.textStrong))),
+                        color: theme.onBackgroundStrong))),
             FrostCard(
                 padding: const EdgeInsets.symmetric(vertical: 6),
                 child: Column(children: [

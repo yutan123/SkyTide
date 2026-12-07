@@ -357,7 +357,7 @@ class _ControlSurface extends StatelessWidget {
           SwitchListTile(
             secondary: Icon(Icons.blur_on_rounded, color: theme.primary),
             title: const Text('启用液态玻璃'),
-            subtitle: const Text('开启流光折射；关闭后保留常规卡片和按钮样式'),
+            subtitle: const Text('只控制壁纸上的液态玻璃，不影响底部栏'),
             value: enableLiquidGlass,
             onChanged: (value) {
               TideHaptics.selection();

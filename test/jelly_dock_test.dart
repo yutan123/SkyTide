@@ -51,6 +51,8 @@ Future<void> _mount(
 
 void main() {
   final pill = find.byKey(_pillKey);
+  const indicatorKey = ValueKey('jelly-dock-indicator');
+  const buttonsKey = ValueKey('jelly-dock-buttons');
   final lens = find.byWidgetPredicate(
     (widget) =>
         widget is TideLiquidGlass && widget.preset == TideGlassPreset.dockLens,
@@ -60,9 +62,13 @@ void main() {
     matching: find.byType(TideLiveGlass),
   );
 
-  for (final hasWallpaper in [false, true]) {
+  for (final (hasWallpaper, wallpaperGlass) in [
+    (false, true),
+    (true, true),
+    (true, false),
+  ]) {
     testWidgets(
-      'dock lens follows drag and rebounds (wallpaper: $hasWallpaper)',
+      'dock lens follows drag (wallpaper: $hasWallpaper, glass: $wallpaperGlass)',
       (tester) async {
         const hapticsChannel = MethodChannel('skytide.native.channel');
         final vibrationDurations = <int>[];
@@ -80,12 +86,37 @@ void main() {
             TideTheme(),
             path: hasWallpaper ? 'wallpaper.png' : '',
             opacity: .42,
-            enableLiquidGlass: true,
+            enableLiquidGlass: wallpaperGlass,
           );
         final selections = <int>[];
         await _mount(tester, selections, theme: theme);
         expect(theme.hasGlobalBackground, hasWallpaper);
+        expect(theme.useLiquidGlass, hasWallpaper && wallpaperGlass);
+        List<Key?> paintOrder() => tester
+            .widget<Stack>(
+              find
+                  .ancestor(
+                    of: find.byKey(indicatorKey),
+                    matching: find.byType(Stack),
+                  )
+                  .first,
+            )
+            .children
+            .map((child) => child.key)
+            .toList();
+        expect(
+          find.descendant(
+            of: find.byWidgetPredicate(
+              (widget) =>
+                  widget is TideLiquidGlass &&
+                  widget.preset == TideGlassPreset.dock,
+            ),
+            matching: find.byType(TideLiveGlass),
+          ),
+          findsOneWidget,
+        );
         expect(livePill, findsNothing);
+        expect(paintOrder(), [indicatorKey, buttonsKey]);
 
         final restingRect = tester.getRect(pill);
         final start = tester.getCenter(_tab(0));
@@ -106,6 +137,12 @@ void main() {
         expect(settings.glassColor.a, lessThan(.06));
         expect(settings.backerColor?.a, lessThan(.06));
         expect(tester.widget<Container>(pill).decoration, isNull);
+        final rim =
+            tester.widget<Container>(pill).foregroundDecoration
+                as BoxDecoration;
+        expect((rim.border! as Border).top.color.a, greaterThan(.1));
+        expect(rim.color, isNull);
+        expect(paintOrder(), [buttonsKey, indicatorKey]);
         expect(vibrationDurations, [38]);
         Color? iconColor(int tab) => tester
             .widget<Icon>(
@@ -117,6 +154,13 @@ void main() {
         await tester.pump();
         await gesture.moveTo(insideSlot);
         await tester.pump();
+        final stretched = tester.getRect(pill);
+        expect(stretched.width, greaterThan(raisedRect.width + 4));
+        expect(stretched.height, lessThan(raisedRect.height));
+        await tester.pump(const Duration(milliseconds: 125));
+        expect(tester.getRect(pill).width, lessThan(raisedRect.width));
+        await tester.pump(const Duration(milliseconds: 175));
+        expect(tester.getRect(pill).width, closeTo(raisedRect.width, .01));
         expect(tester.getCenter(pill).dx, closeTo(insideSlot.dx, .01));
         expect(tester.getCenter(pill).dy, closeTo(start.dy, .01));
         expect(selections, isEmpty);
@@ -128,6 +172,7 @@ void main() {
         await tester.pump();
         expect(tester.getCenter(pill).dx, closeTo(insideSlot.dx, .01));
         expect(livePill, findsNothing);
+        expect(paintOrder(), [indicatorKey, buttonsKey]);
         expect(selections, [2]);
         expect(iconColor(0), isNot(theme.primary));
         expect(iconColor(2), theme.primary);
@@ -166,7 +211,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 520));
       await gesture.moveTo(last - const Offset(50, 0));
       await tester.pump();
-      expect(livePill, findsNothing);
+      expect(livePill, findsOneWidget);
       expect(tester.getCenter(pill).dx, closeTo(last.dx, .01));
       await gesture.cancel();
       await tester.pump();

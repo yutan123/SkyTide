@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 
 import 'theme.dart';
+import 'wallpaper_readability.dart';
 import 'tide_liquid_glass.dart';
 
 class _AppearanceImage extends FileImage {
@@ -101,7 +102,11 @@ class TideDecoratedCard extends StatelessWidget {
       padding: padding,
       decoration: box,
       clipBehavior: clipBehavior,
-      child: child,
+      child: wallpaperSurfaceText(
+        context,
+        child,
+        onWallpaper: glass || nested || (box.color?.a ?? 0) < .75,
+      ),
     );
     if (target case final target?) {
       body = tideAppearanceSurface(
@@ -145,7 +150,11 @@ class TideMaterialCard extends StatelessWidget {
     Widget body = tideAppearanceSurface(
       context,
       target,
-      child,
+      wallpaperSurfaceText(
+        context,
+        child,
+        onWallpaper: glass || nested,
+      ),
       material: glass || nested ? 'liquid' : 'normal',
       paintFill: glass || nested,
       radius: radius,

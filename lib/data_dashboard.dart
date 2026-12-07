@@ -157,7 +157,7 @@ class _DataDashboardPageState extends State<DataDashboardPage> {
                     '统计来自 AI 调用账本；不返回 usage 的提供商按文本长度估算。',
                     style: TextStyle(
                       fontSize: 12,
-                      color: theme.textFaint,
+                      color: theme.onBackgroundWeak,
                       fontFamily: 'TideFont',
                     ),
                   ),
@@ -225,7 +225,7 @@ class _DataDashboardPageState extends State<DataDashboardPage> {
             fontFamily: 'TideFont',
             fontSize: 17,
             fontWeight: FontWeight.w700,
-            color: theme.textStrong,
+            color: theme.onGlassStrong,
           ),
         ),
         const SizedBox(height: 10),
@@ -314,7 +314,7 @@ class _DataDashboardPageState extends State<DataDashboardPage> {
                     child: Icon(
                       Icons.info_outline_rounded,
                       size: 20,
-                      color: theme.textWeak,
+                      color: theme.onGlassWeak,
                     ),
                   ),
                 ),
@@ -327,7 +327,7 @@ class _DataDashboardPageState extends State<DataDashboardPage> {
               final style = TextStyle(
                 fontSize: 29,
                 fontWeight: FontWeight.w700,
-                color: theme.textStrong,
+                color: theme.onGlassStrong,
                 fontFamily: 'TideFont',
               );
               final fullValue = '$value';
@@ -370,7 +370,7 @@ class _DataDashboardPageState extends State<DataDashboardPage> {
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontSize: 12,
-              color: theme.textWeak,
+              color: theme.onGlassWeak,
               fontFamily: 'TideFont',
             ),
           ),
@@ -402,7 +402,7 @@ class _DataDashboardPageState extends State<DataDashboardPage> {
                 fontFamily: 'TideFont',
                 fontSize: 15,
                 fontWeight: FontWeight.w600,
-                color: theme.textStrong,
+                color: theme.onGlassStrong,
               ),
             ),
             const SizedBox(height: 18),
@@ -424,7 +424,7 @@ class _DataDashboardPageState extends State<DataDashboardPage> {
           style: TextStyle(
             fontFamily: 'TideFont',
             fontSize: 12,
-            color: theme.textWeak,
+            color: theme.onGlassWeak,
           ),
         ),
         const SizedBox(height: 4),
@@ -433,7 +433,7 @@ class _DataDashboardPageState extends State<DataDashboardPage> {
           style: TextStyle(
             fontFamily: 'TideFont',
             fontSize: 16,
-            color: theme.textStrong,
+            color: theme.onGlassStrong,
           ),
         ),
       ],
@@ -505,7 +505,7 @@ class _ChartCard extends StatelessWidget {
             style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w600,
-              color: theme.textStrong,
+              color: theme.onGlassStrong,
               fontFamily: 'TideFont',
             ),
           ),
@@ -555,7 +555,7 @@ class _ChartCard extends StatelessWidget {
                 style: TextStyle(
                   fontFamily: 'TideFont',
                   fontSize: 12,
-                  color: theme.textWeak,
+                  color: theme.onGlassWeak,
                 ),
               ),
             ),

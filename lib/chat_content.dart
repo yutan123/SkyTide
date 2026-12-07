@@ -93,8 +93,22 @@ final _sourceCodeOpening = RegExp(
   caseSensitive: false,
 );
 
+// Accept common model formatting mistakes without changing the prompt protocol.
+const _thoughtOpening = r'(?:<inner_thought\b[^>]*>|\[inner_thought\s*\])';
+const _thoughtClosing = r'(?:</inner_thought\s*>|\[/inner_thought\s*\])';
+const _thoughtBlock = '$_thoughtOpening([\\s\\S]*?)$_thoughtClosing';
+final _replyPrivateBlock = RegExp(
+  '$_thoughtBlock|'
+  r'<(think|analysis|reasoning|tool_call)\b[^>]*>[\s\S]*?</\2\s*>',
+  caseSensitive: false,
+);
+final _unclosedReplyPrivateBlock = RegExp(
+  r'(?:<(?:inner_thought|think|analysis|reasoning|tool_call)\b|\[inner_thought\s*\])[\s\S]*$',
+  caseSensitive: false,
+);
+
 /// Parse one complete/cumulative reply. No state is shared between requests.
-ChatReplyContent parseChatReply(String raw) {
+ChatReplyContent parseChatReply(String raw, {bool live = false}) {
   var text = _replySource(stripChatMetadata(raw));
   // Keep examples of internal tags inside a real source-code block intact.
   if (_sourceCodeOpening.hasMatch(text)) {
@@ -103,7 +117,7 @@ ChatReplyContent parseChatReply(String raw) {
   if (_isPlanning(text)) {
     // Require an explicit final boundary instead of guessing where prose ends.
     final boundary = RegExp(
-      r'<inner_thought\b|```(?:text|plaintext)?\s*\n|^(?:final(?: answer)?|answer|最终回答|正文)\s*[:：]\s*',
+      r'<inner_thought\b|\[inner_thought\s*\]|```(?:text|plaintext)?\s*\n|^(?:final(?: answer)?|answer|最终回答|正文)\s*[:：]\s*',
       caseSensitive: false,
       multiLine: true,
     ).firstMatch(text);
@@ -125,26 +139,22 @@ ChatReplyContent parseChatReply(String raw) {
   ).firstMatch(text);
   if (fence != null) text = fence.group(1)!;
   String? thought;
-  text = text.replaceAllMapped(
-    RegExp(
-      r'<(inner_thought|think|analysis|reasoning|tool_call)\b[^>]*>([\s\S]*?)</\1\s*>',
-      caseSensitive: false,
-    ),
-    (match) {
-      if (match.group(1)!.toLowerCase() == 'inner_thought') {
-        final value = match.group(2)!.trim();
-        if (value.isNotEmpty && !_isPlanning(value)) thought = value;
-      }
-      return '';
-    },
-  );
-  text = text.replaceFirst(
-    RegExp(
-      r'<(?:inner_thought|think|analysis|reasoning|tool_call)\b[\s\S]*$',
-      caseSensitive: false,
-    ),
-    '',
-  );
+  text = text.replaceAllMapped(_replyPrivateBlock, (match) {
+    final value = match.group(1)?.trim();
+    if (value != null) {
+      if (value.isNotEmpty && !_isPlanning(value)) thought = value;
+    }
+    return '';
+  });
+  text = text.replaceFirst(_unclosedReplyPrivateBlock, '');
+  final bracketStart = text.lastIndexOf('[');
+  if (bracketStart >= 0) {
+    final suffix = text.substring(bracketStart).trimRight().toLowerCase();
+    const opening = '[inner_thought';
+    if (suffix == opening || (live && opening.startsWith(suffix))) {
+      text = text.substring(0, bracketStart);
+    }
+  }
   final partialTag = RegExp(r'<[^>]*$').firstMatch(text);
   if (partialTag != null) {
     final suffix = partialTag.group(0)!.toLowerCase();
@@ -164,7 +174,7 @@ ChatReplyContent parseChatReply(String raw) {
   );
   text = text.trim();
   if (_isPlanning(text)) {
-    final finalReply = parseChatReply(text);
+    final finalReply = parseChatReply(text, live: live);
     return ChatReplyContent(
       finalReply.text,
       innerThought: thought ?? finalReply.innerThought,
@@ -176,7 +186,8 @@ ChatReplyContent parseChatReply(String raw) {
 String cleanChatContent(String value) => parseChatReply(value).text;
 
 final _privateProgressBlock = RegExp(
-  r'<(inner_thought|think|thinking|analysis|reasoning|tool_call)\b[^>]*>[\s\S]*?(?:</\1\s*>|$)',
+  '$_thoughtOpening[\\s\\S]*?(?:$_thoughtClosing|\$)|'
+  r'<(think|thinking|analysis|reasoning|tool_call)\b[^>]*>[\s\S]*?(?:</\1\s*>|$)',
   caseSensitive: false,
 );
 const _privateProgressLabels = [
@@ -219,16 +230,18 @@ bool _hasPartialPrivateProgress(String text) {
         '<analysis',
         '<reasoning',
         '<tool_call',
+        '[inner_thought',
         '[tool_call',
         '[choose_silence',
       ].any((tag) => tag.startsWith(suffix) || suffix.startsWith(tag));
 }
 
 /// Tool updates expose only public assistant content, never reasoning fields.
-String visibleToolProgress(Object? content) {
+String visibleToolProgress(Object? content, {bool live = false}) {
   if (content is! String) return '';
   final visible = parseChatReply(
     content.replaceAll(_privateProgressBlock, ''),
+    live: live,
   ).text;
   final private = _privateProgressHeading.firstMatch(visible);
   return (private == null ? visible : visible.substring(0, private.start))
@@ -249,12 +262,14 @@ class ChatReplyStream {
   final bool publicOnly;
   final _raw = StringBuffer();
   String _sent = '';
-  ChatReplyContent get content {
+  ChatReplyContent get content => _parseContent();
+
+  ChatReplyContent _parseContent({bool live = false}) {
     final raw = _raw.toString();
-    final parsed = parseChatReply(raw);
+    final parsed = parseChatReply(raw, live: live);
     return publicOnly
         ? ChatReplyContent(
-            visibleToolProgress(raw),
+            visibleToolProgress(raw, live: live),
             innerThought: parsed.innerThought,
           )
         : parsed;
@@ -264,13 +279,14 @@ class ChatReplyStream {
     _raw.write(delta);
     final raw = _replySource(_raw.toString()).toLowerCase();
     if (publicOnly && _hasPartialPrivateProgress(raw)) return '';
-    final visible = content.text.toLowerCase();
+    final visible = _parseContent(live: true).text;
+    final lowerVisible = visible.toLowerCase();
     if (_planningOpenings.any(
           (prefix) =>
               prefix.startsWith(raw) ||
               raw.startsWith(prefix) ||
-              prefix.startsWith(visible) ||
-              visible.startsWith(prefix),
+              prefix.startsWith(lowerVisible) ||
+              lowerVisible.startsWith(prefix),
         ) ||
         '[心情'.startsWith(raw) ||
         raw.startsWith('[心情') ||
@@ -283,13 +299,12 @@ class ChatReplyStream {
         'event:'.startsWith(raw) ||
         raw.startsWith('event:'))
       return '';
-    return _takeVisible();
+    return _takeVisible(visible);
   }
 
-  String finish() => _takeVisible();
+  String finish() => _takeVisible(content.text);
 
-  String _takeVisible() {
-    final visible = content.text;
+  String _takeVisible(String visible) {
     if (!visible.startsWith(_sent)) return '';
     final delta = visible.substring(_sent.length);
     _sent = visible;

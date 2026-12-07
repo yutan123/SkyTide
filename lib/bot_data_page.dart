@@ -283,6 +283,7 @@ class VitalMetricCard extends StatelessWidget {
         ),
         WallpaperText(
           metricNote(data, index),
+          secondary: true,
           enabled: liquid && theme.useLiquidGlass,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
@@ -553,7 +554,7 @@ class _BotDataPageState extends State<BotDataPage> {
                 Text(
                   '数据说明',
                   style: TextStyle(
-                    color: theme.textStrong,
+                    color: theme.onGlassStrong,
                     fontSize: 15,
                     fontWeight: FontWeight.w600,
                   ),
@@ -563,7 +564,7 @@ class _BotDataPageState extends State<BotDataPage> {
                   '点击或滑动曲线可以查看具体记录。\n\n'
                   '身高保持稳定，体重与体温每日更新，平均心率、心情、压力和步数每小时更新。',
                   style: TextStyle(
-                    color: theme.textWeak,
+                    color: theme.onGlassWeak,
                     height: 1.5,
                     fontSize: 13,
                   ),
@@ -604,7 +605,7 @@ class _BotDataPageState extends State<BotDataPage> {
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            color: theme.textStrong,
+                            color: theme.onGlassStrong,
                             fontSize: 24,
                             fontWeight: FontWeight.w700,
                           ),
@@ -619,7 +620,7 @@ class _BotDataPageState extends State<BotDataPage> {
                           },
                           icon: const Icon(Icons.error_outline_rounded),
                           iconSize: 20,
-                          color: theme.textWeak,
+                          color: theme.onGlassWeak,
                           constraints: const BoxConstraints(
                             minWidth: 44,
                             minHeight: 40,
@@ -632,7 +633,7 @@ class _BotDataPageState extends State<BotDataPage> {
                   const SizedBox(height: 2),
                   Text(
                     '${data!['sleep'] is Map ? '正在休息' : '${data!['activity'] ?? '日常生活'}'} · 最近更新 ${vitalClock(vitalInt(data!['last_hour']) * 3600000)}',
-                    style: TextStyle(color: theme.textWeak, fontSize: 12),
+                    style: TextStyle(color: theme.onGlassWeak, fontSize: 12),
                   ),
                   const SizedBox(height: 10),
                   GridView.builder(

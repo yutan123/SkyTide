@@ -126,9 +126,7 @@ void main() {
     expect(wallpaperInk(darkInk, List.filled(21, Colors.white)), darkInk);
   });
 
-  testWidgets('a single ink follows actual wallpaper position on scroll', (
-    tester,
-  ) async {
+  testWidgets('wallpaper ink stays unchanged on scroll', (tester) async {
     final bytes = (await tester.runAsync(() async {
       final recorder = ui.PictureRecorder();
       final canvas = Canvas(recorder);
@@ -199,7 +197,7 @@ void main() {
     controller.jumpTo(100);
     await tester.pumpAndSettle();
     final dayStyle = tester.widget<Text>(find.text(label)).style!;
-    expect(dayStyle.color, darkInk);
+    expect(dayStyle.color, nightStyle.color);
     expect(dayStyle.shadows, isNull);
   });
 
@@ -223,6 +221,56 @@ void main() {
           .a,
       0,
     );
+  });
+
+  testWidgets('ordinary labels share the palette across screens', (
+    tester,
+  ) async {
+    final navigator = GlobalKey<NavigatorState>();
+    final palette = WallpaperPalette(
+      samples: List.filled(24, Colors.black),
+      scrim: Colors.transparent,
+      background: Colors.white,
+      primary: darkInk,
+      secondary: const Color(0xFF636366),
+    );
+    expect(wallpaperContrast(palette.strong, Colors.black), greaterThan(4.5));
+    expect(wallpaperContrast(palette.weak, Colors.black), greaterThan(4.5));
+
+    Widget page(String title) => Scaffold(
+      backgroundColor: Colors.transparent,
+      body: Column(
+        children: [
+          Text(title),
+          Builder(
+            builder: (context) => wallpaperSurfaceText(
+              context,
+              const Text('实色卡片'),
+              onWallpaper: false,
+            ),
+          ),
+          const Text('状态', style: TextStyle(color: Colors.green)),
+        ],
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: navigator,
+        builder: (_, child) =>
+            WallpaperSampleSurface(palette: palette, child: child!),
+        home: page('设置'),
+      ),
+    );
+    Color? inheritedInk(String label) =>
+        DefaultTextStyle.of(tester.element(find.text(label))).style.color;
+    expect(inheritedInk('设置'), palette.strong);
+    navigator.currentState!.push<void>(
+      MaterialPageRoute(builder: (_) => page('数据大盘')),
+    );
+    await tester.pumpAndSettle();
+    expect(inheritedInk('数据大盘'), palette.strong);
+    expect(inheritedInk('实色卡片'), isNot(palette.strong));
+    expect(tester.widget<Text>(find.text('状态')).style!.color, Colors.green);
   });
 
   testWidgets('a shared island does not add a white contrast veil', (

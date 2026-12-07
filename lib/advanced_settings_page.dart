@@ -703,7 +703,7 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
           description,
           style: TextStyle(
             fontFamily: 'TideFont',
-            color: theme.textWeak,
+            color: theme.onGlassWeak,
             fontSize: 12,
           ),
         ),
@@ -737,14 +737,14 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
                   '自动压缩画质',
                   style: TextStyle(
                     fontFamily: 'TideFont',
-                    color: theme.textStrong,
+                    color: theme.onGlassStrong,
                   ),
                 ),
                 subtitle: Text(
                   '默认开启，收发图片保存后自动压缩为最高 1080p 的 JPEG，节省本地空间；小图不放大，动图保留。关闭后保留原图。',
                   style: TextStyle(
                     fontFamily: 'TideFont',
-                    color: theme.textWeak,
+                    color: theme.onGlassWeak,
                     fontSize: 12,
                   ),
                 ),
@@ -789,7 +789,7 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
                       fontFamily: 'TideFont',
                       fontSize: 16,
                       fontWeight: FontWeight.w700,
-                      color: theme.textStrong,
+                      color: theme.onGlassStrong,
                     ),
                   ),
                   const SizedBox(height: 4),
@@ -797,7 +797,7 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
                     '开启后，使用 SkyTide 的按钮和卡片时会有轻微震动。',
                     style: TextStyle(
                       fontFamily: 'TideFont',
-                      color: theme.textWeak,
+                      color: theme.onGlassWeak,
                       fontSize: 13,
                     ),
                   ),
@@ -933,7 +933,7 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
                       '模型可留空；填写时使用机器人名称。API Key：$_externalApiKey；机器人：${_bots.where((bot) => bot['id']?.toString() == _externalApiBotId).map((bot) => bot['name']?.toString()).firstOrNull ?? '未选择'}',
                       style: TextStyle(
                         fontFamily: 'TideFont',
-                        color: theme.textWeak,
+                        color: theme.onGlassWeak,
                         fontSize: 12,
                       ),
                     ),
@@ -972,7 +972,7 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
                                 fontFamily: 'TideFont',
                                 fontSize: 16,
                                 fontWeight: FontWeight.w700,
-                                color: theme.textStrong,
+                                color: theme.onGlassStrong,
                               ),
                             ),
                             const SizedBox(height: 4),
@@ -980,7 +980,7 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
                               '仅本次运行有效；退出或重启 App 后自动关闭。',
                               style: TextStyle(
                                 fontFamily: 'TideFont',
-                                color: theme.textWeak,
+                                color: theme.onGlassWeak,
                                 fontSize: 13,
                               ),
                             ),
@@ -1004,7 +1004,7 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
                         borderRadius: BorderRadius.circular(14),
                         border: Border.all(color: theme.border),
                       ),
-                      child: LiveLogView(color: theme.textStrong),
+                      child: LiveLogView(color: theme.onGlassStrong),
                     ),
                   ],
                   const SizedBox(height: 12),
@@ -1052,7 +1052,7 @@ class LogHistoryPage extends StatelessWidget {
                   '暂无已保存日志',
                   style: TextStyle(
                     fontFamily: 'TideFont',
-                    color: theme.textFaint,
+                    color: theme.onBackgroundWeak,
                   ),
                 ),
               );
@@ -1097,7 +1097,7 @@ class LogHistoryPage extends StatelessWidget {
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                   fontFamily: 'TideFont',
-                                  color: theme.textStrong,
+                                  color: theme.onGlassStrong,
                                 ),
                               ),
                             ],

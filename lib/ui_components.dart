@@ -740,7 +740,11 @@ class GlassCard extends StatelessWidget {
                     ),
                   ],
           ),
-          child: child,
+          child: wallpaperSurfaceText(
+            context,
+            child,
+            onWallpaper: nested,
+          ),
         ),
         material: nested
             ? 'liquid'
@@ -843,7 +847,11 @@ class FrostCard extends StatelessWidget {
                       ),
                     ],
             ),
-            child: content,
+            child: wallpaperSurfaceText(
+              context,
+              content,
+              onWallpaper: nested || (transparent && !theme.isWechat),
+            ),
           ),
           material: nested
               ? 'liquid'

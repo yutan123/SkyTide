@@ -456,6 +456,7 @@ class _SpacePageState extends State<SpacePage> {
           ),
           WallpaperText(
             date,
+            secondary: true,
             style: TextStyle(
               fontSize: 14,
               color: theme.textWeak,

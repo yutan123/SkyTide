@@ -469,9 +469,7 @@ class ChatListPageState extends State<ChatListPage> {
               ).animate(anim),
               child: ScaleTransition(
                 scale: Tween<double>(begin: 0.98, end: 1).animate(anim),
-                child: TideTheme.of(c).useLiquidGlass
-                    ? child
-                    : FadeTransition(opacity: anim, child: child),
+                child: FadeTransition(opacity: anim, child: child),
               ),
             );
           },

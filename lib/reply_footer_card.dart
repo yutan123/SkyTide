@@ -75,6 +75,8 @@ class _NativeReplyFooterCard extends StatelessWidget {
         : theme.textWeak.withValues(alpha: .10);
     final body = WallpaperText(
       card.text,
+      enabled: card.color == null,
+      secondary: true,
       maxLines: fixedHeight ? 2 : 12,
       overflow: TextOverflow.ellipsis,
       style: TextStyle(color: color, fontSize: 12, fontFamily: 'TideFont'),
@@ -93,6 +95,7 @@ class _NativeReplyFooterCard extends StatelessWidget {
             Flexible(
               child: WallpaperText(
                 title,
+                enabled: card.color == null,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(

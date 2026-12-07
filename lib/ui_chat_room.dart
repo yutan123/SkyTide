@@ -13,7 +13,6 @@ import 'reply_display_metadata.dart';
 import 'reply_footer_card.dart';
 import 'telegram_attachment_sheet.dart';
 import 'telegram_theme_widgets.dart';
-import 'chat_header_color.dart';
 import 'bot_avatar_crop_page.dart';
 import 'image_detail_page.dart';
 import 'proactive_request_gate.dart';
@@ -4228,6 +4227,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
     );
     return WallpaperText(
       text,
+      secondary: true,
       enabled: _hasChatWallpaper(theme),
       style: TextStyle(
         color: foreground,
@@ -4527,10 +4527,11 @@ class _ChatRoomPageState extends State<ChatRoomPage>
       extendBodyBehindAppBar: true,
       backgroundColor: Colors.transparent,
       body: WallpaperSampleSurface(
-        // Match the exact cover crop of the room body. With no local image,
-        // leave the inherited global sampler available.
+        // A local chat wallpaper gets one palette of its own. Otherwise use
+        // the global wallpaper palette unless the chat opts out.
         image: effBg == null ? null : FileImage(File(effBg)),
         inheritWhenEmpty: !_chatBackgroundCleared,
+        background: theme.pageBackground,
         child: Stack(
           children: [
             Positioned.fill(
@@ -4591,9 +4592,9 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                             setState(() => _glassHeaderHeight = size.height);
                           }
                         },
-                        child: _chatHeader(),
+                        child: Builder(builder: _chatHeader),
                       )
-                    : _chatHeader(),
+                    : Builder(builder: _chatHeader),
               ),
               Positioned(
                 top: _floatingChatHeader(theme)
@@ -4606,7 +4607,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
             ] else
               Column(
                 children: [
-                  _chatHeader(),
+                  Builder(builder: _chatHeader),
                   Expanded(
                     child: Stack(
                       children: [
@@ -4645,55 +4646,24 @@ class _ChatRoomPageState extends State<ChatRoomPage>
     );
   }
 
-  String? _headerColorPath;
-  Color? _headerSample;
-  Size? _headerColorViewport;
-  double? _headerColorCenterY;
-  int _headerColorRevision = 0;
-
-  void _syncHeaderColor(String? path) {
-    final viewport = MediaQuery.sizeOf(context);
-    final centerY = MediaQuery.paddingOf(context).top + 26;
-    if (_headerColorPath == path &&
-        _headerColorViewport == viewport &&
-        _headerColorCenterY == centerY)
-      return;
-    _headerColorPath = path;
-    _headerColorViewport = viewport;
-    _headerColorCenterY = centerY;
-    _headerSample = null;
-    final revision = ++_headerColorRevision;
-    if (path == null) return;
-    unawaited(
-      sampleChatHeaderColor(
-        path,
-        viewport: viewport,
-        toolbarCenterY: centerY,
-      ).then((color) {
-        if (!mounted || revision != _headerColorRevision) return;
-        setState(() => _headerSample = color);
-      }),
-    );
-  }
-
-  Widget _chatHeader() {
-    final theme = TideTheme.of(context);
+  Widget _chatHeader(BuildContext headerContext) {
+    final theme = TideTheme.of(headerContext);
     if (theme.isTelegram) return _telegramHeader();
     if (theme.isQq) return _qqHeader();
     if (theme.isWechat) return _wechatHeader();
-    final path = _hasBg
-        ? _customBg
-        : !_chatBackgroundCleared && theme.hasGlobalBackground
-        ? theme.globalBackground
-        : null;
-    _syncHeaderColor(path);
-    final background =
+    final customFill =
         theme.chatLook.color(ChatLookColor.header) ??
-        tideAppearanceFill(context, 'chat.header') ??
-        _headerSample ??
-        theme.surfaceVariant;
-    final lightSurface = chatLookLightHeader(theme, background);
-    final foreground = chatLookHeaderForeground(theme, background);
+        tideAppearanceFill(headerContext, 'chat.header');
+    final palette = WallpaperPalette.maybeOf(headerContext);
+    final background = customFill ?? palette?.representative ?? theme.surfaceVariant;
+    final material = effectiveChatMaterial(theme, ChatLookPart.header);
+    final foreground = customFill == null &&
+            (material != ChatLookMaterial.solid || _floatingChatHeader(theme))
+        ? theme.appearanceColor('textStrong') ??
+            palette?.strong ??
+            chatLookHeaderForeground(theme, background)
+        : chatLookHeaderForeground(theme, background);
+    final lightSurface = foreground.computeLuminance() < .18;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle(
         statusBarColor: _floatingChatHeader(theme)
@@ -5806,6 +5776,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                                 theme.isTelegram
                                     ? _telegramDayLabel(ts)
                                     : fmtTime(ts),
+                                secondary: true,
                                 enabled: theme.isQq && _hasChatWallpaper(theme),
                                 style: TextStyle(
                                   fontSize: 11,
@@ -6054,6 +6025,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                                         if (showTimeHere)
                                           WallpaperText(
                                             fmtTime(ts),
+                                            secondary: true,
                                             enabled: _hasChatWallpaper(theme),
                                             style: TextStyle(
                                               fontSize: 10,

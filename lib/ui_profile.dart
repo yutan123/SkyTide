@@ -2387,7 +2387,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
             Text(
               title,
               style: TextStyle(
-                color: theme.textStrong,
+                color: theme.onBackgroundStrong,
                 fontWeight: FontWeight.w700,
                 fontSize: 14,
                 fontFamily: 'TideFont',
@@ -4301,7 +4301,7 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
                               '还没有添加任何模型提供商',
                               style: TextStyle(
                                 fontSize: 15,
-                                color: TideTheme.of(context).textWeak,
+                                color: TideTheme.of(context).onBackgroundWeak,
                                 fontFamily: 'TideFont',
                               ),
                             ),
@@ -4318,7 +4318,7 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
                           fontSize: 15,
                           fontWeight: FontWeight.w600,
                           fontFamily: 'TideFont',
-                          color: TideTheme.of(context).textStrong,
+                          color: TideTheme.of(context).onBackgroundStrong,
                         ),
                       ),
                     ),
@@ -4384,7 +4384,7 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
                                 p['url'] ?? '',
                                 style: TextStyle(
                                   fontSize: 12,
-                                  color: TideTheme.of(context).textWeak,
+                                  color: TideTheme.of(context).onGlassWeak,
                                   fontFamily: 'TideFont',
                                 ),
                                 maxLines: 1,
@@ -4397,7 +4397,7 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
                                     '模型: ${p['model']}',
                                     style: TextStyle(
                                       fontSize: 12,
-                                      color: TideTheme.of(context).textFaint,
+                                      color: TideTheme.of(context).onGlassWeak,
                                       fontFamily: 'TideFont',
                                     ),
                                   ),
@@ -4409,7 +4409,7 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
                                     'Key: ${(p['key'] as String).length < 8 ? p['key'] : (p['key'] as String).substring(0, 8)}...',
                                     style: TextStyle(
                                       fontSize: 11,
-                                      color: TideTheme.of(context).textFaint,
+                                      color: TideTheme.of(context).onGlassWeak,
                                       fontFamily: 'TideFont',
                                     ),
                                   ),
@@ -4429,7 +4429,7 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
                           fontSize: 15,
                           fontWeight: FontWeight.w600,
                           fontFamily: 'TideFont',
-                          color: TideTheme.of(context).textStrong,
+                          color: TideTheme.of(context).onBackgroundStrong,
                         ),
                       ),
                     ),
@@ -4498,7 +4498,7 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                   fontSize: 12,
-                                  color: TideTheme.of(context).textWeak,
+                                  color: TideTheme.of(context).onGlassWeak,
                                   fontFamily: 'TideFont',
                                 ),
                               ),
@@ -4509,7 +4509,7 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
                                     '模型: ${p['model']}',
                                     style: TextStyle(
                                       fontSize: 12,
-                                      color: TideTheme.of(context).textFaint,
+                                      color: TideTheme.of(context).onGlassWeak,
                                       fontFamily: 'TideFont',
                                     ),
                                   ),
@@ -4521,7 +4521,7 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
                                     'Key: ${(p['key'] as String).length < 8 ? p['key'] : (p['key'] as String).substring(0, 8)}...',
                                     style: TextStyle(
                                       fontSize: 11,
-                                      color: TideTheme.of(context).textFaint,
+                                      color: TideTheme.of(context).onGlassWeak,
                                       fontFamily: 'TideFont',
                                     ),
                                   ),
@@ -4541,7 +4541,7 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
                           fontSize: 15,
                           fontWeight: FontWeight.w600,
                           fontFamily: 'TideFont',
-                          color: TideTheme.of(context).textStrong,
+                          color: TideTheme.of(context).onBackgroundStrong,
                         ),
                       ),
                     ),
@@ -4608,7 +4608,7 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
                                 p['url'] ?? '',
                                 style: TextStyle(
                                   fontSize: 12,
-                                  color: TideTheme.of(context).textWeak,
+                                  color: TideTheme.of(context).onGlassWeak,
                                   fontFamily: 'TideFont',
                                 ),
                                 maxLines: 1,
@@ -4621,7 +4621,7 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
                                     '模型: ${p['model']}',
                                     style: TextStyle(
                                       fontSize: 12,
-                                      color: TideTheme.of(context).textFaint,
+                                      color: TideTheme.of(context).onGlassWeak,
                                       fontFamily: 'TideFont',
                                     ),
                                   ),
@@ -4633,7 +4633,7 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
                                     '音色: ${p['voice']}',
                                     style: TextStyle(
                                       fontSize: 11,
-                                      color: TideTheme.of(context).textFaint,
+                                      color: TideTheme.of(context).onGlassWeak,
                                       fontFamily: 'TideFont',
                                     ),
                                   ),

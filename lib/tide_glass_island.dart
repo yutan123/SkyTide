@@ -174,14 +174,13 @@ class TideGlassIslandHeader extends StatelessWidget
               MediaQuery.textScalerOf(context).scale(11) < 15)
             WallpaperText(
               caption,
+              secondary: true,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 11,
                 fontFamily: 'TideFont',
-                color: theme.hasGlobalBackground
-                    ? wallpaperForeground(theme.textWeak, theme.surface)
-                    : theme.textWeak,
+                color: theme.textWeak,
               ),
             ),
         ],
@@ -193,7 +192,7 @@ class TideGlassIslandHeader extends StatelessWidget
       onPressed: onBack,
       child: Icon(
         Icons.arrow_back_ios_new_rounded,
-        color: theme.textStrong,
+        color: WallpaperPalette.maybeOf(context)?.strong ?? theme.textStrong,
         size: 18,
       ),
     );

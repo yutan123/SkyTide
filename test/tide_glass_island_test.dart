@@ -58,9 +58,7 @@ Widget _app(TideTheme theme, Widget page, {double top = 0}) {
     theme: theme,
     child: MaterialApp(
       theme: ThemeData(
-        pageTransitionsTheme: theme.useLiquidGlass
-            ? tideLiveGlassPageTransitionsTheme
-            : tidePageTransitionsTheme,
+        pageTransitionsTheme: tidePageTransitionsTheme,
       ),
       builder: (context, child) => MediaQuery(
         data: MediaQuery.of(

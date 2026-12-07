@@ -18,91 +18,80 @@ void main() {
     TargetPlatform.iOS,
     TargetPlatform.windows,
   ]) {
-    testWidgets('route glass stays live through push and pop: $platform', (
-      tester,
-    ) async {
-      final navigator = GlobalKey<NavigatorState>();
-      final theme = _WallpaperGlassTheme();
-      addTearDown(theme.dispose);
-      const spaceGlass = ValueKey('space glass');
-      const detailGlass = ValueKey('detail glass');
-      Widget page(Key key) => Scaffold(
-        backgroundColor: Colors.transparent,
-        body: Center(
-          child: SizedBox(
-            width: 150,
-            height: 80,
-            child: TideLiquidGlass.base(
-              key: key,
-              child: const SizedBox.expand(),
+    testWidgets(
+      'wallpaper glass uses the original page transition: $platform',
+      (tester) async {
+        final navigator = GlobalKey<NavigatorState>();
+        final theme = _WallpaperGlassTheme();
+        addTearDown(theme.dispose);
+        const spaceGlass = ValueKey('space glass');
+        const detailGlass = ValueKey('detail glass');
+        Widget page(Key key) => Scaffold(
+          backgroundColor: Colors.transparent,
+          body: Center(
+            child: SizedBox(
+              width: 150,
+              height: 80,
+              child: TideLiquidGlass.base(
+                key: key,
+                child: const SizedBox.expand(),
+              ),
             ),
           ),
-        ),
-      );
-      await tester.pumpWidget(
-        SkyTideThemeProvider(
-          theme: theme,
-          child: MaterialApp(
-            navigatorKey: navigator,
-            theme: ThemeData(
-              platform: platform,
-              pageTransitionsTheme: tideLiveGlassPageTransitionsTheme,
-            ),
-            builder: (_, child) =>
-                ColoredBox(color: const Color(0xFF287A6F), child: child!),
-            home: page(spaceGlass),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      Finder lens(Key key) => find.descendant(
-        of: find.byKey(key),
-        matching: find.byType(TideLiveGlass),
-      );
-      void expectLive(Key key, State state) {
-        final glass = lens(key);
-        expect(tester.state(glass), same(state));
-        expect(
-          find.ancestor(
-            of: glass,
-            matching: find.byWidgetPredicate(
-              (w) => w is FadeTransition || w is Opacity || w is SnapshotWidget,
-            ),
-          ),
-          findsNothing,
         );
-      }
+        await tester.pumpWidget(
+          SkyTideThemeProvider(
+            theme: theme,
+            child: MaterialApp(
+              navigatorKey: navigator,
+              theme: ThemeData(
+                platform: platform,
+                pageTransitionsTheme: tidePageTransitionsTheme,
+              ),
+              builder: (_, child) =>
+                  ColoredBox(color: const Color(0xFF287A6F), child: child!),
+              home: page(spaceGlass),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        Finder lens(Key key) => find.descendant(
+          of: find.byKey(key),
+          matching: find.byType(TideLiveGlass),
+        );
+        void expectLive(Key key, State state) {
+          final glass = lens(key);
+          expect(tester.state(glass), same(state));
+        }
 
-      final originalState = tester.state(lens(spaceGlass));
-      final originalPosition = tester.getCenter(lens(spaceGlass));
-      // Use default allowSnapshotting, just like the World Book entry.
-      navigator.currentState!.push<void>(
-        MaterialPageRoute<void>(builder: (_) => page(detailGlass)),
-      );
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100));
-      final detailState = tester.state(lens(detailGlass));
-      expectLive(spaceGlass, originalState);
-      expectLive(detailGlass, detailState);
-      expect(
-        tester.getCenter(lens(spaceGlass)).dx,
-        lessThan(originalPosition.dx),
-      );
-      expect(
-        tester.getCenter(lens(detailGlass)).dx,
-        greaterThan(originalPosition.dx),
-      );
-      await tester.pumpAndSettle();
-      expectLive(detailGlass, detailState);
-      navigator.currentState!.pop();
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100));
-      expectLive(spaceGlass, originalState);
-      expectLive(detailGlass, detailState);
-      await tester.pumpAndSettle();
-      expectLive(spaceGlass, originalState);
-      expect(tester.getCenter(lens(spaceGlass)), originalPosition);
-    });
+        final originalState = tester.state(lens(spaceGlass));
+        final originalPosition = tester.getCenter(lens(spaceGlass));
+        // Use default allowSnapshotting, just like the World Book entry.
+        navigator.currentState!.push<void>(
+          MaterialPageRoute<void>(builder: (_) => page(detailGlass)),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        final detailState = tester.state(lens(detailGlass));
+        expectLive(spaceGlass, originalState);
+        expectLive(detailGlass, detailState);
+        final context = tester.element(lens(detailGlass));
+        expect(
+          Theme.of(context).pageTransitionsTheme,
+          tidePageTransitionsTheme,
+        );
+        await tester.pumpAndSettle();
+        expectLive(detailGlass, detailState);
+        navigator.currentState!.pop();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        expectLive(spaceGlass, originalState);
+        expectLive(detailGlass, detailState);
+        await tester.pumpAndSettle();
+        expectLive(spaceGlass, originalState);
+        expect(tester.getCenter(lens(spaceGlass)), originalPosition);
+      },
+    );
   }
 
   for (final brightness in Brightness.values) {
