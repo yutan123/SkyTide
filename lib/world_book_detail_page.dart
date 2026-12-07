@@ -1114,7 +1114,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.schedule_rounded, color: theme.textStrong, size: 17),
+          Icon(Icons.schedule_rounded, color: theme.onBackgroundStrong, size: 17),
           const SizedBox(width: 5),
           Flexible(
             child: Text(
@@ -1125,7 +1125,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                 fontFamily: 'TideFont',
                 fontSize: 13,
                 fontWeight: FontWeight.w700,
-                color: theme.textStrong,
+                color: theme.onBackgroundStrong,
               ),
             ),
           ),
@@ -1152,7 +1152,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
               ),
               child: Icon(
                 Icons.arrow_back_ios_new_rounded,
-                color: theme.textStrong,
+                color: theme.onBackgroundStrong,
                 size: 18,
               ),
             ),
@@ -1165,7 +1165,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                 Text(
                   '世界书',
                   style: TextStyle(
-                    color: theme.textStrong,
+                    color: theme.onBackgroundStrong,
                     fontFamily: 'TideFont',
                     fontSize: 23,
                     fontWeight: FontWeight.w700,
@@ -1174,7 +1174,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                 Text(
                   '${_entries.length} 条记忆与设定',
                   style: TextStyle(
-                    color: theme.textFaint,
+                    color: theme.onBackgroundFaint,
                     fontFamily: 'TideFont',
                     fontSize: 11,
                   ),
@@ -1188,7 +1188,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
             icon: const Icon(Icons.schedule_rounded, size: 17),
             label: const Text('未来任务'),
             style: TextButton.styleFrom(
-              foregroundColor: theme.textStrong,
+              foregroundColor: theme.onBackgroundStrong,
               backgroundColor: theme.primary.withValues(alpha: .10),
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               shape: RoundedRectangleBorder(
@@ -1228,7 +1228,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            color: theme.textStrong,
+                            color: theme.onGlassStrong,
                             fontFamily: 'TideFont',
                             fontSize: 18,
                             fontWeight: FontWeight.w700,
@@ -1263,7 +1263,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: theme.textWeak,
+                      color: theme.onGlassWeak,
                       fontFamily: 'TideFont',
                       fontSize: 12,
                       height: 1.4,
@@ -1272,7 +1272,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                 ],
               ),
             ),
-            Icon(Icons.edit_outlined, color: theme.textFaint, size: 18),
+            Icon(Icons.edit_outlined, color: theme.onGlassFaint, size: 18),
           ],
         ),
       ),
@@ -1376,7 +1376,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                       Text(
                         '关系',
                         style: TextStyle(
-                          color: theme.textStrong,
+                          color: theme.onGlassStrong,
                           fontFamily: 'TideFont',
                           fontSize: 13,
                           fontWeight: FontWeight.w700,
@@ -1390,7 +1390,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          color: theme.textWeak,
+                          color: theme.onGlassWeak,
                           fontFamily: 'TideFont',
                           fontSize: 11,
                           height: 1.4,
@@ -1399,7 +1399,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                     ],
                   ),
                 ),
-                Icon(Icons.edit_outlined, color: theme.textFaint, size: 16),
+                Icon(Icons.edit_outlined, color: theme.onGlassFaint, size: 16),
               ],
             ),
           ),
@@ -1433,14 +1433,14 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                 child: Icon(icon, color: color, size: 16),
               ),
               const Spacer(),
-              Icon(Icons.edit_outlined, color: theme.textFaint, size: 16),
+              Icon(Icons.edit_outlined, color: theme.onGlassFaint, size: 16),
             ],
           ),
           const SizedBox(height: 10),
           Text(
             title,
             style: TextStyle(
-              color: theme.textStrong,
+              color: theme.onGlassStrong,
               fontFamily: 'TideFont',
               fontSize: 12,
               fontWeight: FontWeight.w700,
@@ -1452,7 +1452,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
             maxLines: 3,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              color: theme.textWeak,
+              color: theme.onGlassWeak,
               fontFamily: 'TideFont',
               fontSize: 10,
               height: 1.4,
@@ -1474,7 +1474,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
               Text(
                 '世界书条目',
                 style: TextStyle(
-                  color: theme.textStrong,
+                  color: theme.onBackgroundStrong,
                   fontFamily: 'TideFont',
                   fontSize: 19,
                   fontWeight: FontWeight.w800,
@@ -1484,7 +1484,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
               Text(
                 '点击条目展开完整内容',
                 style: TextStyle(
-                  color: theme.textFaint,
+                  color: theme.onBackgroundFaint,
                   fontFamily: 'TideFont',
                   fontSize: 11,
                 ),
@@ -1527,16 +1527,18 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
         onChanged: (_) => setState(() {}),
         textInputAction: TextInputAction.search,
         textAlignVertical: TextAlignVertical.center,
-        style: TextStyle(color: theme.textStrong, fontSize: 13),
+        style: TextStyle(color: theme.onGlassStrong, fontSize: 13),
         decoration: InputDecoration(
           hintText: '搜索标题、内容或类别',
           hintStyle: TextStyle(
-            color: theme.inputHintOnBackground,
+            color: theme.useLiquidGlass
+                ? theme.onGlassWeak
+                : theme.inputHintOnBackground,
             fontSize: 13,
           ),
           prefixIcon: Icon(
             Icons.search_rounded,
-            color: theme.textFaint,
+            color: theme.onGlassFaint,
             size: 20,
           ),
           suffixIcon: _search.text.isEmpty
@@ -1559,7 +1561,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                       ),
                       child: Icon(
                         Icons.close_rounded,
-                        color: theme.textFaint,
+                        color: theme.onGlassFaint,
                         size: 16,
                       ),
                     ),
@@ -1633,7 +1635,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                           child: Text(
                             title,
                             style: TextStyle(
-                              color: theme.textStrong,
+                              color: theme.onGlassStrong,
                               fontFamily: 'TideFont',
                               fontSize: 14,
                               fontWeight: FontWeight.w700,
@@ -1673,7 +1675,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                         maxLines: expanded ? null : 2,
                         overflow: expanded ? null : TextOverflow.ellipsis,
                         style: TextStyle(
-                          color: theme.textWeak,
+                          color: theme.onGlassWeak,
                           fontFamily: 'TideFont',
                           fontSize: 12,
                           height: 1.5,
@@ -1684,7 +1686,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                     Text(
                       _entryModifiedTime(row),
                       style: TextStyle(
-                        color: theme.textFaint,
+                        color: theme.onGlassFaint,
                         fontFamily: 'TideFont',
                         fontSize: 10,
                         height: 1.4,
@@ -1755,13 +1757,13 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                                   Icon(
                                     Icons.delete_outline_rounded,
                                     size: 16,
-                                    color: theme.textWeak,
+                                    color: theme.onGlassWeak,
                                   ),
                                   const SizedBox(width: 5),
                                   Text(
                                     '删除',
                                     style: TextStyle(
-                                      color: theme.textWeak,
+                                      color: theme.onGlassWeak,
                                       fontFamily: 'TideFont',
                                       fontSize: 12,
                                       fontWeight: FontWeight.w700,
@@ -1789,7 +1791,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                     turns: expanded ? .5 : 0,
                     child: Icon(
                       Icons.keyboard_arrow_down_rounded,
-                      color: theme.textFaint,
+                      color: theme.onGlassFaint,
                     ),
                   ),
                 ),
@@ -1825,7 +1827,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
           Text(
             searching ? '没有找到相关条目' : '世界书还是空的',
             style: TextStyle(
-              color: theme.textStrong,
+              color: theme.onBackgroundStrong,
               fontFamily: 'TideFont',
               fontSize: 16,
               fontWeight: FontWeight.w700,
@@ -1837,7 +1839,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
               '点击右下角添加第一条记忆或设定',
               textAlign: TextAlign.center,
               style: TextStyle(
-                color: theme.textFaint,
+                color: theme.onBackgroundFaint,
                 fontFamily: 'TideFont',
                 fontSize: 12,
               ),

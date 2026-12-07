@@ -222,7 +222,7 @@ class _FailureDetailPageState extends State<_FailureDetailPage> {
     final heading = TextStyle(
       fontSize: 15,
       fontWeight: FontWeight.w700,
-      color: theme.textStrong,
+      color: theme.onBackgroundStrong,
     );
     return TideBackground(
       child: TideEdgeBackGesture(

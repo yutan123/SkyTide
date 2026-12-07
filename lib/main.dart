@@ -38,6 +38,7 @@ import 'ui_space_square.dart';
 import 'ui_profile.dart';
 import 'ui_components.dart';
 import 'tide_liquid_glass.dart';
+import 'tide_transition_backdrop.dart';
 import 'glass_motion_repaint.dart';
 import 'app_state.dart';
 import 'app_navigation.dart';
@@ -846,6 +847,7 @@ class FlowGlassBg extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => TideBackground(
+    providesGlobalBackdrop: true,
     backgroundPath: backgroundPath,
     opacity: opacity,
     child: child,
@@ -959,6 +961,9 @@ class _SkyTideAppState extends State<SkyTideApp> with WidgetsBindingObserver {
       child: ListenableBuilder(
         listenable: tideTheme,
         builder: (context, _) => MaterialApp(
+          scrollBehavior: TideScrollBehavior(
+            wallpaperGlass: tideTheme.useLiquidGlass,
+          ),
           navigatorKey: appNavigatorKey,
           navigatorObservers: [AppState.chatRouteObserver],
           title: 'SkyTide',

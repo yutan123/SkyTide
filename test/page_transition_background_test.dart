@@ -6,10 +6,18 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:skytide/theme.dart';
 import 'package:skytide/tide_liquid_glass.dart';
 import 'package:skytide/tide_live_glass.dart';
+import 'package:skytide/tide_transition_backdrop.dart';
 
 class _WallpaperGlassTheme extends TideTheme {
   @override
   bool get hasGlobalBackground => true;
+
+  @override
+  bool get isGlobalBackgroundReady => true;
+
+  @override
+  ImageProvider<Object> get globalBackgroundImage =>
+      const AssetImage('assets/images/logo.png');
 }
 
 void main() {
@@ -26,15 +34,17 @@ void main() {
         addTearDown(theme.dispose);
         const spaceGlass = ValueKey('space glass');
         const detailGlass = ValueKey('detail glass');
-        Widget page(Key key) => Scaffold(
-          backgroundColor: Colors.transparent,
-          body: Center(
-            child: SizedBox(
-              width: 150,
-              height: 80,
-              child: TideLiquidGlass.base(
-                key: key,
-                child: const SizedBox.expand(),
+        Widget page(Key key) => TideBackground(
+          child: Scaffold(
+            backgroundColor: Colors.transparent,
+            body: Center(
+              child: SizedBox(
+                width: 150,
+                height: 80,
+                child: TideLiquidGlass.base(
+                  key: key,
+                  child: const SizedBox.expand(),
+                ),
               ),
             ),
           ),
@@ -49,7 +59,7 @@ void main() {
                 pageTransitionsTheme: tidePageTransitionsTheme,
               ),
               builder: (_, child) =>
-                  ColoredBox(color: const Color(0xFF287A6F), child: child!),
+                  TideBackground(providesGlobalBackdrop: true, child: child!),
               home: page(spaceGlass),
             ),
           ),
@@ -75,6 +85,20 @@ void main() {
         final detailState = tester.state(lens(detailGlass));
         expectLive(spaceGlass, originalState);
         expectLive(detailGlass, detailState);
+        expect(
+          find.byType(TideTransitionBackdrop),
+          platform == TargetPlatform.android ? findsNWidgets(2) : findsNothing,
+        );
+        if (platform == TargetPlatform.android) {
+          expect(
+            find.byWidgetPredicate(
+              (widget) =>
+                  widget is Image &&
+                  widget.key != TideTransitionBackdrop.imageKey,
+            ),
+            findsOneWidget, // the shared wallpaper, not one per moving page
+          );
+        }
         final context = tester.element(lens(detailGlass));
         expect(
           Theme.of(context).pageTransitionsTheme,

@@ -3,7 +3,6 @@ import 'android_selection_menu.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import 'platform_editor.dart';
 import 'package:file_picker/file_picker.dart';
@@ -12,7 +11,10 @@ import 'package:path_provider/path_provider.dart';
 
 import 'db.dart';
 import 'theme.dart';
+import 'tide_popover.dart';
 import 'ui_components.dart';
+
+enum _StickerAction { toggle, delete }
 
 class StickerManagerPage extends StatefulWidget {
   const StickerManagerPage({super.key});
@@ -148,6 +150,81 @@ class _StickerManagerPageState extends State<StickerManagerPage> {
     );
   }
 
+  Future<void> _showCategory(BuildContext anchor, String category) {
+    return showTidePopover<void>(
+      context: anchor,
+      width: 200,
+      builder: (context) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        child: Text(
+          '分类：${category.trim().isEmpty ? '未分类' : category}',
+          style: TextStyle(
+            color: TideTheme.of(context).onGlassStrong,
+            fontFamily: 'TideFont',
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showActions(
+    BuildContext anchor,
+    Map<String, dynamic> item,
+  ) async {
+    final disabled = item['enabled'] == 0;
+    final action = await showTidePopover<_StickerAction>(
+      context: anchor,
+      alignRight: true,
+      builder: (_) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TidePopoverItem(
+            icon: disabled ? Icons.check_circle_outline : Icons.block_outlined,
+            label: disabled ? '启用' : '停用',
+            value: _StickerAction.toggle,
+          ),
+          const TidePopoverItem(
+            icon: Icons.delete_outline,
+            label: '删除',
+            value: _StickerAction.delete,
+          ),
+        ],
+      ),
+    );
+    if (!mounted || action == null) return;
+    final id = item['id'].toString();
+    switch (action) {
+      case _StickerAction.toggle:
+        final database = await DBManager().database;
+        await database.update(
+          'stickers',
+          {'enabled': disabled ? 1 : 0},
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+      case _StickerAction.delete:
+        final approved = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('删除表情包？'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('取消'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('删除'),
+              ),
+            ],
+          ),
+        );
+        if (approved != true) return;
+        await DBManager().deleteSticker(id);
+    }
+    PlatformEditor.stickersChanged.value++;
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
@@ -157,88 +234,100 @@ class _StickerManagerPageState extends State<StickerManagerPage> {
           context,
           title: '表情包管理',
           actions: [
-              IconButton(
-                  onPressed: _add,
-                  icon: const Icon(Icons.add_photo_alternate_rounded))
-            ],
+            IconButton(
+              onPressed: _add,
+              icon: const Icon(Icons.add_photo_alternate_rounded),
+            ),
+          ],
         ),
         body: (topInset) => _loading
             ? Center(child: CircularProgressIndicator(color: theme.primary))
             : _items.isEmpty
-                ? Center(
-                    child: Text('暂无素材\n可先添加"开心""睡觉"等分类的图片',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                            color: theme.textWeak,
-                            height: 1.6,
-                            fontFamily: 'TideFont')))
-                : GridView.builder(
-                    padding: EdgeInsets.fromLTRB(16, topInset + 16, 16, 16),
-                    gridDelegate:
-                        const SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: 3,
-                            crossAxisSpacing: 10,
-                            mainAxisSpacing: 10,
-                            childAspectRatio: .78),
-                    itemCount: _items.length,
-                    itemBuilder: (_, index) {
-                      final item = _items[index];
-                      final path = item['file_path']?.toString() ?? '';
-                      return Stack(children: [
-                        ClipRRect(
-                            borderRadius: BorderRadius.circular(16),
-                            child: Container(
-                                color: theme.surfaceVariant,
-                                child:
-                                    _stickerPreview(path, fit: BoxFit.cover))),
-                        Positioned(
-                            left: 7,
-                            bottom: 7,
-                            child: Text("${item['emotion'] ?? ''}${item['enabled'] == 0 ? '（停用）' : ''}",
-                                style: const TextStyle(
-                                    color: Colors.white,
-                                    fontFamily: 'TideFont',
-                                    shadows: [Shadow(blurRadius: 4)]))),
-                        Positioned(
-                            right: 0,
-                            top: 0,
-                            child: PopupMenuButton<String>(
-                              icon: const Icon(Icons.more_vert, color: Colors.white),
-                              onSelected: (action) async {
-                                final id = item['id'].toString();
-                                if (action == 'copy') {
-                                  await Clipboard.setData(ClipboardData(text: id));
-                                } else if (action == 'toggle') {
-                                  final database = await DBManager().database;
-                                  await database.update('stickers',
-                                    {'enabled': item['enabled'] == 0 ? 1 : 0},
-                                    where: 'id = ?', whereArgs: [id]);
-                                  PlatformEditor.stickersChanged.value++;
-                                } else if (action == 'delete') {
-                                  final approved = await showDialog<bool>(
-                                    context: context,
-                                    builder: (ctx) => AlertDialog(
-                                      title: const Text('删除表情包？'),
-                                      actions: [
-                                        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
-                                        TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('删除')),
-                                      ],
-                                    ),
-                                  );
-                                  if (approved == true) {
-                                    await DBManager().deleteSticker(id);
-                                    PlatformEditor.stickersChanged.value++;
-                                  }
-                                }
-                              },
-                              itemBuilder: (_) => [
-                                const PopupMenuItem(value: 'copy', child: Text('复制表情包编号')),
-                                PopupMenuItem(value: 'toggle', child: Text(item['enabled'] == 0 ? '启用' : '停用')),
-                                const PopupMenuItem(value: 'delete', child: Text('删除')),
+            ? Center(
+                child: Text(
+                  '暂无素材\n可先添加"开心""睡觉"等分类的图片',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: theme.textWeak,
+                    height: 1.6,
+                    fontFamily: 'TideFont',
+                  ),
+                ),
+              )
+            : GridView.builder(
+                padding: EdgeInsets.fromLTRB(16, topInset + 16, 16, 16),
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 3,
+                  crossAxisSpacing: 10,
+                  mainAxisSpacing: 10,
+                  childAspectRatio: .78,
+                ),
+                itemCount: _items.length,
+                itemBuilder: (_, index) {
+                  final item = _items[index];
+                  final path = item['file_path']?.toString() ?? '';
+                  return Stack(
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(16),
+                        child: Container(
+                          color: theme.surfaceVariant,
+                          child: _stickerPreview(path, fit: BoxFit.cover),
+                        ),
+                      ),
+                      Positioned(
+                        left: 7,
+                        bottom: 7,
+                        child: Text(
+                          "${item['emotion'] ?? ''}${item['enabled'] == 0 ? '（停用）' : ''}",
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontFamily: 'TideFont',
+                            shadows: [Shadow(blurRadius: 4)],
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        left: 0,
+                        top: 0,
+                        child: TidePopoverAnchor(
+                          builder: (anchor) => IconButton(
+                            tooltip: '查看表情包分类',
+                            icon: const Icon(
+                              Icons.label_outline,
+                              color: Colors.white,
+                              shadows: [
+                                Shadow(blurRadius: 5, color: Colors.black87),
                               ],
-                            ))
-                      ]);
-                    }),
+                            ),
+                            onPressed: () => _showCategory(
+                              anchor,
+                              item['emotion']?.toString() ?? '',
+                            ),
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        right: 0,
+                        top: 0,
+                        child: TidePopoverAnchor(
+                          builder: (anchor) => IconButton(
+                            tooltip: '表情包操作',
+                            icon: const Icon(
+                              Icons.more_vert,
+                              color: Colors.white,
+                              shadows: [
+                                Shadow(blurRadius: 5, color: Colors.black87),
+                              ],
+                            ),
+                            onPressed: () => _showActions(anchor, item),
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
       ),
     );
   }

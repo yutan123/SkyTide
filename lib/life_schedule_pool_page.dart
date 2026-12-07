@@ -165,7 +165,7 @@ class _LifeSchedulePoolPageState extends State<LifeSchedulePoolPage> {
                             style: TextStyle(
                                 fontSize: 16,
                                 fontWeight: FontWeight.w700,
-                                color: theme.textStrong,
+                                color: theme.onGlassStrong,
                                 fontFamily: 'TideFont'))),
                     IconButton(
                       tooltip: '添加',
@@ -192,7 +192,7 @@ class _LifeSchedulePoolPageState extends State<LifeSchedulePoolPage> {
                                   children: [
                                     Text(value,
                                         style: TextStyle(
-                                            color: theme.textStrong,
+                                            color: theme.onGlassStrong,
                                             fontFamily: 'TideFont')),
                                     const SizedBox(width: 5),
                                     TideTapGesture(

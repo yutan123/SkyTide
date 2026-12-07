@@ -14,6 +14,7 @@ import 'package:skytide/tide_glass_island.dart';
 import 'package:skytide/tide_glass_tuning.dart';
 import 'package:skytide/tide_live_glass.dart';
 import 'package:skytide/tide_liquid_glass.dart';
+import 'package:skytide/tide_satin_glass.dart';
 import 'package:skytide/ui_components.dart';
 
 import 'support/sqlite_bridge.dart';
@@ -241,11 +242,13 @@ void main() {
           .withMetric(ChatLookMetric.textSize, 90)
           .withMetric(ChatLookMetric.videoScale, 120)
           .withColor(ChatLookColor.outgoing, const Color(0xFF123456))
+          .withMaterial(ChatLookPart.bubble, ChatLookMaterial.satin)
           .withMaterial(ChatLookPart.image, ChatLookMaterial.liquid)
           .withStyle(ChatLookPart.image, ChatLookStyle.fit)
           .withBold(true);
       final loaded = ChatLook.decode(look.encode());
       expect(loaded.encode(), look.encode());
+      expect(loaded.material(ChatLookPart.bubble), ChatLookMaterial.satin);
       expect(loaded.size(ChatLookMetric.textSize), 28);
       expect(loaded.metric(ChatLookMetric.cardRadius), isNull);
       expect(loaded.size(ChatLookMetric.cardRadius, 14), 14);
@@ -467,10 +470,23 @@ void main() {
             ChatLookMaterial.inherit => .74,
             ChatLookMaterial.solid => 1,
             ChatLookMaterial.frost => .46,
+            ChatLookMaterial.satin => 0,
             ChatLookMaterial.liquid => 0,
           }, .001),
         );
         expect(fill.border, isNotNull);
+        final satin = find.descendant(
+          of: surface,
+          matching: find.byType(TideSatinGlassBackdrop),
+        );
+        if (material == ChatLookMaterial.satin) {
+          expect(
+            tester.widget<TideSatinGlassBackdrop>(satin).radius,
+            BorderRadius.circular(13),
+          );
+        } else {
+          expect(satin, findsNothing);
+        }
         if (material == ChatLookMaterial.liquid) {
           expect(tester.widget<TideLiquidGlass>(lens).radius, 13);
         } else {

@@ -192,7 +192,7 @@ class _FutureTasksPageState extends State<FutureTasksPage>
           Row(children: [
             Text(_clock(time),
                 style: TextStyle(
-                    color: theme.textStrong,
+                    color: theme.onGlassStrong,
                     fontSize: 24,
                     fontWeight: FontWeight.w700,
                     letterSpacing: -.6)),
@@ -200,7 +200,7 @@ class _FutureTasksPageState extends State<FutureTasksPage>
             Expanded(
                 child: Text(
                     daily ? '每天 · 下次 ${_date(time)}' : '${_date(time)} · 仅一次',
-                    style: TextStyle(color: theme.textWeak, fontSize: 11))),
+                    style: TextStyle(color: theme.onGlassWeak, fontSize: 11))),
             Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
@@ -217,7 +217,7 @@ class _FutureTasksPageState extends State<FutureTasksPage>
               maxLines: expanded ? null : 2,
               overflow: expanded ? null : TextOverflow.ellipsis,
               style: TextStyle(
-                  color: theme.textStrong,
+                  color: theme.onGlassStrong,
                   fontSize: 15,
                   fontWeight: FontWeight.w600,
                   height: 1.35)),
@@ -227,7 +227,7 @@ class _FutureTasksPageState extends State<FutureTasksPage>
                 maxLines: expanded ? null : 2,
                 overflow: expanded ? null : TextOverflow.ellipsis,
                 style: TextStyle(
-                    color: theme.textWeak, height: 1.45, fontSize: 12)),
+                    color: theme.onGlassWeak, height: 1.45, fontSize: 12)),
           ],
           if (failed || retry > 0) ...[
             const SizedBox(height: 8),
@@ -240,7 +240,7 @@ class _FutureTasksPageState extends State<FutureTasksPage>
           const SizedBox(height: 4),
           Row(children: [
             FutureTaskButton(
-                foregroundColor: theme.textWeak,
+                foregroundColor: theme.onGlassWeak,
                 onPressed: () => setState(() {
                       if (expanded) {
                         _expanded.remove(id);
@@ -267,7 +267,7 @@ class _FutureTasksPageState extends State<FutureTasksPage>
                   Text('编辑', style: TextStyle(fontSize: 12)),
                 ])),
             FutureTaskButton(
-                foregroundColor: theme.textWeak,
+                foregroundColor: theme.onGlassWeak,
                 onPressed: disabled ? null : () => _delete(task),
                 child: const Row(mainAxisSize: MainAxisSize.min, children: [
                   Icon(Icons.delete_outline_rounded, size: 16),
@@ -378,13 +378,13 @@ class _FutureTasksPageState extends State<FutureTasksPage>
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
-                                            color: theme.textStrong,
+                                            color: theme.onGlassStrong,
                                             fontSize: 17,
                                             fontWeight: FontWeight.w600)),
                                     const SizedBox(height: 4),
                                     Text('共 ${_tasks.length} 项 · 到时间后交给TA执行',
                                         style: TextStyle(
-                                            color: theme.textWeak,
+                                            color: theme.onGlassWeak,
                                             fontSize: 12)),
                                   ])),
                             ])),
@@ -420,7 +420,7 @@ class _FutureTasksPageState extends State<FutureTasksPage>
                           theme,
                           Column(children: [
                             Text('暂时无法读取任务',
-                                style: TextStyle(color: theme.textStrong)),
+                                style: TextStyle(color: theme.onGlassStrong)),
                             FutureTaskButton(
                                 onPressed: _load,
                                 child: Text('重新加载',
@@ -431,17 +431,17 @@ class _FutureTasksPageState extends State<FutureTasksPage>
                           padding: const EdgeInsets.symmetric(vertical: 52),
                           child: Column(children: [
                             Icon(Icons.event_available_rounded,
-                                size: 44, color: theme.textFaint),
+                                size: 44, color: theme.onBackgroundFaint),
                             const SizedBox(height: 16),
                             Text(_tasks.isEmpty ? '还没有未来任务' : '这里暂时没有任务',
                                 style: TextStyle(
-                                    color: theme.textStrong,
+                                    color: theme.onBackgroundStrong,
                                     fontSize: 17,
                                     fontWeight: FontWeight.w600)),
                             const SizedBox(height: 8),
                             Text('也可以在聊天里让 TA 安排任务',
                                 style: TextStyle(
-                                    color: theme.textWeak, fontSize: 13)),
+                                    color: theme.onBackgroundWeak, fontSize: 13)),
                           ]))
                     else
                       ...tasks.expand((task) =>
@@ -584,7 +584,7 @@ class _FutureTaskEditorState extends State<_FutureTaskEditor> {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(label,
           style: TextStyle(
-              color: theme.textWeak,
+              color: theme.onBackgroundWeak,
               fontSize: 13,
               fontWeight: FontWeight.w600)),
       const SizedBox(height: 9),
@@ -639,12 +639,12 @@ class _FutureTaskEditorState extends State<_FutureTaskEditor> {
               padding: EdgeInsets.fromLTRB(20, topInset + 20, 20, 20), children: [
             Text('在对的时间，记得做这件事',
                 style: TextStyle(
-                    color: theme.textStrong,
+                    color: theme.onBackgroundStrong,
                     fontSize: 22,
                     fontWeight: FontWeight.w700)),
             const SizedBox(height: 8),
             Text('把要求写清楚，机器人会在约定时间收到这段任务。',
-                style: TextStyle(color: theme.textWeak, height: 1.6)),
+                style: TextStyle(color: theme.onBackgroundWeak, height: 1.6)),
             const SizedBox(height: 28),
             _field(theme, '任务名称', _title, '例如：早间天气预报'),
             const SizedBox(height: 22),
@@ -653,7 +653,7 @@ class _FutureTaskEditorState extends State<_FutureTaskEditor> {
             const SizedBox(height: 24),
             Text('执行频率',
                 style: TextStyle(
-                    color: theme.textWeak,
+                    color: theme.onBackgroundWeak,
                     fontSize: 13,
                     fontWeight: FontWeight.w600)),
             const SizedBox(height: 10),
@@ -683,7 +683,7 @@ class _FutureTaskEditorState extends State<_FutureTaskEditor> {
             const SizedBox(height: 12),
             Text('使用本地时间；每日任务从下一个该时刻开始执行。',
                 style: TextStyle(
-                    color: theme.textFaint, fontSize: 12, height: 1.5)),
+                    color: theme.onBackgroundFaint, fontSize: 12, height: 1.5)),
             const SizedBox(height: 32),
             FutureTaskButton(
                 color: theme.primary,

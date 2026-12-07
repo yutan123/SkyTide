@@ -1,4 +1,5 @@
 import 'tide_glass_island.dart';
+import 'tide_settings_group.dart';
 import 'android_selection_menu.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -691,29 +692,19 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
     required void Function(bool) update,
   }) {
     final theme = TideTheme.of(context);
-    return FrostCard(
-      padding: const EdgeInsets.all(16),
-      child: SwitchListTile.adaptive(
-        contentPadding: EdgeInsets.zero,
-        title: Text(
-          title,
-          style: TextStyle(fontFamily: 'TideFont', color: theme.textStrong),
-        ),
-        subtitle: Text(
-          description,
-          style: TextStyle(
-            fontFamily: 'TideFont',
-            color: theme.onGlassWeak,
-            fontSize: 12,
-          ),
-        ),
-        value: value,
-        activeThumbColor: theme.primary,
-        onChanged: (enabled) async {
-          await DBManager().setKV(setting, '$enabled');
-          if (mounted) update(enabled);
-        },
+    return SwitchListTile.adaptive(
+      contentPadding: EdgeInsets.zero,
+      title: Text(
+        title,
+        style: TextStyle(fontFamily: 'TideFont', color: theme.onGlassStrong),
       ),
+      subtitle: TideSettingsDescription(description),
+      value: value,
+      activeThumbColor: theme.primary,
+      onChanged: (enabled) async {
+        await DBManager().setKV(setting, '$enabled');
+        if (mounted) update(enabled);
+      },
     );
   }
 
@@ -722,60 +713,39 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
     final theme = TideTheme.of(context);
     return TideBackground(
       child: TideIslandScaffold(
-        header: tidePageHeader(
-          context,
-          title: '高级设置',
-        ),
+        header: tidePageHeader(context, title: '高级设置'),
         body: (topInset) => ListView(
           padding: EdgeInsets.fromLTRB(16, topInset + 8, 16, 28),
           children: [
-            FrostCard(
-              padding: const EdgeInsets.all(16),
-              child: SwitchListTile.adaptive(
-                contentPadding: EdgeInsets.zero,
-                title: Text(
-                  '自动压缩画质',
-                  style: TextStyle(
-                    fontFamily: 'TideFont',
-                    color: theme.onGlassStrong,
-                  ),
+            TideSettingsGroup(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              dividerInset: 0,
+              rows: [
+                _settingToggle(
+                  title: '自动压缩画质',
+                  description:
+                      '默认开启，收发图片保存后自动压缩为最高 1080p 的 JPEG，节省本地空间；小图不放大，动图保留。关闭后保留原图。',
+                  value: _imageCompression,
+                  setting: 'image_compression_enabled',
+                  update: (value) => setState(() => _imageCompression = value),
                 ),
-                subtitle: Text(
-                  '默认开启，收发图片保存后自动压缩为最高 1080p 的 JPEG，节省本地空间；小图不放大，动图保留。关闭后保留原图。',
-                  style: TextStyle(
-                    fontFamily: 'TideFont',
-                    color: theme.onGlassWeak,
-                    fontSize: 12,
-                  ),
+                _settingToggle(
+                  title: '音频自动压缩',
+                  description:
+                      '默认开启，语音和音频先发送，再后台转为 M4A / AAC 保存；单声道最高 64 kbps，双声道最高 96 kbps。机器人音频同样处理。',
+                  value: _audioCompression,
+                  setting: 'audio_compression_enabled',
+                  update: (value) => setState(() => _audioCompression = value),
                 ),
-                value: _imageCompression,
-                activeThumbColor: theme.primary,
-                onChanged: (value) async {
-                  await DBManager().setKV(
-                    'image_compression_enabled',
-                    '$value',
-                  );
-                  if (mounted) setState(() => _imageCompression = value);
-                },
-              ),
-            ),
-            const SizedBox(height: 12),
-            _settingToggle(
-              title: '音频自动压缩',
-              description:
-                  '默认开启，语音和音频先发送，再后台转为 M4A / AAC 保存；单声道最高 64 kbps，双声道最高 96 kbps。机器人音频同样处理。',
-              value: _audioCompression,
-              setting: 'audio_compression_enabled',
-              update: (value) => setState(() => _audioCompression = value),
-            ),
-            const SizedBox(height: 12),
-            _settingToggle(
-              title: '视频自动压缩',
-              description:
-                  '默认开启，视频先发送，再后台转为 MP4 保存；最高 1080p、30 帧，保持比例，小视频不放大。机器人视频同样处理。',
-              value: _videoCompression,
-              setting: 'video_compression_enabled',
-              update: (value) => setState(() => _videoCompression = value),
+                _settingToggle(
+                  title: '视频自动压缩',
+                  description:
+                      '默认开启，视频先发送，再后台转为 MP4 保存；最高 1080p、30 帧，保持比例，小视频不放大。机器人视频同样处理。',
+                  value: _videoCompression,
+                  setting: 'video_compression_enabled',
+                  update: (value) => setState(() => _videoCompression = value),
+                ),
+              ],
             ),
             const SizedBox(height: 12),
             FrostCard(
@@ -824,9 +794,8 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
                       '额外信息感知',
                       style: TextStyle(fontFamily: 'TideFont'),
                     ),
-                    subtitle: const Text(
+                    subtitle: const TideSettingsDescription(
                       '仅在你绑定机器人并授予所需权限后，按需提供设备状态。',
-                      style: TextStyle(fontFamily: 'TideFont'),
                     ),
                     value: _extraContext,
                     onChanged: (value) => _setProtectedToggle(
@@ -842,16 +811,15 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
                   _featureFooter(DeviceCapabilityService.contextFeature, const {
                     'battery',
                   }),
-                  const Divider(),
+                  const TideSettingsDivider(),
                   SwitchListTile.adaptive(
                     contentPadding: EdgeInsets.zero,
                     title: const Text(
                       '操作触发主动回复',
                       style: TextStyle(fontFamily: 'TideFont'),
                     ),
-                    subtitle: const Text(
+                    subtitle: const TideSettingsDescription(
                       '收到已授权的通知时，可低概率触发已绑定机器人的主动消息。',
-                      style: TextStyle(fontFamily: 'TideFont'),
                     ),
                     value: _operationProactive,
                     onChanged: (value) => _setProtectedToggle(
@@ -883,16 +851,15 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
                       '外部访问服务',
                       style: TextStyle(fontFamily: 'TideFont'),
                     ),
-                    subtitle: const Text(
+                    subtitle: const TideSettingsDescription(
                       '将选定机器人作为本机 OpenAI 兼容 API 服务提供给同一局域网设备。',
-                      style: TextStyle(fontFamily: 'TideFont', fontSize: 12),
                     ),
                     value: _externalApiEnabled,
                     activeThumbColor: theme.primary,
                     onChanged: _toggleExternalApi,
                   ),
                   if (_externalApiEnabled) ...[
-                    const Divider(),
+                    const TideSettingsDivider(),
                     const Text(
                       'API Base URL',
                       style: TextStyle(fontFamily: 'TideFont', fontSize: 12),

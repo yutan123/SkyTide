@@ -131,7 +131,7 @@ class _DiaryCalendarWidgetState extends State<DiaryCalendarWidget> {
                       style: TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.w700,
-                        color: theme.textStrong,
+                        color: theme.onBackgroundStrong,
                       ),
                     ),
                     IconButton(
@@ -150,7 +150,7 @@ class _DiaryCalendarWidgetState extends State<DiaryCalendarWidget> {
                             child: Text(
                               label,
                               style: TextStyle(
-                                color: theme.textFaint,
+                                color: theme.onBackgroundFaint,
                                 fontFamily: 'TideFont',
                               ),
                             ),
@@ -185,8 +185,8 @@ class _DiaryCalendarWidgetState extends State<DiaryCalendarWidget> {
                               '$day',
                               style: TextStyle(
                                 color: hasDiary
-                                    ? theme.textStrong
-                                    : theme.textFaint,
+                                    ? theme.onBackgroundStrong
+                                    : theme.onBackgroundFaint,
                                 fontWeight: hasDiary
                                     ? FontWeight.w700
                                     : FontWeight.w400,
@@ -311,7 +311,7 @@ class DiaryDetailPage extends StatelessWidget {
                 Text(
                   content,
                   style: TextStyle(
-                    color: theme.textStrong,
+                    color: theme.onBackgroundStrong,
                     fontSize: 17,
                     height: 1.7,
                     fontFamily: 'TideFont',

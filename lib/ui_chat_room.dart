@@ -13,6 +13,7 @@ import 'reply_display_metadata.dart';
 import 'reply_footer_card.dart';
 import 'telegram_attachment_sheet.dart';
 import 'telegram_theme_widgets.dart';
+import 'chat_header_color.dart';
 import 'bot_avatar_crop_page.dart';
 import 'image_detail_page.dart';
 import 'proactive_request_gate.dart';
@@ -350,10 +351,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
   double _glassHeaderHeight = 0;
   bool _floatingChatHeader(TideTheme theme) =>
       !theme.usesMessagingLayout &&
-      switch (effectiveChatMaterial(theme, ChatLookPart.header)) {
-        ChatLookMaterial.liquid || ChatLookMaterial.frost => true,
-        _ => false,
-      };
+      effectiveChatMaterial(theme, ChatLookPart.header).isFloatingHeader;
   double _wechatComposerHeight = 76;
   bool _showSearchSources = false;
   late Map<String, dynamic> _bot;
@@ -4592,9 +4590,9 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                             setState(() => _glassHeaderHeight = size.height);
                           }
                         },
-                        child: Builder(builder: _chatHeader),
+                        child: _chatHeader(),
                       )
-                    : Builder(builder: _chatHeader),
+                    : _chatHeader(),
               ),
               Positioned(
                 top: _floatingChatHeader(theme)
@@ -4607,7 +4605,7 @@ class _ChatRoomPageState extends State<ChatRoomPage>
             ] else
               Column(
                 children: [
-                  Builder(builder: _chatHeader),
+                  _chatHeader(),
                   Expanded(
                     child: Stack(
                       children: [
@@ -4646,24 +4644,55 @@ class _ChatRoomPageState extends State<ChatRoomPage>
     );
   }
 
-  Widget _chatHeader(BuildContext headerContext) {
-    final theme = TideTheme.of(headerContext);
+  String? _headerColorPath;
+  Color? _headerSample;
+  Size? _headerColorViewport;
+  double? _headerColorCenterY;
+  int _headerColorRevision = 0;
+
+  void _syncHeaderColor(String? path) {
+    final viewport = MediaQuery.sizeOf(context);
+    final centerY = MediaQuery.paddingOf(context).top + 26;
+    if (_headerColorPath == path &&
+        _headerColorViewport == viewport &&
+        _headerColorCenterY == centerY)
+      return;
+    _headerColorPath = path;
+    _headerColorViewport = viewport;
+    _headerColorCenterY = centerY;
+    _headerSample = null;
+    final revision = ++_headerColorRevision;
+    if (path == null) return;
+    unawaited(
+      sampleChatHeaderColor(
+        path,
+        viewport: viewport,
+        toolbarCenterY: centerY,
+      ).then((color) {
+        if (!mounted || revision != _headerColorRevision) return;
+        setState(() => _headerSample = color);
+      }),
+    );
+  }
+
+  Widget _chatHeader() {
+    final theme = TideTheme.of(context);
     if (theme.isTelegram) return _telegramHeader();
     if (theme.isQq) return _qqHeader();
     if (theme.isWechat) return _wechatHeader();
-    final customFill =
+    final path = _hasBg
+        ? _customBg
+        : !_chatBackgroundCleared && theme.hasGlobalBackground
+        ? theme.globalBackground
+        : null;
+    _syncHeaderColor(path);
+    final background =
         theme.chatLook.color(ChatLookColor.header) ??
-        tideAppearanceFill(headerContext, 'chat.header');
-    final palette = WallpaperPalette.maybeOf(headerContext);
-    final background = customFill ?? palette?.representative ?? theme.surfaceVariant;
-    final material = effectiveChatMaterial(theme, ChatLookPart.header);
-    final foreground = customFill == null &&
-            (material != ChatLookMaterial.solid || _floatingChatHeader(theme))
-        ? theme.appearanceColor('textStrong') ??
-            palette?.strong ??
-            chatLookHeaderForeground(theme, background)
-        : chatLookHeaderForeground(theme, background);
-    final lightSurface = foreground.computeLuminance() < .18;
+        tideAppearanceFill(context, 'chat.header') ??
+        _headerSample ??
+        theme.surfaceVariant;
+    final lightSurface = chatLookLightHeader(theme, background);
+    final foreground = chatLookHeaderForeground(theme, background);
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle(
         statusBarColor: _floatingChatHeader(theme)
@@ -5403,11 +5432,10 @@ class _ChatRoomPageState extends State<ChatRoomPage>
               ChatLookPart.card,
               ChatLookPart.voice,
               ChatLookPart.file,
-            ].any(
-              (part) =>
-                  effectiveChatMaterial(chatTheme, part) ==
-                  ChatLookMaterial.liquid,
-            ));
+            ].any((part) => switch (effectiveChatMaterial(chatTheme, part)) {
+              ChatLookMaterial.liquid || ChatLookMaterial.satin => true,
+              _ => false,
+            }));
     final messages = ListView.builder(
       key: const PageStorageKey<String>('chat_messages'),
       controller: _scrollC,

@@ -238,11 +238,15 @@ Widget wallpaperSurfaceText(
   final scope = context.dependOnInheritedWidgetOfExactType<_WallpaperScope>();
   if (scope?.palette == null) return child;
   final base = scope!.baseTheme;
-  return Theme(
-    data: base,
-    child: DefaultTextStyle.merge(
-      style: TextStyle(color: base.colorScheme.onSurface),
-      child: child,
+  return _WallpaperScope(
+    palette: null,
+    baseTheme: base,
+    child: Theme(
+      data: base,
+      child: DefaultTextStyle.merge(
+        style: TextStyle(color: base.colorScheme.onSurface),
+        child: child,
+      ),
     ),
   );
 }

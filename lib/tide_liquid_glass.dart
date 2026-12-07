@@ -240,7 +240,7 @@ class _TideLiquidGlassState extends State<TideLiquidGlass>
       lightIntensity,
       fresnelStrength,
     ) = switch (widget.preset) {
-      TideGlassPreset.base => (19.0, .8, 1.39, .12, .82, .92),
+      TideGlassPreset.base => (19.0, .55, 1.39, .12, .82, .92),
       TideGlassPreset.dock => (21.0, 1.2, 1.37, .12, .80, .90),
       TideGlassPreset.accentCapsule => (18.0, .9, 1.39, .12, .82, .92),
       TideGlassPreset.island => (19.0, .35, 1.39, .12, .82, .92),
@@ -248,11 +248,14 @@ class _TideLiquidGlassState extends State<TideLiquidGlass>
     };
     final isIsland = widget.preset == TideGlassPreset.island;
     final isDockLens = widget.preset == TideGlassPreset.dockLens;
+    final isCard = widget.preset == TideGlassPreset.base;
     return LiquidGlassSettings(
       glassColor: isDockLens
           ? (theme.isDark ? const Color(0x06F8FBFF) : const Color(0x087F9DB5))
           : isIsland
           ? (theme.isDark ? const Color(0x101B2028) : const Color(0x10F8FBFF))
+          : isCard
+          ? (theme.isDark ? const Color(0x111B2028) : const Color(0x12F8FBFF))
           : theme.isDark
           ? const Color(0x241B2028)
           : widget.preset == TideGlassPreset.accentCapsule
@@ -272,6 +275,8 @@ class _TideLiquidGlassState extends State<TideLiquidGlass>
           ? Colors.transparent
           : isIsland
           ? (theme.isDark ? const Color(0x22151A22) : const Color(0x14FFFFFF))
+          : isCard
+          ? (theme.isDark ? const Color(0x16151A22) : const Color(0x0CFFFFFF))
           : theme.isDark
           ? const Color(0x52151A22)
           : const Color(0x30FFFFFF),

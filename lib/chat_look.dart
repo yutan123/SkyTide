@@ -115,10 +115,15 @@ enum ChatLookMaterial {
   inherit('默认'),
   solid('实色'),
   frost('毛玻璃'),
+  satin('磨砂玻璃'),
   liquid('液态玻璃');
 
   const ChatLookMaterial(this.label);
   final String label;
+
+  bool get isFloatingHeader => this == frost || this == satin || this == liquid;
+
+  bool get hasFloatingHeaderDefaults => this == liquid || this == satin;
 }
 
 enum ChatLookStyle {
@@ -177,7 +182,7 @@ class ChatLook {
   double size(ChatLookMetric field, [double? fallback]) =>
       metric(field) ??
       fallback ??
-      (material(ChatLookPart.header) == ChatLookMaterial.liquid
+      (material(ChatLookPart.header).hasFloatingHeaderDefaults
           ? switch (field) {
               ChatLookMetric.headerRadius => 22,
               ChatLookMetric.headerInset => 8,

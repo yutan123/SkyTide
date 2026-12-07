@@ -1319,7 +1319,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                               style: TextStyle(
                                 fontSize: 15,
                                 fontWeight: FontWeight.w700,
-                                color: theme.textStrong,
+                                color: theme.onGlassStrong,
                               ),
                             ),
                             if (description.isNotEmpty) ...[
@@ -1331,7 +1331,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                                 style: TextStyle(
                                   fontSize: 12,
                                   height: 1.4,
-                                  color: theme.textWeak,
+                                  color: theme.onGlassWeak,
                                 ),
                               ),
                             ],
@@ -1473,7 +1473,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                             ),
                             style: TextStyle(
                               fontSize: 11,
-                              color: theme.textWeak,
+                              color: theme.onGlassWeak,
                             ),
                           ),
                         ],
@@ -1540,7 +1540,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                             : enabled
                             ? '已启用'
                             : '未启用',
-                        style: TextStyle(fontSize: 10, color: theme.textWeak),
+                        style: TextStyle(fontSize: 10, color: theme.onGlassWeak),
                       ),
                     ),
                     if (_readmes.containsKey(id))
@@ -1957,7 +1957,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                                         style: TextStyle(
                                           fontSize: 15,
                                           fontWeight: FontWeight.w700,
-                                          color: theme.textStrong,
+                                          color: theme.onGlassStrong,
                                         ),
                                       ),
                                       const SizedBox(height: 4),
@@ -1967,7 +1967,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
                                           fontSize: 11,
-                                          color: theme.textWeak,
+                                          color: theme.onGlassWeak,
                                         ),
                                       ),
                                     ],
@@ -1984,7 +1984,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                                 style: TextStyle(
                                   fontSize: 12,
                                   height: 1.45,
-                                  color: theme.textWeak,
+                                  color: theme.onGlassWeak,
                                 ),
                               ),
                             ],
@@ -2108,8 +2108,8 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                                   ? FontWeight.w700
                                   : FontWeight.w500,
                               color: selected
-                                  ? theme.textStrong
-                                  : theme.textWeak,
+                                  ? theme.onGlassStrong
+                                  : theme.onGlassWeak,
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
@@ -2121,7 +2121,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                                   size: 17,
                                   color: selected
                                       ? theme.primary
-                                      : theme.textWeak,
+                                      : theme.onGlassWeak,
                                 ),
                                 const SizedBox(width: 8),
                                 Text(index == 0 ? '插件列表' : '插件市场'),

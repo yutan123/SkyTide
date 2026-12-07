@@ -247,7 +247,7 @@ class _BotReferenceImagesPageState extends State<BotReferenceImagesPage> {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
-                                    color: theme.textStrong,
+                                    color: theme.onGlassStrong,
                                     fontSize: 15,
                                     fontWeight: FontWeight.w600))),
                         const SizedBox(width: 8),

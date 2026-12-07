@@ -737,11 +737,20 @@ class _VitalDetailPageState extends State<VitalDetailPage> {
     }
   }
 
-  Widget text(String value, {double size = 14, Color? color}) => Text(value,
+  Widget text(String value,
+      {double size = 14, Color? color, bool secondary = false}) {
+    final theme = TideTheme.of(context);
+    return WallpaperText(
+      value,
+      enabled: color == null,
+      secondary: secondary,
       style: TextStyle(
-          fontSize: size,
-          color: color ?? TideTheme.of(context).textStrong,
-          height: 1.5));
+        fontSize: size,
+        color: color ?? (secondary ? theme.textWeak : theme.textStrong),
+        height: 1.5,
+      ),
+    );
+  }
   @override
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context),
@@ -805,13 +814,13 @@ class _VitalDetailPageState extends State<VitalDetailPage> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                               text('${widget.botName} · ${vitalTitles[i]}',
-                                  size: 12, color: theme.textWeak),
+                                  size: 12, secondary: true),
                               text(metricValue(data!, i), size: 30)
                             ]))
                       ]),
                       const SizedBox(height: 12),
                       text(metricNote(data!, i),
-                          size: 13, color: theme.textWeak),
+                          size: 13, secondary: true),
                       const SizedBox(height: 18),
                       Wrap(spacing: 8, runSpacing: 10, children: [
                         for (final d in [1, 7, 30])
@@ -907,7 +916,7 @@ class _VitalDetailPageState extends State<VitalDetailPage> {
                               text(
                                   '${vitalDate(point['time'])} ${vitalClock(point['time'])} · ${vitalDouble(point['value']).toStringAsFixed(1)}\n${point['note'] ?? ''}',
                                   size: 12,
-                                  color: theme.textWeak),
+                                  secondary: true),
                             ],
                           ])),
                       const SizedBox(height: 14),
@@ -954,7 +963,7 @@ class _VitalDetailPageState extends State<VitalDetailPage> {
                         text('记录明细', size: 18),
                         const SizedBox(height: 10),
                         if (recent.isEmpty)
-                          text('还没有历史记录。', color: theme.textWeak),
+                          text('还没有历史记录。', secondary: true),
                         for (final e in recent)
                           Padding(
                               padding: const EdgeInsets.only(bottom: 8),
@@ -977,7 +986,7 @@ class _VitalDetailPageState extends State<VitalDetailPage> {
                                               color: i == 2
                                                   ? stressTrendColor(
                                                       vitalDouble(e['stress']))
-                                                  : theme.textWeak)
+                                                  : null)
                                         ])),
                                     text(i == 1
                                         ? '${BotVitalSignsService.instance.moodName(vitalDouble(e['mood']))} ${vitalDouble(e['mood']).round()}'
@@ -996,12 +1005,12 @@ class _VitalDetailPageState extends State<VitalDetailPage> {
 
   Widget stat(String title, String value) => Column(children: [
         text(value, size: 20),
-        text(title, size: 11, color: TideTheme.of(context).textWeak)
+        text(title, size: 11, secondary: true)
       ]);
   Widget info(String name, String value) => Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Row(children: [
-        Expanded(child: text(name, color: TideTheme.of(context).textWeak)),
+        Expanded(child: text(name, secondary: true)),
         text(value)
       ]));
   List<Widget> sleepContent(TideTheme theme) {
@@ -1079,9 +1088,9 @@ class _VitalDetailPageState extends State<VitalDetailPage> {
                             text(
                                 '${e['reason']} · ${vitalDuration((vitalInt(e['end']) - vitalInt(e['start'])) ~/ 60000)}',
                                 size: 11,
-                                color: theme.textWeak)
+                                secondary: true)
                           ])),
-                      Icon(Icons.chevron_right_rounded, color: theme.textFaint)
+                      Icon(Icons.chevron_right_rounded, color: theme.onGlassFaint)
                     ]))))
     ];
   }

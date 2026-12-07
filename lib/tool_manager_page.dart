@@ -823,7 +823,7 @@ class _ToolManagerPageState extends State<ToolManagerPage> {
                                         maxLines: 2,
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
-                                            color: theme.textFaint,
+                                            color: theme.onGlassFaint,
                                             fontSize: 12),
                                       ),
                                     ],
@@ -992,7 +992,7 @@ class _ToolToggleRow extends StatelessWidget {
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                            color: theme.textStrong,
+                            color: theme.onGlassStrong,
                             fontSize: 14,
                             height: 1.4,
                             fontWeight: FontWeight.w600))),
@@ -1009,7 +1009,7 @@ class _ToolToggleRow extends StatelessWidget {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                        color: theme.textWeak, fontSize: 13, height: 1.55)),
+                        color: theme.onGlassWeak, fontSize: 13, height: 1.55)),
               ],
               const SizedBox(height: 12),
               Row(children: [

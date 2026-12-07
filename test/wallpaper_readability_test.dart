@@ -13,6 +13,39 @@ void main() {
   const darkInk = Color(0xFF1C1C1E);
   const lightInk = Color(0xFFECEDF0);
 
+  testWidgets('an opaque surface stops wallpaper ink from leaking inside', (
+    tester,
+  ) async {
+    final palette = WallpaperPalette(
+      samples: const [Colors.black],
+      scrim: Colors.transparent,
+      background: Colors.white,
+      primary: darkInk,
+      secondary: darkInk,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: WallpaperSampleSurface(
+          palette: palette,
+          child: Builder(
+            builder: (context) => Column(
+              children: [
+                const WallpaperText('玻璃', style: TextStyle(color: darkInk)),
+                wallpaperSurfaceText(
+                  context,
+                  const WallpaperText('实色', style: TextStyle(color: darkInk)),
+                  onWallpaper: false,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(tester.widget<Text>(find.text('玻璃')).style!.color, palette.strong);
+    expect(tester.widget<Text>(find.text('实色')).style!.color, darkInk);
+  });
+
   test('already readable text retains its exact color', () {
     expect(wallpaperForeground(darkInk, Colors.white), darkInk);
     expect(wallpaperForeground(lightInk, Colors.black), lightInk);

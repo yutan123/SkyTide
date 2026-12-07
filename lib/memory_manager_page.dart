@@ -764,6 +764,7 @@ class _MemoryManagerPageState extends State<MemoryManagerPage> {
         backgroundColor: Colors.transparent,
         appBar: AppBar(
             backgroundColor: Colors.transparent,
+            foregroundColor: theme.onBackgroundStrong,
             title: Text('${widget.botName} 的记忆',
                 style: const TextStyle(fontFamily: 'TideFont')),
             actions: [
@@ -824,16 +825,16 @@ class _MemoryManagerPageState extends State<MemoryManagerPage> {
                       ? Center(
                           child:
                               Column(mainAxisSize: MainAxisSize.min, children: [
-                          Icon(_icon, size: 44, color: theme.textFaint),
+                          Icon(_icon, size: 44, color: theme.onBackgroundFaint),
                           const SizedBox(height: 12),
                           Text('还没有$_label',
                               style: TextStyle(
                                   fontFamily: 'TideFont',
-                                  color: theme.textWeak)),
+                                  color: theme.onBackgroundWeak)),
                           Text('把值得记住的事保存下来吧',
                               style: TextStyle(
                                   fontFamily: 'TideFont',
-                                  color: theme.textFaint,
+                                  color: theme.onBackgroundFaint,
                                   fontSize: 12))
                         ]))
                       : ListView.builder(
@@ -880,7 +881,7 @@ class _MemoryManagerPageState extends State<MemoryManagerPage> {
                                               style: TextStyle(
                                                 fontSize: 16,
                                                 fontWeight: FontWeight.w600,
-                                                color: theme.textStrong,
+                                                color: theme.onBackgroundStrong,
                                                 fontFamily: 'TideFont',
                                               ),
                                             ),
@@ -896,8 +897,8 @@ class _MemoryManagerPageState extends State<MemoryManagerPage> {
                                               height: 1.55,
                                               fontSize: 15,
                                               color: title.isNotEmpty
-                                                  ? theme.textWeak
-                                                  : theme.textStrong,
+                                                  ? theme.onBackgroundWeak
+                                                  : theme.onBackgroundStrong,
                                               fontFamily: 'TideFont',
                                             ),
                                             maxLines: 2,
@@ -909,14 +910,14 @@ class _MemoryManagerPageState extends State<MemoryManagerPage> {
                                               children: [
                                                 Icon(Icons.tag_rounded,
                                                     size: 12,
-                                                    color: theme.textFaint),
+                                                    color: theme.onBackgroundFaint),
                                                 const SizedBox(width: 4),
                                                 Expanded(
                                                   child: Text(
                                                     keysDisplay,
                                                     style: TextStyle(
                                                       fontSize: 11,
-                                                      color: theme.textFaint,
+                                                      color: theme.onBackgroundFaint,
                                                       fontFamily: 'TideFont',
                                                     ),
                                                     maxLines: 1,
@@ -934,7 +935,7 @@ class _MemoryManagerPageState extends State<MemoryManagerPage> {
                                                 _date(item['timestamp']),
                                                 style: TextStyle(
                                                   fontSize: 11,
-                                                  color: theme.textFaint,
+                                                  color: theme.onBackgroundFaint,
                                                   fontFamily: 'TideFont',
                                                 ),
                                               ),
@@ -972,7 +973,7 @@ class _MemoryManagerPageState extends State<MemoryManagerPage> {
                                       tooltip: '删除',
                                       onPressed: () => _delete(item),
                                       icon: Icon(Icons.delete_outline_rounded,
-                                          size: 19, color: theme.textFaint),
+                                          size: 19, color: theme.onBackgroundFaint),
                                     ),
                                   ],
                                 ),

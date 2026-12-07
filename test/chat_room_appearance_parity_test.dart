@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:skytide/chat_look.dart';
@@ -12,6 +14,7 @@ import 'package:skytide/db.dart';
 import 'package:skytide/reply_footer_card.dart';
 import 'package:skytide/theme.dart';
 import 'package:skytide/tide_liquid_glass.dart';
+import 'package:skytide/tide_satin_glass.dart';
 import 'package:skytide/tide_live_glass.dart';
 import 'package:skytide/ui_chat_room.dart';
 import 'package:skytide/ui_components.dart';
@@ -24,6 +27,93 @@ const _thought = '今天的天空真美。';
 const _filename = '旅行计划.pdf';
 
 void main() {
+  testWidgets(
+    'chat header uses the wallpaper behind it, not the room palette',
+    (tester) async {
+      tester.view.physicalSize = const Size(400, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      mockChatRoomAudioChannels();
+      const bot = <String, dynamic>{'id': 'header-color-bot', 'name': '伊伊'};
+      final theme = TideTheme();
+      addTearDown(theme.dispose);
+      final sqlite = SqliteBridge();
+      const top = Color(0xFF20242A);
+      await tester.runAsync(() async {
+        final dir = await Directory.systemTemp.createTemp(
+          'skytide-chat-header-',
+        );
+        final file = File('${dir.path}/wallpaper.png');
+        addTearDown(() async {
+          await file.delete();
+          await dir.delete();
+        });
+        final recorder = ui.PictureRecorder();
+        final canvas = Canvas(recorder)
+          ..drawColor(const Color(0xFFEACCB9), BlendMode.src);
+        canvas.drawRect(
+          const Rect.fromLTWH(0, 0, 100, 24),
+          Paint()..color = top,
+        );
+        final picture = recorder.endRecording();
+        final image = await picture.toImage(100, 200);
+        try {
+          final bytes = (await image.toByteData(
+            format: ui.ImageByteFormat.png,
+          ))!;
+          await file.writeAsBytes(
+            bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes),
+          );
+        } finally {
+          image.dispose();
+          picture.dispose();
+        }
+        SharedPreferences.setMockInitialValues({
+          'chat_bg_header-color-bot': file.path,
+        });
+        await sqlite.open();
+        addTearDown(sqlite.close);
+        await DBManager().insertBot(bot);
+        await tester.pumpWidget(
+          SkyTideThemeProvider(
+            theme: theme,
+            child: const MaterialApp(home: ChatRoomPage(botData: bot)),
+          ),
+        );
+      });
+
+      final header = find.byType(SkyTideChatHeaderSurface);
+      Color background() =>
+          tester.widget<SkyTideChatHeaderSurface>(header).background;
+      for (var i = 0; i < 100 && background() != top; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 15)),
+        );
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(background(), top);
+      final foreground = chatLookHeaderForeground(theme, top);
+      expect(tester.widget<Text>(find.text('伊伊')).style?.color, foreground);
+      expect(
+        tester.widget<Icon>(find.byIcon(Icons.settings_rounded)).color,
+        foreground.withValues(alpha: .72),
+      );
+      final overlay = find.ancestor(
+        of: header,
+        matching: find.byType(AnnotatedRegion<SystemUiOverlayStyle>),
+      );
+      expect(
+        tester
+            .widgetList<AnnotatedRegion<SystemUiOverlayStyle>>(overlay)
+            .first
+            .value
+            .statusBarIconBrightness,
+        Brightness.light,
+      );
+    },
+  );
+
   test(
     'avatar settings round trip, reset independently and inherit defaults',
     () {
@@ -621,6 +711,19 @@ void main() {
       }
       expect(theme.chatLook.isDefault, isTrue);
 
+      await selectPart(ChatLookPart.thought);
+      await tapSetting(find.text('磨砂玻璃'));
+      TideSatinGlassBackdrop satinOf(Finder component) =>
+          tester.widget<TideSatinGlassBackdrop>(
+            find.descendant(
+              of: component,
+              matching: find.byType(TideSatinGlassBackdrop),
+            ),
+          );
+      final satinPreview = satinOf(
+        find.descendant(of: preview, matching: find.byType(ChatThoughtBubble)),
+      );
+
       await tester.runAsync(() async {
         await tester.tap(find.text('应用到 SkyTide'));
         for (var i = 0; i < 100 && !theme.chatLook.voiceTranscriptBold; i++) {
@@ -637,6 +740,13 @@ void main() {
       await tester.tap(find.text('内心独白'));
       await tester.pumpAndSettle();
       for (final entry in types.entries) {
+        if (entry.key == ChatLookPart.thought) {
+          final applied = satinOf(find.byType(entry.value));
+          expect(applied.radius, satinPreview.radius);
+          expect(applied.tint, satinPreview.tint);
+          expect(applied.softenTint, satinPreview.softenTint);
+          continue;
+        }
         expect(
           snapshot(entry.key, find.byType(entry.value)),
           snapshots[entry.key],

@@ -1,5 +1,6 @@
 import 'tide_appearance_surface.dart';
 import 'tide_glass_island.dart';
+import 'tide_settings_group.dart';
 import 'builtin_generation_settings.dart';
 import 'chat_api_endpoint.dart';
 import 'chat_provider_cache.dart';
@@ -1498,7 +1499,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
   Widget _settingSwitch({
     required TideTheme theme,
     required String title,
-    String? help,
+    String? description,
     required bool value,
     required ValueChanged<bool> onChanged,
     Widget? child,
@@ -1506,51 +1507,10 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
     children: [
       SwitchListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-        title: Row(
-          children: [
-            Text(title, style: const TextStyle(fontFamily: 'TideFont')),
-            if (help != null)
-              IconButton(
-                icon: Icon(
-                  Icons.help_outline_rounded,
-                  size: 18,
-                  color: theme.textWeak,
-                ),
-                tooltip: '说明',
-                onPressed: () => TideDialogs.show(
-                  context: context,
-                  builder: (ctx) => TideAlertDialog(
-                    kind: TideDialogKind.confirm,
-                    backgroundColor: theme.surface,
-                    title: Text(
-                      title,
-                      style: TextStyle(
-                        color: theme.textStrong,
-                        fontFamily: 'TideFont',
-                      ),
-                    ),
-                    content: Text(
-                      help,
-                      style: TextStyle(
-                        color: theme.textWeak,
-                        fontFamily: 'TideFont',
-                        height: 1.5,
-                      ),
-                    ),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.pop(ctx),
-                        child: const Text(
-                          '知道了',
-                          style: TextStyle(fontFamily: 'TideFont'),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-          ],
-        ),
+        title: Text(title, style: const TextStyle(fontFamily: 'TideFont')),
+        subtitle: description == null
+            ? null
+            : TideSettingsDescription(description),
         value: value,
         activeThumbColor: theme.primary,
         onChanged: onChanged,
@@ -1738,408 +1698,433 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
               : EdgeInsets.fromLTRB(12, topInset + 8, 12, 32),
           children: [
             _sectionHeader(theme, '内置生成与记录', Icons.auto_awesome_outlined),
-            FrostCard(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Column(
-                children: [
-                  _settingSwitch(
-                    theme: theme,
-                    title: '今日一言生成',
-                    help: '关闭后不再生成今日一言，已有内容会保留。',
-                    value: _dailyQuoteGeneration,
-                    onChanged: (v) {
-                      setState(() => _dailyQuoteGeneration = v);
-                      _save(BuiltinGenerationSettings.dailyQuote, '$v');
-                    },
-                  ),
-                  _settingSwitch(
-                    theme: theme,
-                    title: '世界书记录',
-                    help: '关闭后暂停内置记忆整理、复核和写入，已有记忆仍可查看和检索。',
-                    value: _worldBookRecording,
-                    onChanged: (v) {
-                      setState(() => _worldBookRecording = v);
-                      _save(BuiltinGenerationSettings.worldBook, '$v');
-                    },
-                  ),
-                  _settingSwitch(
-                    theme: theme,
-                    title: '日记生成',
-                    help: '关闭后不再自动生成或补写日记，已有日记会保留。',
-                    value: _diaryGeneration,
-                    onChanged: (v) {
-                      setState(() => _diaryGeneration = v);
-                      _save(BuiltinGenerationSettings.diary, '$v');
-                    },
-                  ),
-                ],
-              ),
+            TideSettingsGroup(
+              rows: [
+                _settingSwitch(
+                  theme: theme,
+                  title: '今日一言生成',
+                  description: '关闭后不再生成今日一言，已有内容会保留。',
+                  value: _dailyQuoteGeneration,
+                  onChanged: (v) {
+                    setState(() => _dailyQuoteGeneration = v);
+                    _save(BuiltinGenerationSettings.dailyQuote, '$v');
+                  },
+                ),
+                _settingSwitch(
+                  theme: theme,
+                  title: '世界书记录',
+                  description: '关闭后暂停内置记忆整理、复核和写入，已有记忆仍可查看和检索。',
+                  value: _worldBookRecording,
+                  onChanged: (v) {
+                    setState(() => _worldBookRecording = v);
+                    _save(BuiltinGenerationSettings.worldBook, '$v');
+                  },
+                ),
+                _settingSwitch(
+                  theme: theme,
+                  title: '日记生成',
+                  description: '关闭后不再自动生成或补写日记，已有日记会保留。',
+                  value: _diaryGeneration,
+                  onChanged: (v) {
+                    setState(() => _diaryGeneration = v);
+                    _save(BuiltinGenerationSettings.diary, '$v');
+                  },
+                ),
+              ],
             ),
             _sectionHeader(theme, '对话表现', Icons.forum_outlined),
-            FrostCard(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Column(
-                children: [
-                  _settingSwitch(
-                    theme: theme,
-                    title: '显示消息发送时间',
-                    value: _showTime,
-                    onChanged: (v) {
-                      setState(() => _showTime = v);
-                      _save('show_message_time', '$v');
-                    },
-                  ),
-                  _settingSwitch(
-                    theme: theme,
-                    title: '聊天界面显示头像',
-                    value: _showAvatar,
-                    onChanged: (v) {
-                      setState(() => _showAvatar = v);
-                      _save('show_chat_avatar', '$v');
-                    },
-                  ),
-                  _settingSwitch(
-                    theme: theme,
-                    title: '括号内字体变灰',
-                    value: _dimParentheticalText,
-                    onChanged: (v) {
-                      setState(() => _dimParentheticalText = v);
-                      _save('dim_parenthetical_text', '$v');
-                    },
-                  ),
-                  _settingSwitch(
-                    theme: theme,
-                    title: '现实时间感知',
-                    help: '让机器人在对话中知道当前时间。',
-                    value: _timeAwareness,
-                    onChanged: (v) {
-                      setState(() => _timeAwareness = v);
-                      _save('time_awareness', '$v');
-                    },
-                  ),
-                  _settingSwitch(
-                    theme: theme,
-                    title: '内心独白',
-                    help: '如果本次回复包含内心独白，会先以可折叠气泡显示，再显示正文。',
-                    value: _innerThought,
-                    onChanged: (v) {
-                      setState(() => _innerThought = v);
-                      _save('inner_thought_enabled', '$v');
-                    },
-                  ),
-                  _settingSwitch(
-                    theme: theme,
-                    title: '适时沉默',
-                    help: '话题自然结束或明确不需要回复时，允许机器人不发消息。',
-                    value: _adaptiveSilence,
-                    onChanged: (v) {
-                      setState(() => _adaptiveSilence = v);
-                      _save('adaptive_silence_enabled', '$v');
-                    },
-                  ),
-                  _settingSwitch(
-                    theme: theme,
-                    title: '分段回复',
-                    help: '按自然句分段显示机器人的回复。',
-                    value: _segmentedReply,
-                    onChanged: (v) {
-                      setState(() => _segmentedReply = v);
-                      _save('segmented_reply_enabled', '$v');
-                    },
-                  ),
-                  _settingSwitch(
-                    theme: theme,
-                    title: '自动删除句号',
-                    help: '仅隐藏 AI 回复末尾及分段末尾的中文句号，建议搭配分段回复使用。',
-                    value: _autoRemoveChineseFullStop,
-                    onChanged: (v) {
-                      setState(() => _autoRemoveChineseFullStop = v);
-                      _save('auto_remove_chinese_full_stop', '$v');
-                    },
-                  ),
-                  _settingSwitch(
-                    theme: theme,
-                    title: '随机延迟回复',
-                    help: '开启后，模型生成完成及每一段后续消息都会在下方秒数范围内随机等待。',
-                    value: _randomReplyDelay,
-                    onChanged: (v) {
-                      setState(() => _randomReplyDelay = v);
-                      _save('random_reply_delay_enabled', '$v');
-                    },
-                    child: _randomReplyDelay ? _replyDelayRange(theme) : null,
-                  ),
-                  _settingSwitch(
-                    theme: theme,
-                    title: '流式输出',
-                    help: '收到超过 20 个字后按设定速度逐字显示，缓冲用完时等待后续内容。',
-                    value: _streaming,
-                    onChanged: (v) {
-                      setState(() => _streaming = v);
-                      _save('streaming_output', '$v');
-                    },
-                    child: _streaming ? _compactSpeed(theme) : null,
-                  ),
-                ],
-              ),
+            TideSettingsGroup(
+              rows: [
+                _settingSwitch(
+                  theme: theme,
+                  title: '显示消息发送时间',
+                  value: _showTime,
+                  onChanged: (v) {
+                    setState(() => _showTime = v);
+                    _save('show_message_time', '$v');
+                  },
+                ),
+                _settingSwitch(
+                  theme: theme,
+                  title: '聊天界面显示头像',
+                  value: _showAvatar,
+                  onChanged: (v) {
+                    setState(() => _showAvatar = v);
+                    _save('show_chat_avatar', '$v');
+                  },
+                ),
+                _settingSwitch(
+                  theme: theme,
+                  title: '括号内字体变灰',
+                  value: _dimParentheticalText,
+                  onChanged: (v) {
+                    setState(() => _dimParentheticalText = v);
+                    _save('dim_parenthetical_text', '$v');
+                  },
+                ),
+                _settingSwitch(
+                  theme: theme,
+                  title: '现实时间感知',
+                  description: '让机器人在对话中知道当前时间。',
+                  value: _timeAwareness,
+                  onChanged: (v) {
+                    setState(() => _timeAwareness = v);
+                    _save('time_awareness', '$v');
+                  },
+                ),
+                _settingSwitch(
+                  theme: theme,
+                  title: '内心独白',
+                  description: '如果本次回复包含内心独白，会先以可折叠气泡显示，再显示正文。',
+                  value: _innerThought,
+                  onChanged: (v) {
+                    setState(() => _innerThought = v);
+                    _save('inner_thought_enabled', '$v');
+                  },
+                ),
+                _settingSwitch(
+                  theme: theme,
+                  title: '适时沉默',
+                  description: '话题自然结束或明确不需要回复时，允许机器人不发消息。',
+                  value: _adaptiveSilence,
+                  onChanged: (v) {
+                    setState(() => _adaptiveSilence = v);
+                    _save('adaptive_silence_enabled', '$v');
+                  },
+                ),
+                _settingSwitch(
+                  theme: theme,
+                  title: '分段回复',
+                  description: '按自然句分段显示机器人的回复。',
+                  value: _segmentedReply,
+                  onChanged: (v) {
+                    setState(() => _segmentedReply = v);
+                    _save('segmented_reply_enabled', '$v');
+                  },
+                ),
+                _settingSwitch(
+                  theme: theme,
+                  title: '自动删除句号',
+                  description: '仅隐藏 AI 回复末尾及分段末尾的中文句号，建议搭配分段回复使用。',
+                  value: _autoRemoveChineseFullStop,
+                  onChanged: (v) {
+                    setState(() => _autoRemoveChineseFullStop = v);
+                    _save('auto_remove_chinese_full_stop', '$v');
+                  },
+                ),
+                _settingSwitch(
+                  theme: theme,
+                  title: '随机延迟回复',
+                  description: '开启后，模型生成完成及每一段后续消息都会在下方秒数范围内随机等待。',
+                  value: _randomReplyDelay,
+                  onChanged: (v) {
+                    setState(() => _randomReplyDelay = v);
+                    _save('random_reply_delay_enabled', '$v');
+                  },
+                  child: _randomReplyDelay ? _replyDelayRange(theme) : null,
+                ),
+                _settingSwitch(
+                  theme: theme,
+                  title: '流式输出',
+                  description: '收到超过 20 个字后按设定速度逐字显示，缓冲用完时等待后续内容。',
+                  value: _streaming,
+                  onChanged: (v) {
+                    setState(() => _streaming = v);
+                    _save('streaming_output', '$v');
+                  },
+                  child: _streaming ? _compactSpeed(theme) : null,
+                ),
+              ],
             ),
             _sectionHeader(theme, '主动与智能', Icons.auto_awesome_outlined),
-            FrostCard(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Column(
-                children: [
-                  _settingSwitch(
-                    theme: theme,
-                    title: '主动回复',
-                    help: '应用保持运行时，机器人会在连续沉默达到下方随机区间后尝试自然开启话题。',
-                    value: _proactiveReply,
-                    onChanged: (v) {
-                      setState(() => _proactiveReply = v);
-                      _save('proactive_reply', '$v');
-                    },
-                    child: _proactiveReply ? _compactRange(theme) : null,
-                  ),
-                  _settingSwitch(
-                    theme: theme,
-                    title: '联网搜索',
-                    help: '仅开启后机器人才能按需搜索实时信息。填写对应搜索服务商 API Key 后可用。',
-                    value: _webSearch,
-                    onChanged: (v) {
-                      setState(() => _webSearch = v);
-                      _save('web_search_enabled', '$v');
-                    },
-                    child: _webSearch
-                        ? Column(
-                            children: [
-                              _settingSwitch(
-                                theme: theme,
-                                title: '显示联网搜索消息来源',
-                                help: '将联网搜索的来源显示在回复底部。',
-                                value: _showSearchSources,
-                                onChanged: (v) {
-                                  setState(() => _showSearchSources = v);
-                                  _save('show_web_search_sources', '$v');
-                                },
+            TideSettingsGroup(
+              rows: [
+                _settingSwitch(
+                  theme: theme,
+                  title: '主动回复',
+                  description: '应用保持运行时，机器人会在连续沉默达到下方随机区间后尝试自然开启话题。',
+                  value: _proactiveReply,
+                  onChanged: (v) {
+                    setState(() => _proactiveReply = v);
+                    _save('proactive_reply', '$v');
+                  },
+                  child: _proactiveReply ? _compactRange(theme) : null,
+                ),
+                _settingSwitch(
+                  theme: theme,
+                  title: '联网搜索',
+                  description: '仅开启后机器人才能按需搜索实时信息。填写对应搜索服务商 API Key 后可用。',
+                  value: _webSearch,
+                  onChanged: (v) {
+                    setState(() => _webSearch = v);
+                    _save('web_search_enabled', '$v');
+                  },
+                  child: _webSearch
+                      ? Column(
+                          children: [
+                            _settingSwitch(
+                              theme: theme,
+                              title: '显示联网搜索消息来源',
+                              description: '将联网搜索的来源显示在回复底部。',
+                              value: _showSearchSources,
+                              onChanged: (v) {
+                                setState(() => _showSearchSources = v);
+                                _save('show_web_search_sources', '$v');
+                              },
+                            ),
+                            _choiceField(
+                              theme: theme,
+                              label: '搜索服务商',
+                              value: _searchProvider,
+                              options: const [
+                                'Tavily',
+                                'DeepSeek',
+                                '博查 Bocha',
+                                'Serper',
+                                'Brave Search',
+                                'Bing Web Search',
+                              ],
+                              icon: Icon(
+                                Icons.travel_explore_rounded,
+                                color: theme.primary,
                               ),
-                              _choiceField(
-                                theme: theme,
-                                label: '搜索服务商',
-                                value: _searchProvider,
-                                options: const [
-                                  'Tavily',
-                                  'DeepSeek',
-                                  '博查 Bocha',
-                                  'Serper',
-                                  'Brave Search',
-                                  'Bing Web Search',
-                                ],
-                                icon: Icon(
-                                  Icons.travel_explore_rounded,
-                                  color: theme.primary,
-                                ),
-                                onPick: (value) {
-                                  setState(() => _searchProvider = value);
-                                  _save('web_search_provider', value);
-                                },
+                              onPick: (value) {
+                                setState(() => _searchProvider = value);
+                                _save('web_search_provider', value);
+                              },
+                            ),
+                            const SizedBox(height: 10),
+                            TextField(
+                              contextMenuBuilder: androidTextContextMenu,
+                              controller: _searchKeyController,
+                              obscureText: !_showSearchKey,
+                              style: TextStyle(
+                                color: theme.textStrong,
+                                fontFamily: 'TideFont',
                               ),
-                              const SizedBox(height: 10),
-                              TextField(
-                                contextMenuBuilder: androidTextContextMenu,
-                                controller: _searchKeyController,
-                                obscureText: !_showSearchKey,
-                                style: TextStyle(
-                                  color: theme.textStrong,
-                                  fontFamily: 'TideFont',
-                                ),
-                                decoration:
-                                    _roundInput(
-                                      theme,
-                                      label: _searchKeyLabel(theme),
-                                      icon: Icon(
-                                        Icons.key_rounded,
-                                        color: theme.primary,
+                              decoration:
+                                  _roundInput(
+                                    theme,
+                                    label: _searchKeyLabel(theme),
+                                    icon: Icon(
+                                      Icons.key_rounded,
+                                      color: theme.primary,
+                                    ),
+                                  ).copyWith(
+                                    suffixIcon: IconButton(
+                                      tooltip: _showSearchKey
+                                          ? '隐藏 API Key'
+                                          : '显示 API Key',
+                                      onPressed: () => setState(
+                                        () => _showSearchKey = !_showSearchKey,
                                       ),
-                                    ).copyWith(
-                                      suffixIcon: IconButton(
-                                        tooltip: _showSearchKey
-                                            ? '隐藏 API Key'
-                                            : '显示 API Key',
-                                        onPressed: () => setState(
-                                          () =>
-                                              _showSearchKey = !_showSearchKey,
-                                        ),
-                                        icon: Icon(
-                                          _showSearchKey
-                                              ? Icons.visibility_off_rounded
-                                              : Icons.visibility_rounded,
-                                          color: theme.textWeak,
-                                        ),
+                                      icon: Icon(
+                                        _showSearchKey
+                                            ? Icons.visibility_off_rounded
+                                            : Icons.visibility_rounded,
+                                        color: theme.textWeak,
                                       ),
                                     ),
-                                onChanged: (value) =>
-                                    _save('web_search_api_key', value.trim()),
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                _searchKeyHint,
-                                style: TextStyle(
-                                  color: theme.textWeak,
-                                  fontSize: 11,
-                                  fontFamily: 'TideFont',
-                                  height: 1.5,
-                                ),
-                              ),
-                            ],
-                          )
-                        : null,
-                  ),
-                  _settingSwitch(
-                    theme: theme,
-                    title: '机器人生图',
-                    help: '允许机器人按需生成图片，并使用下方设置的默认风格。',
-                    value: _imageGeneration,
-                    onChanged: (v) {
-                      setState(() => _imageGeneration = v);
-                      _save('bot_image_generation_enabled', '$v');
-                    },
-                    child: _imageGeneration
-                        ? Column(
-                            children: [
-                              ListTile(
-                                leading: const Icon(
-                                  Icons.add_photo_alternate_outlined,
-                                ),
-                                title: const Text('参考图设置'),
-                                trailing: const Icon(Icons.chevron_right),
-                                onTap: () => Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (_) =>
-                                        const BotReferenceImagesPage(),
                                   ),
-                                ),
-                              ).withTidePress,
-                              _choiceField(
-                                theme: theme,
-                                label: '默认生图风格',
-                                value: _imageStyle,
-                                options: const ['写实', '动漫', '科幻', '不选择', '自定义'],
-                                icon: Icon(
-                                  Icons.palette_outlined,
-                                  color: theme.primary,
-                                ),
-                                onPick: (value) async {
-                                  if (value == '自定义') {
-                                    final controller = TextEditingController(
-                                      text: _imageStyle == '自定义'
-                                          ? ''
-                                          : _imageStyle,
-                                    );
-                                    final custom = await TideDialogs.show<String>(
-                                      context: context,
-                                      builder: (ctx) => TideAlertDialog(
-                                        kind: TideDialogKind.form,
-                                        backgroundColor: Colors.transparent,
-                                        contentPadding: EdgeInsets.zero,
-                                        content: TideDialogs.glassContent(
-                                          context: ctx,
-                                          children: [
-                                            const Text(
-                                              '自定义生图风格',
-                                              style: TextStyle(
-                                                fontSize: 18,
-                                                fontWeight: FontWeight.w700,
-                                                fontFamily: 'TideFont',
-                                              ),
-                                            ),
-                                            const SizedBox(height: 12),
-                                            TextField(
-                                              contextMenuBuilder:
-                                                  androidTextContextMenu,
-                                              controller: controller,
-                                              autofocus: true,
-                                              decoration: const InputDecoration(
-                                                hintText: '例如：水彩插画、赛博朋克、胶片摄影',
-                                              ),
-                                            ),
-                                            const SizedBox(height: 16),
-                                            Row(
-                                              children: [
-                                                Expanded(
-                                                  child:
-                                                      TideDialogs.glassButton(
-                                                        '取消',
-                                                        onTap: () =>
-                                                            Navigator.pop(ctx),
-                                                      ),
-                                                ),
-                                                const SizedBox(width: 10),
-                                                Expanded(
-                                                  child:
-                                                      TideDialogs.glassButton(
-                                                        '保存',
-                                                        onTap: () =>
-                                                            Navigator.pop(
-                                                              ctx,
-                                                              controller.text
-                                                                  .trim(),
-                                                            ),
-                                                      ),
-                                                ),
-                                              ],
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    );
-                                    controller.dispose();
-                                    if (custom == null || custom.isEmpty)
-                                      return;
-                                    if (!mounted) return;
-                                    setState(() => _imageStyle = custom);
-                                    _save('bot_image_style', custom);
-                                    return;
-                                  }
-                                  setState(() => _imageStyle = value);
-                                  _save('bot_image_style', value);
-                                },
+                              onChanged: (value) =>
+                                  _save('web_search_api_key', value.trim()),
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              _searchKeyHint,
+                              style: TextStyle(
+                                color: theme.textWeak,
+                                fontSize: 11,
+                                fontFamily: 'TideFont',
+                                height: 1.5,
                               ),
-                            ],
-                          )
-                        : null,
-                  ),
-                ],
-              ),
+                            ),
+                          ],
+                        )
+                      : null,
+                ),
+                _settingSwitch(
+                  theme: theme,
+                  title: '机器人生图',
+                  description: '允许机器人按需生成图片，并使用下方设置的默认风格。',
+                  value: _imageGeneration,
+                  onChanged: (v) {
+                    setState(() => _imageGeneration = v);
+                    _save('bot_image_generation_enabled', '$v');
+                  },
+                  child: _imageGeneration
+                      ? Column(
+                          children: [
+                            ListTile(
+                              leading: const Icon(
+                                Icons.add_photo_alternate_outlined,
+                              ),
+                              title: const Text('参考图设置'),
+                              trailing: const Icon(Icons.chevron_right),
+                              onTap: () => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) =>
+                                      const BotReferenceImagesPage(),
+                                ),
+                              ),
+                            ).withTidePress,
+                            _choiceField(
+                              theme: theme,
+                              label: '默认生图风格',
+                              value: _imageStyle,
+                              options: const ['写实', '动漫', '科幻', '不选择', '自定义'],
+                              icon: Icon(
+                                Icons.palette_outlined,
+                                color: theme.primary,
+                              ),
+                              onPick: (value) async {
+                                if (value == '自定义') {
+                                  final controller = TextEditingController(
+                                    text: _imageStyle == '自定义'
+                                        ? ''
+                                        : _imageStyle,
+                                  );
+                                  final custom = await TideDialogs.show<String>(
+                                    context: context,
+                                    builder: (ctx) => TideAlertDialog(
+                                      kind: TideDialogKind.form,
+                                      backgroundColor: Colors.transparent,
+                                      contentPadding: EdgeInsets.zero,
+                                      content: TideDialogs.glassContent(
+                                        context: ctx,
+                                        children: [
+                                          const Text(
+                                            '自定义生图风格',
+                                            style: TextStyle(
+                                              fontSize: 18,
+                                              fontWeight: FontWeight.w700,
+                                              fontFamily: 'TideFont',
+                                            ),
+                                          ),
+                                          const SizedBox(height: 12),
+                                          TextField(
+                                            contextMenuBuilder:
+                                                androidTextContextMenu,
+                                            controller: controller,
+                                            autofocus: true,
+                                            decoration: const InputDecoration(
+                                              hintText: '例如：水彩插画、赛博朋克、胶片摄影',
+                                            ),
+                                          ),
+                                          const SizedBox(height: 16),
+                                          Row(
+                                            children: [
+                                              Expanded(
+                                                child: TideDialogs.glassButton(
+                                                  '取消',
+                                                  onTap: () =>
+                                                      Navigator.pop(ctx),
+                                                ),
+                                              ),
+                                              const SizedBox(width: 10),
+                                              Expanded(
+                                                child: TideDialogs.glassButton(
+                                                  '保存',
+                                                  onTap: () => Navigator.pop(
+                                                    ctx,
+                                                    controller.text.trim(),
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  );
+                                  controller.dispose();
+                                  if (custom == null || custom.isEmpty) return;
+                                  if (!mounted) return;
+                                  setState(() => _imageStyle = custom);
+                                  _save('bot_image_style', custom);
+                                  return;
+                                }
+                                setState(() => _imageStyle = value);
+                                _save('bot_image_style', value);
+                              },
+                            ),
+                          ],
+                        )
+                      : null,
+                ),
+              ],
             ),
             _sectionHeader(theme, '机器人互动', Icons.emoji_emotions_outlined),
-            FrostCard(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Column(
-                children: [
-                  _settingSwitch(
-                    theme: theme,
-                    title: '通话情绪语音',
-                    help: '保留原音色，按对话调整情绪、重音和停顿。语音和文字输入均适用，效果取决于语音模型。',
-                    value: _callEmotionalVoice,
-                    onChanged: (v) {
-                      setState(() => _callEmotionalVoice = v);
-                      _save('call_emotional_voice', '$v');
-                    },
-                  ),
-                  _settingSwitch(
-                    theme: theme,
-                    title: '语音回复',
-                    help: '按设定的概率生成语音，失败时仍显示原文。',
-                    value: _voiceReply,
-                    onChanged: (v) {
-                      setState(() => _voiceReply = v);
-                      _save('voice_reply_enabled', '$v');
-                    },
-                    child: _voiceReply
-                        ? Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                            child: TextField(
+            TideSettingsGroup(
+              rows: [
+                _settingSwitch(
+                  theme: theme,
+                  title: '通话情绪语音',
+                  description: '保留原音色，按对话调整情绪、重音和停顿。语音和文字输入均适用，效果取决于语音模型。',
+                  value: _callEmotionalVoice,
+                  onChanged: (v) {
+                    setState(() => _callEmotionalVoice = v);
+                    _save('call_emotional_voice', '$v');
+                  },
+                ),
+                _settingSwitch(
+                  theme: theme,
+                  title: '语音回复',
+                  description: '按设定的概率生成语音，失败时仍显示原文。',
+                  value: _voiceReply,
+                  onChanged: (v) {
+                    setState(() => _voiceReply = v);
+                    _save('voice_reply_enabled', '$v');
+                  },
+                  child: _voiceReply
+                      ? Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                          child: TextField(
+                            contextMenuBuilder: androidTextContextMenu,
+                            controller: _voiceReplyChanceController,
+                            keyboardType: TextInputType.number,
+                            style: TextStyle(
+                              color: theme.textStrong,
+                              fontFamily: 'TideFont',
+                            ),
+                            decoration: _roundInput(
+                              theme,
+                              label: '随机语音回复概率（1–100）',
+                              icon: Icon(
+                                Icons.record_voice_over_rounded,
+                                color: theme.primary,
+                              ),
+                            ),
+                            onChanged: (value) {
+                              final chance = int.tryParse(value);
+                              if (chance != null &&
+                                  chance >= 1 &&
+                                  chance <= 100) {
+                                _voiceReplyChance = chance;
+                                _save('voice_reply_chance', '$chance');
+                              }
+                            },
+                          ),
+                        )
+                      : null,
+                ),
+                _settingSwitch(
+                  theme: theme,
+                  title: '机器人发送表情包',
+                  description:
+                      '仅从你自己维护的素材池中选择。概率用于建议发送，机器人可自主决定发送或不发送。关闭后不提供表情包工具。',
+                  value: _stickers,
+                  onChanged: (v) {
+                    setState(() => _stickers = v);
+                    _save('bot_stickers_enabled', '$v');
+                  },
+                  child: _stickers
+                      ? Column(
+                          children: [
+                            TextField(
                               contextMenuBuilder: androidTextContextMenu,
-                              controller: _voiceReplyChanceController,
+                              controller: _stickerChanceController,
                               keyboardType: TextInputType.number,
                               style: TextStyle(
                                 color: theme.textStrong,
@@ -2147,9 +2132,9 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                               ),
                               decoration: _roundInput(
                                 theme,
-                                label: '随机语音回复概率（1–100）',
+                                label: '建议发送概率（1–100）',
                                 icon: Icon(
-                                  Icons.record_voice_over_rounded,
+                                  Icons.sentiment_satisfied_alt_rounded,
                                   color: theme.primary,
                                 ),
                               ),
@@ -2158,218 +2143,176 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                                 if (chance != null &&
                                     chance >= 1 &&
                                     chance <= 100) {
-                                  _voiceReplyChance = chance;
-                                  _save('voice_reply_chance', '$chance');
+                                  _stickerChance = chance;
+                                  _save('bot_sticker_chance', '$chance');
                                 }
                               },
                             ),
-                          )
-                        : null,
-                  ),
-                  _settingSwitch(
-                    theme: theme,
-                    title: '机器人发送表情包',
-                    help: '仅从你自己维护的素材池中选择。概率用于建议发送，机器人可自主决定发送或不发送。关闭后不提供表情包工具。',
-                    value: _stickers,
-                    onChanged: (v) {
-                      setState(() => _stickers = v);
-                      _save('bot_stickers_enabled', '$v');
-                    },
-                    child: _stickers
-                        ? Column(
+                            const SizedBox(height: 10),
+                            SizedBox(
+                              width: double.infinity,
+                              child: OutlinedButton.icon(
+                                icon: const Icon(
+                                  Icons.add_photo_alternate_outlined,
+                                ),
+                                label: const Text(
+                                  '添加和管理表情包',
+                                  style: TextStyle(fontFamily: 'TideFont'),
+                                ),
+                                onPressed: () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => const StickerManagerPage(),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        )
+                      : null,
+                ),
+                _settingSwitch(
+                  theme: theme,
+                  title: 'AI军师辅助',
+                  description:
+                      '开启后，每次聊天会先判断意图、风险和回复策略，再交给机器人按自己的人设回复。会额外消耗一次模型请求。',
+                  value: _jarvis,
+                  onChanged: (v) async {
+                    if (v) {
+                      final ok = await TideDialogs.show<bool>(
+                        context: context,
+                        builder: (ctx) => TideAlertDialog(
+                          kind: TideDialogKind.confirm,
+                          backgroundColor: Colors.transparent,
+                          contentPadding: EdgeInsets.zero,
+                          content: TideDialogs.glassContent(
+                            context: ctx,
                             children: [
-                              TextField(
-                                contextMenuBuilder: androidTextContextMenu,
-                                controller: _stickerChanceController,
-                                keyboardType: TextInputType.number,
+                              Text(
+                                '开启 AI军师辅助',
                                 style: TextStyle(
-                                  color: theme.textStrong,
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w700,
                                   fontFamily: 'TideFont',
+                                  color: TideTheme.of(ctx).textStrong,
                                 ),
-                                decoration: _roundInput(
-                                  theme,
-                                  label: '建议发送概率（1–100）',
-                                  icon: Icon(
-                                    Icons.sentiment_satisfied_alt_rounded,
-                                    color: theme.primary,
-                                  ),
-                                ),
-                                onChanged: (value) {
-                                  final chance = int.tryParse(value);
-                                  if (chance != null &&
-                                      chance >= 1 &&
-                                      chance <= 100) {
-                                    _stickerChance = chance;
-                                    _save('bot_sticker_chance', '$chance');
-                                  }
-                                },
                               ),
-                              const SizedBox(height: 10),
-                              SizedBox(
-                                width: double.infinity,
-                                child: OutlinedButton.icon(
-                                  icon: const Icon(
-                                    Icons.add_photo_alternate_outlined,
-                                  ),
-                                  label: const Text(
-                                    '添加和管理表情包',
-                                    style: TextStyle(fontFamily: 'TideFont'),
-                                  ),
-                                  onPressed: () => Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (_) =>
-                                          const StickerManagerPage(),
+                              const SizedBox(height: 12),
+                              Text(
+                                '本功能开启后会消耗更多的 token，确认开启吗',
+                                style: TextStyle(
+                                  fontFamily: 'TideFont',
+                                  height: 1.5,
+                                  color: TideTheme.of(ctx).textStrong,
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: TideDialogs.glassButton(
+                                      '取消',
+                                      onTap: () => Navigator.pop(ctx, false),
                                     ),
                                   ),
-                                ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: TideDialogs.glassButton(
+                                      '继续',
+                                      onTap: () => Navigator.pop(ctx, true),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ],
-                          )
-                        : null,
-                  ),
-                  _settingSwitch(
-                    theme: theme,
-                    title: 'AI军师辅助',
-                    help: '开启后，每次聊天会先判断意图、风险和回复策略，再交给机器人按自己的人设回复。会额外消耗一次模型请求。',
-                    value: _jarvis,
-                    onChanged: (v) async {
-                      if (v) {
-                        final ok = await TideDialogs.show<bool>(
-                          context: context,
-                          builder: (ctx) => TideAlertDialog(
-                            kind: TideDialogKind.confirm,
-                            backgroundColor: Colors.transparent,
-                            contentPadding: EdgeInsets.zero,
-                            content: TideDialogs.glassContent(
-                              context: ctx,
-                              children: [
-                                Text(
-                                  '开启 AI军师辅助',
-                                  style: TextStyle(
-                                    fontSize: 17,
-                                    fontWeight: FontWeight.w700,
-                                    fontFamily: 'TideFont',
-                                    color: TideTheme.of(ctx).textStrong,
-                                  ),
-                                ),
-                                const SizedBox(height: 12),
-                                Text(
-                                  '本功能开启后会消耗更多的 token，确认开启吗',
-                                  style: TextStyle(
-                                    fontFamily: 'TideFont',
-                                    height: 1.5,
-                                    color: TideTheme.of(ctx).textStrong,
-                                  ),
-                                ),
-                                const SizedBox(height: 16),
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: TideDialogs.glassButton(
-                                        '取消',
-                                        onTap: () => Navigator.pop(ctx, false),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: TideDialogs.glassButton(
-                                        '继续',
-                                        onTap: () => Navigator.pop(ctx, true),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
                           ),
-                        );
-                        if (ok != true) return;
-                      }
-                      setState(() => _jarvis = v);
-                      await _save('jarvis_enabled', '$v');
-                    },
-                  ),
-                  _settingSwitch(
-                    theme: theme,
-                    title: '拟人化日程',
-                    help: '每天首次打开应用时，按各自模型生成生活状态。日程仅作为聊天和生图的背景。',
-                    value: _lifeSchedule,
-                    onChanged: (v) {
-                      setState(() => _lifeSchedule = v);
-                      _save('life_schedule_enabled', '$v');
-                    },
-                    child: _lifeSchedule
-                        ? SizedBox(
-                            width: double.infinity,
-                            child: OutlinedButton.icon(
-                              icon: const Icon(Icons.tune_rounded),
-                              label: const Text(
-                                '管理日程池',
-                                style: TextStyle(fontFamily: 'TideFont'),
-                              ),
-                              onPressed: _manageLifePools,
+                        ),
+                      );
+                      if (ok != true) return;
+                    }
+                    setState(() => _jarvis = v);
+                    await _save('jarvis_enabled', '$v');
+                  },
+                ),
+                _settingSwitch(
+                  theme: theme,
+                  title: '拟人化日程',
+                  description: '每天首次打开应用时，按各自模型生成生活状态。日程仅作为聊天和生图的背景。',
+                  value: _lifeSchedule,
+                  onChanged: (v) {
+                    setState(() => _lifeSchedule = v);
+                    _save('life_schedule_enabled', '$v');
+                  },
+                  child: _lifeSchedule
+                      ? SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton.icon(
+                            icon: const Icon(Icons.tune_rounded),
+                            label: const Text(
+                              '管理日程池',
+                              style: TextStyle(fontFamily: 'TideFont'),
                             ),
-                          )
-                        : null,
-                  ),
-                  _settingSwitch(
-                    theme: theme,
-                    title: '机器人发布动态',
-                    help: '开启后，每位已配置聊天模型的机器人会在进入广场时按设置数量生成独立动态，并按日期去重。',
-                    value: _botPosts,
-                    onChanged: (v) {
-                      setState(() => _botPosts = v);
-                      _save('bot_posts_enabled', '$v');
-                    },
-                    child: _botPosts
-                        ? Column(
-                            children: [
-                              _compactPostsPerDay(theme),
-                              _settingSwitch(
-                                theme: theme,
-                                title: '随机发布带图动态',
-                                help: '按设定的概率使用已授权的生图模型，生成失败时仍发布纯文本动态。',
-                                value: _botPostsWithImages,
-                                onChanged: (v) {
-                                  setState(() => _botPostsWithImages = v);
-                                  _save('bot_posts_with_images', '$v');
-                                },
-                                child: _botPostsWithImages
-                                    ? TextField(
-                                        contextMenuBuilder:
-                                            androidTextContextMenu,
-                                        controller:
-                                            _botPostsImageChanceController,
-                                        keyboardType: TextInputType.number,
-                                        decoration: _roundInput(
-                                          theme,
-                                          label: '带图概率（1–100）',
-                                          icon: Icon(
-                                            Icons.image_rounded,
-                                            color: theme.primary,
-                                          ),
+                            onPressed: _manageLifePools,
+                          ),
+                        )
+                      : null,
+                ),
+                _settingSwitch(
+                  theme: theme,
+                  title: '机器人发布动态',
+                  description: '开启后，每位已配置聊天模型的机器人会在进入广场时按设置数量生成独立动态，并按日期去重。',
+                  value: _botPosts,
+                  onChanged: (v) {
+                    setState(() => _botPosts = v);
+                    _save('bot_posts_enabled', '$v');
+                  },
+                  child: _botPosts
+                      ? Column(
+                          children: [
+                            _compactPostsPerDay(theme),
+                            _settingSwitch(
+                              theme: theme,
+                              title: '随机发布带图动态',
+                              description: '按设定的概率使用已授权的生图模型，生成失败时仍发布纯文本动态。',
+                              value: _botPostsWithImages,
+                              onChanged: (v) {
+                                setState(() => _botPostsWithImages = v);
+                                _save('bot_posts_with_images', '$v');
+                              },
+                              child: _botPostsWithImages
+                                  ? TextField(
+                                      contextMenuBuilder:
+                                          androidTextContextMenu,
+                                      controller:
+                                          _botPostsImageChanceController,
+                                      keyboardType: TextInputType.number,
+                                      decoration: _roundInput(
+                                        theme,
+                                        label: '带图概率（1–100）',
+                                        icon: Icon(
+                                          Icons.image_rounded,
+                                          color: theme.primary,
                                         ),
-                                        onChanged: (value) {
-                                          final chance = int.tryParse(value);
-                                          if (chance != null &&
-                                              chance >= 1 &&
-                                              chance <= 100) {
-                                            _save(
-                                              'bot_posts_image_chance',
-                                              '$chance',
-                                            );
-                                          }
-                                        },
-                                      )
-                                    : null,
-                              ),
-                            ],
-                          )
-                        : null,
-                  ),
-                ],
-              ),
+                                      ),
+                                      onChanged: (value) {
+                                        final chance = int.tryParse(value);
+                                        if (chance != null &&
+                                            chance >= 1 &&
+                                            chance <= 100) {
+                                          _save(
+                                            'bot_posts_image_chance',
+                                            '$chance',
+                                          );
+                                        }
+                                      },
+                                    )
+                                  : null,
+                            ),
+                          ],
+                        )
+                      : null,
+                ),
+              ],
             ),
           ],
         ),

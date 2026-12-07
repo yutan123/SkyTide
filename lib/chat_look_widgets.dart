@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'chat_look.dart';
 import 'theme.dart';
 import 'tide_liquid_glass.dart';
+import 'tide_satin_glass.dart';
 import 'wallpaper_readability.dart';
 import 'ui_components.dart' show SkyTideAvatar;
 
@@ -127,13 +128,22 @@ double _glassTintAlpha(ChatLookMaterial material) => switch (material) {
   _ => 1,
 };
 
-Color _visibleFill(TideTheme theme, ChatLookPart part, Color fill) =>
-    Color.alphaBlend(
-      fill.withValues(
-        alpha: _glassTintAlpha(effectiveChatMaterial(theme, part)),
-      ),
+Color _visibleFill(TideTheme theme, ChatLookPart part, Color fill) {
+  final material = effectiveChatMaterial(theme, part);
+  if (material == ChatLookMaterial.satin) {
+    return Color.alphaBlend(
+      TideSatinGlassBackdrop.softTint(
+        theme.isDark,
+        fill,
+      ).withValues(alpha: TideSatinGlassBackdrop.tintStrength(theme.isDark)),
       theme.pageBackground,
     );
+  }
+  return Color.alphaBlend(
+    fill.withValues(alpha: _glassTintAlpha(material)),
+    theme.pageBackground,
+  );
+}
 
 Color chatLookForeground(Color background) =>
     wallpaperContrast(Colors.white, background) >=
@@ -187,6 +197,8 @@ TextStyle chatLookMessageStyle(TideTheme theme, bool outgoing) {
           outgoing ? ChatLookColor.outgoingText : ChatLookColor.incomingText,
         ) ??
         (customBubble != null ||
+                effectiveChatMaterial(theme, ChatLookPart.bubble) ==
+                    ChatLookMaterial.satin ||
                 _glassTintAlpha(
                       effectiveChatMaterial(theme, ChatLookPart.bubble),
                     ) <
@@ -229,6 +241,7 @@ Widget chatLookSurface(
   final fill = decoration.color ?? theme.surface;
   final liquid = material == ChatLookMaterial.liquid;
   final frost = material == ChatLookMaterial.frost;
+  final satin = material == ChatLookMaterial.satin;
   final tint = frost
       ? theme.readableWallpaperTint(
           foreground ??
@@ -292,11 +305,11 @@ Widget chatLookSurface(
         fill.withValues(alpha: _glassTintAlpha(material)),
       ),
     );
-  } else if (liquid) {
-    // Leave the live shader visible instead of painting a contrast veil over it.
+  } else if (liquid || satin) {
+    // The backdrop provides its own tint; don't paint over it.
     effective = effective.copyWith(color: Colors.transparent);
   }
-  final shadow = (liquid || frost) ? effective.boxShadow : null;
+  final shadow = (liquid || frost || satin) ? effective.boxShadow : null;
   if (shadow != null) effective = effective.copyWith(boxShadow: const []);
   Widget result = Container(
     width: width,
@@ -318,6 +331,22 @@ Widget chatLookSurface(
       radius: resolved.topLeft.x,
       child: result,
     );
+  } else if (satin) {
+    result = Stack(
+      fit: StackFit.passthrough,
+      children: [
+        Positioned.fill(
+          child: TideSatinGlassBackdrop(
+            radius: radius.resolve(Directionality.of(context)),
+            tint: fill,
+            dark: theme.isDark,
+            softenTint: true,
+            showRim: effective.border == null && style != ChatLookStyle.flat,
+          ),
+        ),
+        result,
+      ],
+    );
   } else if (frost) {
     result = ClipRRect(
       borderRadius: radius,
@@ -328,7 +357,7 @@ Widget chatLookSurface(
     );
   }
   if (shadow != null && shadow.isNotEmpty) {
-    result = liquid
+    result = liquid || satin
         ? CustomPaint(
             painter: _ExteriorGlassShadow(
               radius.resolve(Directionality.of(context)),
@@ -441,7 +470,7 @@ class SkyTideChatHeaderSurface extends StatelessWidget {
     }
     final inset = look.size(
       ChatLookMetric.headerInset,
-      look.material(ChatLookPart.header) == ChatLookMaterial.liquid ? 8 : 0,
+      look.material(ChatLookPart.header).hasFloatingHeaderDefaults ? 8 : 0,
     );
     final surface = chatLookSurface(
       context,
@@ -452,7 +481,7 @@ class SkyTideChatHeaderSurface extends StatelessWidget {
         borderRadius: BorderRadius.circular(
           look.size(
             ChatLookMetric.headerRadius,
-            look.material(ChatLookPart.header) == ChatLookMaterial.liquid
+            look.material(ChatLookPart.header).hasFloatingHeaderDefaults
                 ? 22
                 : 0,
           ),
@@ -617,6 +646,7 @@ Color chatExtraForeground(
 ) =>
     theme.chatLook.color(ChatLookColor.values.byName('${part.name}Text')) ??
     (theme.chatLook.color(ChatLookColor.values.byName(part.name)) != null ||
+            effectiveChatMaterial(theme, part) == ChatLookMaterial.satin ||
             _glassTintAlpha(effectiveChatMaterial(theme, part)) < 1
         ? chatLookForeground(_visibleFill(theme, part, fill))
         : fallback);
