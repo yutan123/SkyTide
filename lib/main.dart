@@ -847,7 +847,6 @@ class FlowGlassBg extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => TideBackground(
-    providesGlobalBackdrop: true,
     backgroundPath: backgroundPath,
     opacity: opacity,
     child: child,

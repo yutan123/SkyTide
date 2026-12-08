@@ -17,7 +17,7 @@ class TideSettingsGroup extends StatelessWidget {
   final double dividerInset;
 
   @override
-  Widget build(BuildContext context) => FrostCard(
+  Widget build(BuildContext context) => TideSettingsSurface(
     padding: padding,
     child: Column(
       children: [
@@ -26,6 +26,71 @@ class TideSettingsGroup extends StatelessWidget {
           rows[i],
         ],
       ],
+    ),
+  );
+}
+
+/// Shared settings-only surface and switch styling; preserves the live lens.
+class TideSettingsSurface extends StatelessWidget {
+  const TideSettingsSurface({
+    super.key,
+    required this.child,
+    this.padding = const EdgeInsets.all(16),
+  });
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = TideTheme.of(context);
+    final base = Theme.of(context);
+    return FrostCard(
+      flat: true,
+      radius: 24,
+      padding: padding,
+      child: Theme(
+        data: base.copyWith(
+          listTileTheme: base.listTileTheme.copyWith(
+            titleTextStyle: TextStyle(
+              fontFamily: 'TideFont',
+              fontSize: 16,
+              color: theme.onGlassStrong,
+            ),
+          ),
+          switchTheme: base.switchTheme.copyWith(
+            thumbColor: const WidgetStatePropertyAll(Colors.white),
+            trackColor: WidgetStateProperty.resolveWith(
+              (states) => states.contains(WidgetState.selected)
+                  ? theme.primary
+                  : (theme.isDark
+                        ? const Color(0xFF474A50)
+                        : const Color(0xFFD0D3D9)),
+            ),
+            trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
+            trackOutlineWidth: const WidgetStatePropertyAll(0),
+          ),
+        ),
+        child: child,
+      ),
+    );
+  }
+}
+
+class TideSettingsSectionHeader extends StatelessWidget {
+  const TideSettingsSectionHeader(this.title, {super.key});
+  final String title;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 22, 16, 8),
+    child: Text(
+      title,
+      style: TextStyle(
+        fontFamily: 'TideFont',
+        color: TideTheme.of(context).onBackgroundWeak,
+        fontSize: 13,
+        fontWeight: FontWeight.w500,
+      ),
     ),
   );
 }
@@ -40,7 +105,7 @@ class TideSettingsDivider extends StatelessWidget {
     final theme = TideTheme.of(context);
     return Divider(
       height: 1,
-      thickness: 1 / MediaQuery.devicePixelRatioOf(context),
+      thickness: 0.8,
       indent: inset,
       endIndent: inset,
       color: theme.onGlassStrong.withValues(alpha: .18),
@@ -61,8 +126,8 @@ class TideSettingsDescription extends StatelessWidget {
       style: TextStyle(
         fontFamily: 'TideFont',
         color: TideTheme.of(context).onGlassWeak,
-        fontSize: 13,
-        height: 1.4,
+        fontSize: 12,
+        height: 1.35,
       ),
     ),
   );

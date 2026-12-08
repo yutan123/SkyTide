@@ -700,7 +700,6 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
       ),
       subtitle: TideSettingsDescription(description),
       value: value,
-      activeThumbColor: theme.primary,
       onChanged: (enabled) async {
         await DBManager().setKV(setting, '$enabled');
         if (mounted) update(enabled);
@@ -717,74 +716,51 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
         body: (topInset) => ListView(
           padding: EdgeInsets.fromLTRB(16, topInset + 8, 16, 28),
           children: [
+            const TideSettingsSectionHeader('媒体压缩'),
             TideSettingsGroup(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
               dividerInset: 0,
               rows: [
                 _settingToggle(
                   title: '自动压缩画质',
-                  description:
-                      '默认开启，收发图片保存后自动压缩为最高 1080p 的 JPEG，节省本地空间；小图不放大，动图保留。关闭后保留原图。',
+                  description: '图片压缩为最高 1080p 的 JPEG，动图保持原样。',
                   value: _imageCompression,
                   setting: 'image_compression_enabled',
                   update: (value) => setState(() => _imageCompression = value),
                 ),
                 _settingToggle(
                   title: '音频自动压缩',
-                  description:
-                      '默认开启，语音和音频先发送，再后台转为 M4A / AAC 保存；单声道最高 64 kbps，双声道最高 96 kbps。机器人音频同样处理。',
+                  description: '后台压缩为 M4A / AAC（64/96 kbps）。',
                   value: _audioCompression,
                   setting: 'audio_compression_enabled',
                   update: (value) => setState(() => _audioCompression = value),
                 ),
                 _settingToggle(
                   title: '视频自动压缩',
-                  description:
-                      '默认开启，视频先发送，再后台转为 MP4 保存；最高 1080p、30 帧，保持比例，小视频不放大。机器人视频同样处理。',
+                  description: '发送后将视频压缩为最高 1080p、30 帧的 MP4。',
                   value: _videoCompression,
                   setting: 'video_compression_enabled',
                   update: (value) => setState(() => _videoCompression = value),
                 ),
               ],
             ),
-            const SizedBox(height: 12),
-            FrostCard(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '触感反馈',
-                    style: TextStyle(
-                      fontFamily: 'TideFont',
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                      color: theme.onGlassStrong,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '开启后，使用 SkyTide 的按钮和卡片时会有轻微震动。',
-                    style: TextStyle(
-                      fontFamily: 'TideFont',
-                      color: theme.onGlassWeak,
-                      fontSize: 13,
-                    ),
-                  ),
-                  Switch.adaptive(
-                    value: _haptics,
-                    activeThumbColor: theme.primary,
-                    onChanged: (value) async {
-                      await TideHaptics.setEnabled(value);
-                      if (mounted) setState(() => _haptics = value);
-                      if (value) TideHaptics.tap();
-                    },
-                  ),
-                ],
+            const TideSettingsSectionHeader('交互反馈'),
+            TideSettingsSurface(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              child: SwitchListTile.adaptive(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('触感反馈'),
+                subtitle: const TideSettingsDescription('点击按钮和卡片时轻微震动。'),
+                value: _haptics,
+                onChanged: (value) async {
+                  await TideHaptics.setEnabled(value);
+                  if (mounted) setState(() => _haptics = value);
+                  if (value) TideHaptics.tap();
+                },
               ),
             ),
-            const SizedBox(height: 12),
-            FrostCard(
+            const TideSettingsSectionHeader('设备感知与主动联系'),
+            TideSettingsSurface(
               padding: const EdgeInsets.all(16),
               child: Column(
                 children: [
@@ -795,7 +771,7 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
                       style: TextStyle(fontFamily: 'TideFont'),
                     ),
                     subtitle: const TideSettingsDescription(
-                      '仅在你绑定机器人并授予所需权限后，按需提供设备状态。',
+                      '向已绑定机器人提供授权的设备状态。',
                     ),
                     value: _extraContext,
                     onChanged: (value) => _setProtectedToggle(
@@ -819,7 +795,7 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
                       style: TextStyle(fontFamily: 'TideFont'),
                     ),
                     subtitle: const TideSettingsDescription(
-                      '收到已授权的通知时，可低概率触发已绑定机器人的主动消息。',
+                      '收到授权通知时，随机触发主动回复。',
                     ),
                     value: _operationProactive,
                     onChanged: (value) => _setProtectedToggle(
@@ -839,8 +815,8 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
                 ],
               ),
             ),
-            const SizedBox(height: 12),
-            FrostCard(
+            const TideSettingsSectionHeader('局域网服务'),
+            TideSettingsSurface(
               padding: const EdgeInsets.all(16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -852,10 +828,9 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
                       style: TextStyle(fontFamily: 'TideFont'),
                     ),
                     subtitle: const TideSettingsDescription(
-                      '将选定机器人作为本机 OpenAI 兼容 API 服务提供给同一局域网设备。',
+                      '通过局域网 OpenAI 兼容 API 调用机器人。',
                     ),
                     value: _externalApiEnabled,
-                    activeThumbColor: theme.primary,
                     onChanged: _toggleExternalApi,
                   ),
                   if (_externalApiEnabled) ...[
@@ -921,45 +896,18 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
                 ],
               ),
             ),
-            const SizedBox(height: 12),
-            FrostCard(
+            const TideSettingsSectionHeader('调试'),
+            TideSettingsSurface(
               padding: const EdgeInsets.all(16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '开发日志',
-                              style: TextStyle(
-                                fontFamily: 'TideFont',
-                                fontSize: 16,
-                                fontWeight: FontWeight.w700,
-                                color: theme.onGlassStrong,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              '仅本次运行有效；退出或重启 App 后自动关闭。',
-                              style: TextStyle(
-                                fontFamily: 'TideFont',
-                                color: theme.onGlassWeak,
-                                fontSize: 13,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Switch.adaptive(
-                        value: _logging,
-                        activeThumbColor: theme.primary,
-                        onChanged: _toggleLog,
-                      ),
-                    ],
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('开发日志'),
+                    subtitle: const TideSettingsDescription('退出应用或重启后自动关闭。'),
+                    value: _logging,
+                    onChanged: _toggleLog,
                   ),
                   if (_logging) ...[
                     const SizedBox(height: 12),
@@ -1001,10 +949,7 @@ class LogHistoryPage extends StatelessWidget {
     final theme = TideTheme.of(context);
     return TideBackground(
       child: TideIslandScaffold(
-        header: tidePageHeader(
-          context,
-          title: '历史日志',
-        ),
+        header: tidePageHeader(context, title: '历史日志'),
         body: (topInset) => FutureBuilder<List<AppLogSession>>(
           future: AppLogService.instance.history(),
           builder: (_, snapshot) {

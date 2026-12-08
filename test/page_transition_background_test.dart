@@ -1,12 +1,14 @@
+import 'dart:convert';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:skytide/theme.dart';
 import 'package:skytide/tide_liquid_glass.dart';
 import 'package:skytide/tide_live_glass.dart';
-import 'package:skytide/tide_transition_backdrop.dart';
+import 'package:skytide/wallpaper_readability.dart';
 
 class _WallpaperGlassTheme extends TideTheme {
   @override
@@ -20,7 +22,172 @@ class _WallpaperGlassTheme extends TideTheme {
       const AssetImage('assets/images/logo.png');
 }
 
+class _DarkWallpaperGlassTheme extends _WallpaperGlassTheme {
+  static const wallpaper = Color(0xFF125C52);
+  static final _image = MemoryImage(
+    base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMQigkCAAFEAMEUAEIBAAAAAElFTkSuQmCC',
+    ),
+  );
+
+  @override
+  ImageProvider<Object> get globalBackgroundImage => _image;
+
+  @override
+  double get effectiveBackgroundOpacity => 0;
+
+  @override
+  final wallpaperPalette = WallpaperPalette(
+    samples: const [wallpaper],
+    scrim: Colors.transparent,
+    background: Colors.white,
+    primary: Colors.white,
+    secondary: Colors.white,
+  );
+}
+
 void main() {
+  testWidgets(
+    'predictive back keeps outgoing wallpaper and its card from flashing',
+    (tester) async {
+      final navigator = GlobalKey<NavigatorState>();
+      final capture = GlobalKey();
+      final theme = _DarkWallpaperGlassTheme();
+      addTearDown(theme.dispose);
+      const outgoing = ValueKey('outgoing-wallpaper');
+      const card = ValueKey('outgoing-glass-card');
+      // A vivid preceding page makes any unintended transparency obvious.
+      await tester.pumpWidget(
+        SkyTideThemeProvider(
+          theme: theme,
+          child: MaterialApp(
+            navigatorKey: navigator,
+            theme: ThemeData(
+              platform: TargetPlatform.android,
+              pageTransitionsTheme: tidePageTransitionsTheme,
+            ),
+            builder: (_, child) => RepaintBoundary(
+              key: capture,
+              child: TideBackground(child: child!),
+            ),
+            home: const Scaffold(backgroundColor: Color(0xFFFF00FF)),
+          ),
+        ),
+      );
+      await tester.runAsync(
+        () =>
+            precacheImage(theme.globalBackgroundImage, capture.currentContext!),
+      );
+      await tester.pumpAndSettle();
+      navigator.currentState!.push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => const TideBackground(
+            key: outgoing,
+            child: Scaffold(
+              backgroundColor: Colors.transparent,
+              body: Center(
+                child: SizedBox(
+                  width: 180,
+                  height: 100,
+                  child: TideLiquidGlass.base(
+                    key: card,
+                    child: SizedBox.expand(),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      Future<Color> sample(Offset point) async =>
+          (await tester.runAsync(() async {
+            final boundary =
+                capture.currentContext!.findRenderObject()!
+                    as RenderRepaintBoundary;
+            final image = await boundary.toImage(pixelRatio: 1);
+            try {
+              final bytes = (await image.toByteData(
+                format: ui.ImageByteFormat.rawRgba,
+              ))!;
+              final offset =
+                  (point.dy.round() * image.width + point.dx.round()) * 4;
+              return Color.fromARGB(
+                bytes.getUint8(offset + 3),
+                bytes.getUint8(offset),
+                bytes.getUint8(offset + 1),
+                bytes.getUint8(offset + 2),
+              );
+            } finally {
+              image.dispose();
+            }
+          }))!;
+
+      final page = find.byKey(outgoing);
+      final lens = find.descendant(
+        of: find.byKey(card),
+        matching: find.byType(TideLiveGlass),
+      );
+      final lensState = tester.state(lens);
+      expect(
+        tester.widget<TideLiveGlass>(lens).settings.platformViewFallbackColor,
+        _DarkWallpaperGlassTheme.wallpaper,
+      );
+      final rest = tester.getRect(page);
+      Offset wallpaperPoint(Rect rect) =>
+          Offset(rect.left + rect.width / 4, rect.center.dy);
+      final baseline = await sample(wallpaperPoint(rest));
+      final cardBaseline = await sample(tester.getCenter(lens));
+      Future<Object?> gesture(String method, [Object? args]) async {
+        const channel = SystemChannels.backGesture;
+        Object? result;
+        await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+          channel.name,
+          channel.codec.encodeMethodCall(MethodCall(method, args)),
+          (reply) => result = channel.codec.decodeEnvelope(reply!),
+        );
+        return result;
+      }
+
+      expect(
+        await gesture('startBackGesture', {
+          'touchOffset': [5.0, 300.0],
+          'progress': 0.0,
+          'swipeEdge': 0,
+        }),
+        isTrue,
+      );
+      void expectNear(Color actual, Color expected) {
+        // Native predictive back intentionally dims slightly. The old shared
+        // backdrop exposed magenta; an unbacked white lens is also far off.
+        expect(actual.r, closeTo(expected.r, .15));
+        expect(actual.g, closeTo(expected.g, .15));
+        expect(actual.b, closeTo(expected.b, .15));
+      }
+
+      for (final progress in [.2, .4, .55, .75]) {
+        await gesture('updateBackGestureProgress', {
+          'touchOffset': [progress * 360, 300.0],
+          'progress': progress,
+          'swipeEdge': 0,
+        });
+        await tester.pump();
+        final moved = tester.getRect(page);
+        expect(moved, isNot(rest));
+        expect(tester.state(lens), same(lensState));
+        expectNear(await sample(wallpaperPoint(moved)), baseline);
+        expectNear(await sample(tester.getCenter(lens)), cardBaseline);
+      }
+      await gesture('cancelBackGesture');
+      await tester.pumpAndSettle();
+      expect(tester.getRect(page), rest);
+      expect(await sample(wallpaperPoint(rest)), baseline);
+      expectNear(await sample(tester.getCenter(lens)), cardBaseline);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
   for (final platform in [
     TargetPlatform.android,
     TargetPlatform.iOS,
@@ -35,6 +202,7 @@ void main() {
         const spaceGlass = ValueKey('space glass');
         const detailGlass = ValueKey('detail glass');
         Widget page(Key key) => TideBackground(
+          key: ValueKey('wallpaper-${key.toString()}'),
           child: Scaffold(
             backgroundColor: Colors.transparent,
             body: Center(
@@ -58,8 +226,7 @@ void main() {
                 platform: platform,
                 pageTransitionsTheme: tidePageTransitionsTheme,
               ),
-              builder: (_, child) =>
-                  TideBackground(providesGlobalBackdrop: true, child: child!),
+              builder: (_, child) => TideBackground(child: child!),
               home: page(spaceGlass),
             ),
           ),
@@ -85,20 +252,18 @@ void main() {
         final detailState = tester.state(lens(detailGlass));
         expectLive(spaceGlass, originalState);
         expectLive(detailGlass, detailState);
-        expect(
-          find.byType(TideTransitionBackdrop),
-          platform == TargetPlatform.android ? findsNWidgets(2) : findsNothing,
-        );
-        if (platform == TargetPlatform.android) {
+        void expectOwnWallpaper(Key key) {
+          final background = find.byKey(
+            ValueKey('wallpaper-${key.toString()}'),
+          );
           expect(
-            find.byWidgetPredicate(
-              (widget) =>
-                  widget is Image &&
-                  widget.key != TideTransitionBackdrop.imageKey,
-            ),
-            findsOneWidget, // the shared wallpaper, not one per moving page
+            find.descendant(of: background, matching: find.byType(Image)),
+            findsOneWidget,
           );
         }
+
+        expectOwnWallpaper(spaceGlass);
+        expectOwnWallpaper(detailGlass);
         final context = tester.element(lens(detailGlass));
         expect(
           Theme.of(context).pageTransitionsTheme,
@@ -111,6 +276,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
         expectLive(spaceGlass, originalState);
         expectLive(detailGlass, detailState);
+        expectOwnWallpaper(detailGlass);
         await tester.pumpAndSettle();
         expectLive(spaceGlass, originalState);
         expect(tester.getCenter(lens(spaceGlass)), originalPosition);

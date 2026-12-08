@@ -435,7 +435,7 @@ class _SpacePageState extends State<SpacePage> {
             : Brightness.dark,
         statusBarBrightness: theme.isDark ? Brightness.dark : Brightness.light,
       ),
-      child: page,
+      child: TideBackground(child: page),
     );
   }
 

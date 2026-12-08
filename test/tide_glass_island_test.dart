@@ -18,7 +18,6 @@ import 'package:skytide/tide_liquid_glass.dart';
 import 'package:skytide/tide_live_glass.dart';
 import 'package:skytide/tide_popover.dart';
 import 'package:skytide/tide_settings_group.dart';
-import 'package:skytide/tide_transition_backdrop.dart';
 import 'package:skytide/ui_create_bot.dart';
 import 'package:skytide/ui_profile.dart';
 import 'package:skytide/ui_space_square.dart';
@@ -174,6 +173,44 @@ void main() {
           lessThan(tester.getTopLeft(second).dy),
         );
         expect(find.byTooltip('说明'), findsNothing);
+        final list = tester.widget<ListView>(find.byType(ListView).first);
+        final sections = (list.childrenDelegate as SliverChildListDelegate)
+            .children
+            .whereType<TideSettingsSectionHeader>()
+            .map((header) => header.title);
+        if (general) {
+          expect(
+            sections,
+            containsAll([
+              '消息显示',
+              '对话感知',
+              '回复节奏',
+              '主动联系',
+              '联网搜索',
+              '图像生成',
+              '语音与通话',
+              '表情包',
+              '智能辅助',
+              '生活与动态',
+            ]),
+          );
+        } else {
+          expect(
+            sections,
+            containsAll(['媒体压缩', '交互反馈', '设备感知与主动联系', '局域网服务', '调试']),
+          );
+        }
+        final switchTheme = Theme.of(tester.element(first)).switchTheme;
+        expect(switchTheme.trackOutlineColor?.resolve({}), Colors.transparent);
+        expect(
+          switchTheme.thumbColor?.resolve({WidgetState.selected}),
+          Colors.white,
+        );
+        for (final description in tester.widgetList<TideSettingsDescription>(
+          descriptions,
+        )) {
+          expect(description.text.length, lessThanOrEqualTo(45));
+        }
       }
 
       final heading = find.text(title);
@@ -419,9 +456,14 @@ void main() {
     final updated = find.textContaining('最近更新');
     final explanation = find.textContaining('平均心率、心情、压力和步数每小时更新');
     final info = find.widgetWithIcon(IconButton, Icons.error_outline_rounded);
+    final schedule = find.text('今日日程');
     expect(
-      tester.getTopLeft(firstCard).dy - tester.getBottomLeft(updated).dy,
-      closeTo(10, 1),
+      tester.getCenter(schedule).dy,
+      closeTo(tester.getCenter(updated).dy, 1),
+    );
+    expect(
+      tester.getTopLeft(firstCard).dy - tester.getBottomLeft(schedule).dy,
+      closeTo(22, 2),
     );
     expect(
       tester.getTopLeft(info).dx,
@@ -458,6 +500,16 @@ void main() {
     expect(tester.getBottomLeft(find.text('TA的数据')).dy, lessThan(0));
     expect(tester.getRect(back), original);
     scroll.jumpTo(0);
+    await tester.pumpAndSettle();
+
+    await tester.runAsync(() async {
+      await tester.tap(schedule);
+      await tester.pump();
+    });
+    await _untilVisible(tester, find.text('今天还没有日程'));
+    await tester.pumpAndSettle();
+    expect(find.text('重新生成日程'), findsOneWidget);
+    await tester.tap(back);
     await tester.pumpAndSettle();
 
     for (var i = 0; i < vitalTitles.length; i++) {
@@ -572,11 +624,11 @@ void main() {
       expect(find.text('生图参考图'), findsOneWidget);
       expect(islands, findsNWidgets(2));
       expect(
-        find.byWidgetPredicate(
-          (widget) =>
-              widget is Image &&
-              widget.key != TideTransitionBackdrop.imageKey &&
-              widget.image == FileImage(wallpaper),
+        find.descendant(
+          of: find.byType(BotReferenceImagesPage),
+          matching: find.byWidgetPredicate(
+            (widget) => widget is Image && widget.image == FileImage(wallpaper),
+          ),
         ),
         findsOneWidget,
       );

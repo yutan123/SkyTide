@@ -4537,12 +4537,13 @@ class _ChatRoomPageState extends State<ChatRoomPage>
                   ? Image.file(
                       File(effBg),
                       fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => theme.hasGlobalBackground
-                          ? const SizedBox.expand()
+                      errorBuilder: (_, __, ___) =>
+                          theme.hasGlobalBackground && !_chatBackgroundCleared
+                          ? const TideBackground(child: SizedBox.expand())
                           : const DefaultChatBackground(),
                     )
                   : theme.hasGlobalBackground && !_chatBackgroundCleared
-                  ? const SizedBox.expand()
+                  ? const TideBackground(child: SizedBox.expand())
                   : theme.isTelegram
                   ? const TelegramWallpaper()
                   : const DefaultChatBackground(),

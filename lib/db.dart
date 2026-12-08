@@ -1690,6 +1690,36 @@ class DBManager {
     );
   }
 
+  /// A generation request can outlive a simultaneous tool edit (or run in
+  /// another isolate). Never replace a schedule newer than the merge input.
+  Future<bool> replaceLifeScheduleIfUnchanged(
+    Map<String, dynamic> schedule, {
+    required Map<String, dynamic>? previous,
+  }) async {
+    final db = await database;
+    return db.transaction((txn) async {
+      final rows = await txn.query(
+        'bot_life_schedules',
+        where: 'bot_id = ? AND date_key = ?',
+        whereArgs: [schedule['bot_id'], schedule['date_key']],
+        limit: 1,
+      );
+      if (previous == null
+          ? rows.isNotEmpty
+          : rows.isEmpty ||
+                rows.single.length != previous.length ||
+                previous.entries.any((e) => rows.single[e.key] != e.value)) {
+        return false;
+      }
+      await txn.insert(
+        'bot_life_schedules',
+        schedule,
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+      return true;
+    });
+  }
+
   // ================= Bots CRUD =================
   Future<List<Map<String, dynamic>>> getAllBots({
     bool throwOnError = false,

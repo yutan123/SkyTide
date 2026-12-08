@@ -781,6 +781,7 @@ class FrostCard extends StatelessWidget {
   final VoidCallback? onLongPress;
   final bool liquid;
   final bool transparent;
+  final bool flat;
   const FrostCard({
     super.key,
     required this.child,
@@ -792,6 +793,7 @@ class FrostCard extends StatelessWidget {
     this.onLongPress,
     this.liquid = true,
     this.transparent = false,
+    this.flat = false,
   });
   @override
   Widget build(BuildContext context) {
@@ -833,11 +835,10 @@ class FrostCard extends StatelessWidget {
                 fill,
               ),
               borderRadius: shape,
-              border: Border.all(
-                color: TideTheme.of(context).border,
-                width: 0.5,
-              ),
-              boxShadow: theme.isWechat
+              border: flat
+                  ? null
+                  : Border.all(color: TideTheme.of(context).border, width: 0.5),
+              boxShadow: theme.isWechat || flat
                   ? []
                   : [
                       BoxShadow(

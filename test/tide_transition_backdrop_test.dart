@@ -1,7 +1,4 @@
-import 'dart:ui' as ui;
-
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:skytide/theme.dart';
 import 'package:skytide/tide_liquid_glass.dart';
@@ -75,69 +72,5 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.state(glass), same(state));
     }
-  });
-
-  testWidgets('wallpaper remains viewport-aligned inside a native fade', (
-    tester,
-  ) async {
-    final motion = ValueNotifier<double>(.5);
-    addTearDown(motion.dispose);
-    final capture = GlobalKey();
-    await tester.pumpWidget(
-      RepaintBoundary(
-        key: capture,
-        child: ColoredBox(
-          color: Colors.black,
-          child: ValueListenableBuilder(
-            valueListenable: motion,
-            builder: (context, value, child) => Opacity(
-              opacity: value,
-              child: FractionalTranslation(
-                translation: const Offset(.25, 0),
-                child: child,
-              ),
-            ),
-            child: TideTransitionBackdrop(
-              motion: motion,
-              child: const Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                textDirection: TextDirection.ltr,
-                children: [
-                  Expanded(child: ColoredBox(color: Color(0xFFFF0000))),
-                  Expanded(child: ColoredBox(color: Color(0xFF0000FF))),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-
-    Future<(int, int)> sample() async {
-      return (await tester.runAsync(() async {
-        final boundary =
-            capture.currentContext!.findRenderObject()!
-                as RenderRepaintBoundary;
-        final image = await boundary.toImage();
-        try {
-          final data = (await image.toByteData(
-            format: ui.ImageByteFormat.rawRgba,
-          ))!;
-          final pixel = (image.height ~/ 2 * image.width + 450) * 4;
-          return (data.getUint8(pixel), data.getUint8(pixel + 2));
-        } finally {
-          image.dispose();
-        }
-      }))!;
-    }
-
-    // At x=450 the unaligned (page-local) sample would still be red.
-    final (red, blue) = await sample();
-    expect(red, 0);
-    expect(blue, closeTo(128, 2));
-    motion.value = 1;
-    await tester.pump();
-    // No second wallpaper is painted once the page is fully opaque.
-    expect(await sample(), (0, 0));
   });
 }

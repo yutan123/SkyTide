@@ -8,6 +8,7 @@ import 'tide_live_glass.dart';
 import 'tide_glass_tuning.dart';
 
 import 'theme.dart';
+import 'wallpaper_readability.dart';
 
 enum TideGlassPreset { base, dock, accentCapsule, island, dockLens }
 
@@ -166,13 +167,14 @@ class _TideLiquidGlassState extends State<TideLiquidGlass>
       return true;
     });
     final radius = BorderRadius.circular(widget.radius);
+    final missingBackdrop = _missingBackdropColor(theme);
     final shader = GlassMotionRepaint(
       motion: Listenable.merge(motion),
       child: AnimatedBuilder(
         animation: _flow,
         builder: (_, _) => TideLiveGlass(
           radius: widget.radius,
-          settings: _settingsFor(theme),
+          settings: _settingsFor(theme, missingBackdrop),
           clipExpansion: widget.clipExpansion,
         ),
       ),
@@ -211,7 +213,21 @@ class _TideLiquidGlassState extends State<TideLiquidGlass>
     );
   }
 
-  LiquidGlassSettings _settingsFor(TideTheme theme) {
+  Color? _missingBackdropColor(TideTheme theme) {
+    if (!theme.useLiquidGlass ||
+        widget.preset == TideGlassPreset.dock ||
+        widget.preset == TideGlassPreset.dockLens) {
+      return null;
+    }
+    // Refraction can reach outside the route's current paint bounds while
+    // it slides/scales. The shader uses this color only for missing sample
+    // alpha; valid wallpaper and foreground pixels still refract live.
+    return WallpaperPalette.maybeOf(context)?.representative ??
+        theme.wallpaperPalette?.representative ??
+        Color.alphaBlend(theme.wallpaperScrim, theme.pageBackground);
+  }
+
+  LiquidGlassSettings _settingsFor(TideTheme theme, Color? missingBackdrop) {
     final dock =
         widget.preset == TideGlassPreset.dock ||
         widget.preset == TideGlassPreset.dockLens;
@@ -222,6 +238,7 @@ class _TideLiquidGlassState extends State<TideLiquidGlass>
         1 + (baseline - 1) * tuning.refraction;
     if (widget.tint case final tint?) {
       return LiquidGlassSettings(
+        platformViewFallbackColor: missingBackdrop,
         glassColor: tint.withValues(alpha: TideLiquidGlass.chatTintAlpha),
         thickness: 20 * tuning.thickness,
         blur: .6 * tuning.blur,
@@ -250,6 +267,7 @@ class _TideLiquidGlassState extends State<TideLiquidGlass>
     final isDockLens = widget.preset == TideGlassPreset.dockLens;
     final isCard = widget.preset == TideGlassPreset.base;
     return LiquidGlassSettings(
+      platformViewFallbackColor: missingBackdrop,
       glassColor: isDockLens
           ? (theme.isDark ? const Color(0x06F8FBFF) : const Color(0x087F9DB5))
           : isIsland

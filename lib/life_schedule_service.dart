@@ -2,6 +2,8 @@ import 'assistant_output_guard.dart';
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
+
 import 'ai.dart';
 import 'app_log_service.dart';
 import 'chat_content.dart';
@@ -122,6 +124,85 @@ List<Map<String, dynamic>> decodeLifeScheduleTimeline(
     }
   } catch (_) {}
   return [];
+}
+
+enum LifeScheduleRewrite { futureOnly, wholeDay }
+
+typedef LifeScheduleSlot = ({
+  Map<String, dynamic> entry,
+  DateTime start,
+  DateTime end,
+});
+
+List<LifeScheduleSlot> lifeScheduleSlots(
+  String day,
+  List<Map<String, dynamic>> entries,
+) {
+  final slots = <LifeScheduleSlot>[];
+  for (final entry in entries) {
+    final time = '${entry['time'] ?? ''}';
+    if (!isLifeScheduleClockTime(time) ||
+        '${entry['activity'] ?? ''}'.trim().isEmpty) continue;
+    final start = vitalTime(day, time);
+    final end = vitalTime(day, '${entry['end_time'] ?? ''}');
+    if (start == null || end == null || !end.isAfter(start)) continue;
+    slots.add((entry: entry, start: start, end: end));
+  }
+  return slots..sort((a, b) => a.start.compareTo(b.start));
+}
+
+/// Use the finish-time cutoff: the model can reply after a new slot begins.
+/// Fixed commitments are retained even for an explicit whole-day rewrite.
+List<Map<String, dynamic>>? mergeLifeScheduleRewrite({
+  required String day,
+  required DateTime cutoff,
+  required LifeScheduleRewrite mode,
+  required List<Map<String, dynamic>> existing,
+  required List<Map<String, dynamic>> generated,
+}) {
+  final oldSlots = lifeScheduleSlots(day, existing);
+  final protected = oldSlots.where((slot) =>
+      slot.entry['rigid'] == true ||
+      (mode == LifeScheduleRewrite.futureOnly && !slot.start.isAfter(cutoff)));
+  bool overlaps(LifeScheduleSlot a, LifeScheduleSlot b) =>
+      a.start.isBefore(b.end) && b.start.isBefore(a.end);
+  final proposals = lifeScheduleSlots(day, generated);
+  if (mode == LifeScheduleRewrite.wholeDay &&
+      proposals.any((slot) => protected.any((fixed) =>
+          overlaps(slot, fixed) &&
+          !(slot.start == fixed.start &&
+              slot.end == fixed.end &&
+              slot.entry['activity'] == fixed.entry['activity'])))) {
+    return null;
+  }
+  final replacement = proposals
+      .where((slot) =>
+          (mode == LifeScheduleRewrite.wholeDay || slot.start.isAfter(cutoff)) &&
+          !protected.any((fixed) => overlaps(slot, fixed)))
+      .toList();
+  if (replacement.isEmpty) return null;
+  for (var i = 1; i < replacement.length; i++) {
+    if (overlaps(replacement[i - 1], replacement[i])) return null;
+  }
+  final merged = [...protected, ...replacement]
+    ..sort((a, b) => a.start.compareTo(b.start));
+  if (mode == LifeScheduleRewrite.futureOnly) {
+    // Never silently erase a slot the model omitted. Tomorrow's wake time
+    // can change, so only require coverage through the end of today.
+    final midnight = vitalTime(day, '次日00:00')!;
+    for (final old in oldSlots.where((slot) => slot.start.isAfter(cutoff))) {
+      final end = old.end.isAfter(midnight) ? midnight : old.end;
+      var coveredUntil = old.start;
+      for (final slot in merged) {
+        if (!slot.end.isAfter(coveredUntil)) continue;
+        if (slot.start.isAfter(coveredUntil)) break;
+        coveredUntil = slot.end;
+        if (!coveredUntil.isBefore(end)) break;
+      }
+      if (coveredUntil.isBefore(end)) return null;
+    }
+  }
+  return merged.map((slot) => slot.entry).toList();
 }
 
 class LifeScheduleService {
@@ -269,16 +350,48 @@ class LifeScheduleService {
   }
 
   final Map<String, Future<Map<String, dynamic>?>> _generationFlights = {};
+  final Map<(String, String), Future<bool>> _rewriteFlights = {};
+  final _revision = ValueNotifier<int>(0);
+
+  Listenable get revision => _revision;
+
+  bool isRewriting(String botId, String day) =>
+      _rewriteFlights.containsKey((botId, day));
+
+  Future<bool> regenerateToday(String botId, LifeScheduleRewrite mode) {
+    final day = dateKey();
+    final key = (botId, day);
+    return _rewriteFlights[key] ??= Future<bool>.microtask(() async {
+      _revision.value++;
+      try {
+        if (!await enabled()) return false;
+        final pending = _generationFlights['$botId:$day'];
+        if (pending != null) await pending;
+        if (dateKey() != day) return false;
+        return await generateToday(botId, date: day, rewrite: mode) != null;
+      } catch (error) {
+        AppLogService.instance.add('SCHEDULE', '重新生成 $day 日程失败：$error');
+        return false;
+      } finally {
+        _rewriteFlights.remove(key);
+        _revision.value++;
+      }
+    });
+  }
 
   /// Returns today's schedule, generating it on first interaction when absent.
   Future<Map<String, dynamic>?> ensureToday(String botId) async {
     if (!await enabled()) return null;
     final key = dateKey();
+    if (isRewriting(botId, key)) {
+      return DBManager().getLifeSchedule(botId, key);
+    }
     final existing = await DBManager().getLifeSchedule(botId, key);
     if (existing != null) {
       final timeline = decodeLifeScheduleTimeline(existing);
       final nights = timeline.where((e) => '${e['activity']}'.contains('睡'));
-      final valid = timeline.every((e) => e['steps'] is num) &&
+      final valid =
+          timeline.every((e) => e['steps'] is num) &&
           nights.any((e) {
             final start = vitalTime(key, '${e['time']}');
             var end = vitalTime(key, '${e['end_time']}');
@@ -289,16 +402,22 @@ class LifeScheduleService {
           });
       if (valid) {
         if (!await BotVitalSignsService.instance.hasSchedule(botId, key)) {
-          await BotVitalSignsService.instance
-              .applySchedule(botId, key, timeline);
+          await BotVitalSignsService.instance.applySchedule(
+            botId,
+            key,
+            timeline,
+          );
         }
         return Map<String, dynamic>.from(existing);
       }
     }
+    if (isRewriting(botId, key)) {
+      return DBManager().getLifeSchedule(botId, key);
+    }
     final flightKey = '$botId:$key';
     final future = _generationFlights.putIfAbsent(
       flightKey,
-      () => generateToday(botId),
+      () => generateToday(botId, date: key),
     );
     try {
       final generated = await future;
@@ -315,7 +434,8 @@ class LifeScheduleService {
   Future<void> generateDueSchedules({DateTime? now}) async {
     if (!await enabled()) return;
     final current = now ?? DateTime.now();
-    final configured = int.tryParse(
+    final configured =
+        int.tryParse(
           await DBManager().getKV('life_schedule_generation_hour') ?? '',
         ) ??
         7;
@@ -331,11 +451,19 @@ class LifeScheduleService {
   Future<Map<String, dynamic>?> generateToday(
     String botId, {
     String extra = '',
+    String? date,
+    LifeScheduleRewrite? rewrite,
   }) async {
     if (!await enabled()) return null;
     final db = DBManager();
-    final key = dateKey();
-    final old = await db.getLifeSchedule(botId, key);
+    final key = date ?? dateKey();
+    var old = await db.getLifeSchedule(botId, key);
+    Map<String, dynamic>? unchanged() => rewrite == null ? old : null;
+    final scope = rewrite == LifeScheduleRewrite.futureOnly
+        ? '\n这是仅重排未开始时段的请求。已开始的时段与全部刚性事项必须原样保留，'
+          '新安排从原第一个未开始时段的起点接续。保留原主题、心情和穿搭。'
+          '覆盖原剩余时段直至入睡，不留空档；可以调整次日醒来时间。'
+        : '';
     final all = await pools();
     final random = Random();
     String choose(String type) {
@@ -351,7 +479,8 @@ class LifeScheduleService {
     final result = await AIManager().sendMessage(
       task: AIRequestTask.lifeSchedule,
       botId: botId,
-      text: '''这是内部日程任务，不要和用户聊天。请只输出 JSON。
+      text:
+          '''这是内部日程任务，不要和用户聊天。请只输出 JSON。
 今天是 $key。当前本地时间：${DateTime.now().toIso8601String()}。为自己生成真实连续的拟人化生活状态。\n已有日程（保留刚性事项）：${jsonEncode(old)}
 ${BotVitalSignsService.instance.context(await BotVitalSignsService.instance.snapshot(botId))}
 主题：$theme；心情：$mood；穿搭风格：$outfitStyle；日程类型：$scheduleType。
@@ -373,7 +502,7 @@ ${BotVitalSignsService.instance.context(await BotVitalSignsService.instance.snap
 首次生成时请同时给出 body 对象，依据人设已有身高体重，缺失则生成适合角色且无需性别判断的稳定初始数据；字段 height(cm)、weight(kg)、heart(静息平均心率)、temperature；不要生成血压字段。
 输出格式（首次 body 必填；已有身体数据时不要重新生成身高）：
 {"body":{"height":170,"weight":60,"heart":70,"temperature":36.5},"theme":"...","mood":"...","outfit_style":"$outfitStyle","outfit":"详细完整的从头到脚穿搭、鞋袜、材质、配饰、发型与整体氛围","sleep_plan_start":"23:30","sleep_plan_end":"次日07:00","timeline":[{"time":"09:00","end_time":"10:30","activity":"...","weather":"晴","steps":800,"rigid":false}]}
-从你决定的起床时间安排当天生活，直到下一次睡觉结束。不要使用固定的09:00或23:00。按任务实际耗时自由安排足够多的连续时段，短任务不要虚构为一小时，不能重叠，不能留出不合理的大空档；每条都必须提供晚于开始时间的 end_time。必须包含一条睡觉时段（从入睡到起床）。刚性事项仅限上班、已预约、就医、重要工作等不可随意改变的事情。$extra''',
+从你决定的起床时间安排当天生活，直到下一次睡觉结束。不要使用固定的09:00或23:00。按任务实际耗时自由安排足够多的连续时段，短任务不要虚构为一小时，不能重叠，不能留出不合理的大空档；每条都必须提供晚于开始时间的 end_time。必须包含一条睡觉时段（从入睡到起床）。刚性事项仅限上班、已预约、就医、重要工作等不可随意改变的事情。$scope$extra''',
       persistResponse: false,
       includeChatHistory: false,
       enableAutoSummary: false,
@@ -385,58 +514,93 @@ ${BotVitalSignsService.instance.context(await BotVitalSignsService.instance.snap
         'SCHEDULE',
         '生成 $key 日程失败：${result['error'] ?? '模型请求失败'}',
       );
-      return old;
+      return unchanged();
     }
     final text = result['reply']?.toString() ?? '';
     final payload = parseLifeSchedulePayload(text);
     if (payload == null || payload['timeline'] is! List) {
-      AppLogService.instance.add(
-        'SCHEDULE',
-        '生成 $key 日程的响应无法解析，未覆盖现有日程',
-      );
-      return old;
+      AppLogService.instance.add('SCHEDULE', '生成 $key 日程的响应无法解析，未覆盖现有日程');
+      return unchanged();
     }
     try {
-      final timeline = (payload['timeline'] as List)
+      var timeline = (payload['timeline'] as List)
           .whereType<Map>()
-          .map<Map<String, dynamic>>((e) => <String, dynamic>{
-                'time': e['time']?.toString() ?? '',
-                'end_time': e['end_time']?.toString() ?? '',
-                'activity': e['activity']?.toString().trim() ?? '',
-                'weather': e['weather']?.toString().trim() ?? '',
-                'steps': vitalInt(e['steps']),
-                'rigid': e['rigid'] == true,
-              })
-          .where((e) =>
-              (e['time']?.toString().isNotEmpty ?? false) &&
-              (e['activity']?.toString().isNotEmpty ?? false))
+          .map<Map<String, dynamic>>(
+            (e) => <String, dynamic>{
+              'time': e['time']?.toString() ?? '',
+              'end_time': e['end_time']?.toString() ?? '',
+              'activity': e['activity']?.toString().trim() ?? '',
+              'weather': e['weather']?.toString().trim() ?? '',
+              'steps': vitalInt(e['steps']),
+              'rigid': e['rigid'] == true,
+            },
+          )
+          .where(
+            (e) =>
+                (e['time']?.toString().isNotEmpty ?? false) &&
+                (e['activity']?.toString().isNotEmpty ?? false),
+          )
           .toList();
       _normalizeTimeline(timeline, all['weather'] ?? const <String>[]);
-      if (old != null &&
-          _timeline(old).where((e) => e['rigid'] == true).any((e) =>
-              !timeline.any((n) =>
-                  n['rigid'] == true &&
-                  n['time'] == e['time'] &&
-                  n['end_time'] == e['end_time'] &&
-                  n['activity'] == e['activity']))) return old;
-      final sleepEntries =
-          timeline.where((e) => '${e['activity']}'.contains('睡')).toList();
-      if (sleepEntries.isEmpty) return old;
+      if (rewrite != null) {
+        // Re-read after the request so changes made by the bot during
+        // generation are included when deciding which entries to protect.
+        old = await db.getLifeSchedule(botId, key);
+        final cutoff = DateTime.now();
+        if (dateKey(cutoff) != key) return null;
+        final merged = mergeLifeScheduleRewrite(
+          day: key,
+          cutoff: cutoff,
+          mode: rewrite,
+          existing: old == null ? [] : _timeline(old),
+          generated: timeline,
+        );
+        if (merged == null) {
+          AppLogService.instance.add(
+            'SCHEDULE',
+            '重新生成 $key 日程未通过时段校验，未覆盖原日程',
+          );
+          return null;
+        }
+        timeline = merged;
+      } else if (old != null &&
+          _timeline(old)
+              .where((e) => e['rigid'] == true)
+              .any(
+                (e) => !timeline.any(
+                  (n) =>
+                      n['rigid'] == true &&
+                      n['time'] == e['time'] &&
+                      n['end_time'] == e['end_time'] &&
+                      n['activity'] == e['activity'],
+                ),
+              ))
+        return unchanged();
+      final sleepEntries = timeline
+          .where((e) => '${e['activity']}'.contains('睡'))
+          .toList();
+      if (sleepEntries.isEmpty) return unchanged();
       final selected = sleepEntries.last;
       final sleepStart = vitalTime(key, '${selected['time']}');
       var sleepEnd = vitalTime(key, '${selected['end_time']}');
-      if (sleepStart == null || sleepEnd == null) return old;
+      if (sleepStart == null || sleepEnd == null) return unchanged();
       if (!sleepEnd.isAfter(sleepStart))
         sleepEnd = sleepEnd.add(const Duration(days: 1));
       if (sleepEnd.difference(sleepStart).inMinutes < 420 ||
-          sleepEnd.difference(sleepStart).inMinutes > 540) return old;
-      final outfit = payload['outfit']?.toString().trim() ?? '';
-      if (timeline.length < 2 || outfit.isEmpty) {
+          sleepEnd.difference(sleepStart).inMinutes > 540)
+        return unchanged();
+      final preserveDetails =
+          rewrite == LifeScheduleRewrite.futureOnly && old != null;
+      final outfit = preserveDetails
+          ? old['outfit']?.toString() ?? ''
+          : payload['outfit']?.toString().trim() ?? '';
+      if (timeline.length < (rewrite == LifeScheduleRewrite.futureOnly ? 1 : 2) ||
+          (!preserveDetails && outfit.isEmpty)) {
         AppLogService.instance.add(
           'SCHEDULE',
           '生成 $key 日程校验失败：有效时间线不足或穿搭为空，未覆盖现有日程',
         );
-        return old;
+        return unchanged();
       }
 
       final now = DateTime.now().millisecondsSinceEpoch;
@@ -456,16 +620,32 @@ ${BotVitalSignsService.instance.context(await BotVitalSignsService.instance.snap
         'generated_at': old?['generated_at'] ?? now,
         'updated_at': now,
       };
-      await db.upsertLifeSchedule(row);
+      if (preserveDetails) {
+        for (final field in ['theme', 'mood', 'outfit_style']) {
+          row[field] = old[field];
+        }
+      }
+      if (!await db.replaceLifeScheduleIfUnchanged(row, previous: old)) {
+        return unchanged();
+      }
 
-      await BotVitalSignsService.instance.applySchedule(botId, key, timeline,
-          initial: payload['body'] is Map
+      try {
+        await BotVitalSignsService.instance.applySchedule(
+          botId,
+          key,
+          timeline,
+          initial: !preserveDetails && payload['body'] is Map
               ? Map<String, dynamic>.from(payload['body'])
-              : null);
+              : null,
+        );
+      } catch (error) {
+        AppLogService.instance.add('SCHEDULE', '日程已保存，生活数据同步失败：$error');
+      }
       AppLogService.instance.add('SCHEDULE', '已生成生活日程 $key');
       return row;
-    } catch (_) {
-      return old;
+    } catch (error) {
+      AppLogService.instance.add('SCHEDULE', '保存 $key 日程失败：$error');
+      return unchanged();
     }
   }
 

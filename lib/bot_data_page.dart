@@ -8,6 +8,7 @@ import 'tide_button_feedback.dart';
 import 'package:flutter/cupertino.dart';
 import 'bot_vital_model.dart';
 import 'bot_vital_signs_service.dart';
+import 'bot_today_schedule_page.dart';
 import 'theme.dart';
 import 'wallpaper_readability.dart';
 import 'tide_glass_island.dart';
@@ -630,10 +631,61 @@ class _BotDataPageState extends State<BotDataPage> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    '${data!['sleep'] is Map ? '正在休息' : '${data!['activity'] ?? '日常生活'}'} · 最近更新 ${vitalClock(vitalInt(data!['last_hour']) * 3600000)}',
-                    style: TextStyle(color: theme.onGlassWeak, fontSize: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${data!['sleep'] is Map ? '正在休息' : '${data!['activity'] ?? '日常生活'}'} · 最近更新 ${vitalClock(vitalInt(data!['last_hour']) * 3600000)}',
+                          style: TextStyle(color: theme.onGlassWeak, fontSize: 12),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      TideInkButton(
+                        haptic: true,
+                        borderRadius: BorderRadius.circular(20),
+                        onTap: () async {
+                          await Navigator.push<void>(
+                            context,
+                            MaterialPageRoute<void>(
+                              allowSnapshotting: false,
+                              builder: (_) => BotTodaySchedulePage(
+                                botId: widget.botId,
+                                botName: widget.botName,
+                              ),
+                            ),
+                          );
+                          if (mounted) await load();
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 12,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.today_rounded,
+                                size: 18,
+                                color: theme.onGlassStrong,
+                              ),
+                              const SizedBox(width: 7),
+                              Text(
+                                '今日日程',
+                                style: TextStyle(color: theme.onGlassStrong),
+                              ),
+                              Icon(
+                                Icons.chevron_right_rounded,
+                                size: 18,
+                                color: theme.onGlassStrong,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 10),
                   GridView.builder(

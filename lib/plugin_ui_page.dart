@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
 import 'plugin_contract.dart';
@@ -18,9 +19,20 @@ class PluginUiPage extends StatelessWidget {
   const PluginUiPage({super.key, required this.package});
 
   @override
-  Widget build(BuildContext context) => package.manifest['ui']['type'] == 'web'
-      ? PluginWebPage(package: package)
-      : _DeclarativePluginUiPage(package: package);
+  Widget build(BuildContext context) {
+    final isDark = TideTheme.of(context).isDark;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        systemStatusBarContrastEnforced: false,
+        statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
+        statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
+      ),
+      child: package.manifest['ui']['type'] == 'web'
+          ? PluginWebPage(package: package)
+          : _DeclarativePluginUiPage(package: package),
+    );
+  }
 }
 
 class _DeclarativePluginUiPage extends StatefulWidget {
@@ -212,7 +224,10 @@ class _DeclarativePluginUiPageState extends State<_DeclarativePluginUiPage> {
   @override
   Widget build(BuildContext context) => TideBackground(
     child: TideIslandScaffold(
-      header: tidePageHeader(context, title: widget.package.name),
+      header: TideGlassIslandHeader(
+        title: widget.package.name,
+        onBack: () => Navigator.maybePop(context),
+      ),
       body: (topInset) => SingleChildScrollView(
         padding: EdgeInsets.fromLTRB(20, topInset + 20, 20, 20),
         child: Column(

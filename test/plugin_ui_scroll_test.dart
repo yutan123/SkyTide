@@ -3,9 +3,11 @@ import 'dart:io';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:skytide/plugin_system.dart';
 import 'package:skytide/plugin_ui_page.dart';
+import 'package:skytide/theme.dart';
 import 'package:skytide/tide_glass_island.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 // The platform interface supplies the test double for the native WebView.
@@ -53,7 +55,10 @@ class _WebWidget extends platform.PlatformWebViewWidget {
   _WebWidget(super.params) : super.implementation();
 
   @override
-  Widget build(BuildContext context) => const SizedBox.expand();
+  Widget build(BuildContext context) => const Listener(
+    behavior: HitTestBehavior.opaque,
+    child: SizedBox.expand(),
+  );
 }
 
 class _Delegate extends platform.PlatformNavigationDelegate {
@@ -70,6 +75,33 @@ class _Delegate extends platform.PlatformNavigationDelegate {
     platform.WebResourceErrorCallback callback,
   ) async {}
 }
+
+class _MessagingTheme extends TideTheme {
+  @override
+  bool get usesMessagingLayout => true;
+}
+
+const _statusBar = 24.0;
+
+Widget _app(TideTheme theme, TidePluginPackage package) => SkyTideThemeProvider(
+  theme: theme,
+  child: MaterialApp(
+    builder: (context, child) => MediaQuery(
+      data: MediaQuery.of(
+        context,
+      ).copyWith(padding: const EdgeInsets.only(top: _statusBar)),
+      child: child!,
+    ),
+    home: Builder(
+      builder: (context) => TextButton(
+        onPressed: () => Navigator.of(context).push<void>(
+          MaterialPageRoute(builder: (_) => PluginUiPage(package: package)),
+        ),
+        child: const Text('打开插件'),
+      ),
+    ),
+  ),
+);
 
 void main() {
   testWidgets('declarative plugin scrolls to content below the viewport', (
@@ -93,18 +125,9 @@ void main() {
       'name': '声明式界面',
       'ui': {'entry': 'ui.json'},
     }, directory);
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Builder(
-          builder: (context) => TextButton(
-            onPressed: () => Navigator.of(context).push<void>(
-              MaterialPageRoute(builder: (_) => PluginUiPage(package: package)),
-            ),
-            child: const Text('打开插件'),
-          ),
-        ),
-      ),
-    );
+    final theme = _MessagingTheme();
+    addTearDown(theme.dispose);
+    await tester.pumpWidget(_app(theme, package));
     await tester.tap(find.text('打开插件'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
@@ -119,12 +142,18 @@ void main() {
     final back = find.byIcon(Icons.arrow_back_ios_new_rounded);
     expect(header, findsOneWidget);
     expect(find.byType(AppBar), findsNothing);
+    expect(_pluginStatusBarStyle(tester).statusBarColor, Colors.transparent);
     expect(
       find.descendant(of: header, matching: find.byType(TideGlassIsland)),
       findsNWidgets(2),
     );
     final titleTop = tester.getTopLeft(title).dy;
     final backTop = tester.getTopLeft(back).dy;
+    expect(tester.getTopLeft(find.byType(SingleChildScrollView)).dy, 0);
+    expect(
+      tester.getTopLeft(find.text('第 0 行')).dy,
+      greaterThan(tester.getBottomLeft(header).dy),
+    );
     expect(find.text('第 0 行').hitTestable(), findsOneWidget);
     expect(find.text('页面底部').hitTestable(), findsNothing);
     await tester.drag(
@@ -157,10 +186,13 @@ void main() {
       'ui': {'type': 'web', 'entry': 'index.html'},
     }, directory);
     final web = find.byType(WebViewWidget);
+    final theme = _MessagingTheme();
+    addTearDown(theme.dispose);
+    await tester.pumpWidget(_app(theme, package));
+    await tester.tap(find.text('打开插件'));
     await tester.runAsync(() async {
-      await tester.pumpWidget(
-        MaterialApp(home: PluginUiPage(package: package)),
-      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
       for (var i = 0; i < 30 && web.evaluate().isEmpty; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 10));
         await tester.pump();
@@ -186,8 +218,43 @@ void main() {
       expect(header, findsOneWidget);
       expect(find.byType(AppBar), findsNothing);
       expect(find.text('网页界面'), findsOneWidget);
-      expect(tester.getTopLeft(web).dy, tester.getBottomLeft(header).dy);
-      await tester.pumpWidget(const SizedBox.shrink());
+      expect(_pluginStatusBarStyle(tester).statusBarColor, Colors.transparent);
+      expect(
+        _pluginStatusBarStyle(tester).systemStatusBarContrastEnforced,
+        false,
+      );
+      expect(tester.getTopLeft(web).dy, 0);
+      expect(
+        tester.getTopLeft(find.byIcon(Icons.arrow_back_ios_new_rounded)).dy,
+        greaterThan(_statusBar),
+      );
+      expect(
+        tester.getTopLeft(web).dy,
+        lessThan(tester.getBottomLeft(header).dy),
+      );
+      // The empty space in the floating header must pass touches to the web.
+      final webSurface = find.descendant(
+        of: web,
+        matching: find.byType(Listener),
+      );
+      final distance = (_statusBar + 18) / tester.getSize(web).height;
+      expect(
+        webSurface.hitTestable(at: Alignment(.9, -1 + 2 * distance)),
+        findsOneWidget,
+      );
     });
+    await tester.tap(find.byIcon(Icons.arrow_back_ios_new_rounded));
+    await tester.pumpAndSettle();
+    expect(find.text('打开插件'), findsOneWidget);
+    expect(web, findsNothing);
   });
 }
+
+SystemUiOverlayStyle _pluginStatusBarStyle(WidgetTester tester) => tester
+    .widget<AnnotatedRegion<SystemUiOverlayStyle>>(
+      find.descendant(
+        of: find.byType(PluginUiPage),
+        matching: find.byType(AnnotatedRegion<SystemUiOverlayStyle>),
+      ),
+    )
+    .value;

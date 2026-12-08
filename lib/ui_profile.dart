@@ -1397,8 +1397,8 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
       _searchProvider == 'DeepSeek' ? 'DeepSeek API Key' : '搜索 API Key';
 
   String get _searchKeyHint => _searchProvider == 'DeepSeek'
-      ? '填写 DeepSeek 开放平台 API Key，使用官方联网搜索服务。'
-      : '填写所选搜索服务商提供的 API Key；常规搜索无结果时会自动尝试内部兜底能力。';
+      ? '使用 DeepSeek 官方搜索 API Key。'
+      : '使用所选服务商的 API Key，无结果时自动尝试备用搜索。';
 
   Future<void> _save(String key, String value) async {
     await DBManager().insertKV(key, value);
@@ -1512,7 +1512,6 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
             ? null
             : TideSettingsDescription(description),
         value: value,
-        activeThumbColor: theme.primary,
         onChanged: onChanged,
       ),
       if (child != null)
@@ -1695,15 +1694,15 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
         body: (topInset) => ListView(
           padding: theme.isWechat
               ? const EdgeInsets.only(bottom: 32)
-              : EdgeInsets.fromLTRB(12, topInset + 8, 12, 32),
+              : EdgeInsets.fromLTRB(16, topInset + 4, 16, 32),
           children: [
-            _sectionHeader(theme, '内置生成与记录', Icons.auto_awesome_outlined),
+            const TideSettingsSectionHeader('内置生成与记录'),
             TideSettingsGroup(
               rows: [
                 _settingSwitch(
                   theme: theme,
                   title: '今日一言生成',
-                  description: '关闭后不再生成今日一言，已有内容会保留。',
+                  description: '自动生成今日一言，关闭不删除记录。',
                   value: _dailyQuoteGeneration,
                   onChanged: (v) {
                     setState(() => _dailyQuoteGeneration = v);
@@ -1713,7 +1712,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                 _settingSwitch(
                   theme: theme,
                   title: '世界书记录',
-                  description: '关闭后暂停内置记忆整理、复核和写入，已有记忆仍可查看和检索。',
+                  description: '自动整理世界书记忆，关闭不删除记录。',
                   value: _worldBookRecording,
                   onChanged: (v) {
                     setState(() => _worldBookRecording = v);
@@ -1723,7 +1722,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                 _settingSwitch(
                   theme: theme,
                   title: '日记生成',
-                  description: '关闭后不再自动生成或补写日记，已有日记会保留。',
+                  description: '自动生成和补写日记，关闭不删除记录。',
                   value: _diaryGeneration,
                   onChanged: (v) {
                     setState(() => _diaryGeneration = v);
@@ -1732,7 +1731,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                 ),
               ],
             ),
-            _sectionHeader(theme, '对话表现', Icons.forum_outlined),
+            const TideSettingsSectionHeader('消息显示'),
             TideSettingsGroup(
               rows: [
                 _settingSwitch(
@@ -1762,10 +1761,15 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                     _save('dim_parenthetical_text', '$v');
                   },
                 ),
+              ],
+            ),
+            const TideSettingsSectionHeader('对话感知'),
+            TideSettingsGroup(
+              rows: [
                 _settingSwitch(
                   theme: theme,
                   title: '现实时间感知',
-                  description: '让机器人在对话中知道当前时间。',
+                  description: '让机器人感知当前时间。',
                   value: _timeAwareness,
                   onChanged: (v) {
                     setState(() => _timeAwareness = v);
@@ -1775,7 +1779,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                 _settingSwitch(
                   theme: theme,
                   title: '内心独白',
-                  description: '如果本次回复包含内心独白，会先以可折叠气泡显示，再显示正文。',
+                  description: '先显示可折叠的独白，再显示正文。',
                   value: _innerThought,
                   onChanged: (v) {
                     setState(() => _innerThought = v);
@@ -1785,17 +1789,22 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                 _settingSwitch(
                   theme: theme,
                   title: '适时沉默',
-                  description: '话题自然结束或明确不需要回复时，允许机器人不发消息。',
+                  description: '允许机器人在无需回复时保持沉默。',
                   value: _adaptiveSilence,
                   onChanged: (v) {
                     setState(() => _adaptiveSilence = v);
                     _save('adaptive_silence_enabled', '$v');
                   },
                 ),
+              ],
+            ),
+            const TideSettingsSectionHeader('回复节奏'),
+            TideSettingsGroup(
+              rows: [
                 _settingSwitch(
                   theme: theme,
                   title: '分段回复',
-                  description: '按自然句分段显示机器人的回复。',
+                  description: '按自然句拆分回复。',
                   value: _segmentedReply,
                   onChanged: (v) {
                     setState(() => _segmentedReply = v);
@@ -1805,7 +1814,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                 _settingSwitch(
                   theme: theme,
                   title: '自动删除句号',
-                  description: '仅隐藏 AI 回复末尾及分段末尾的中文句号，建议搭配分段回复使用。',
+                  description: '隐藏回复及分段末尾的中文句号。',
                   value: _autoRemoveChineseFullStop,
                   onChanged: (v) {
                     setState(() => _autoRemoveChineseFullStop = v);
@@ -1815,7 +1824,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                 _settingSwitch(
                   theme: theme,
                   title: '随机延迟回复',
-                  description: '开启后，模型生成完成及每一段后续消息都会在下方秒数范围内随机等待。',
+                  description: '每段回复发送前随机等待。',
                   value: _randomReplyDelay,
                   onChanged: (v) {
                     setState(() => _randomReplyDelay = v);
@@ -1826,7 +1835,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                 _settingSwitch(
                   theme: theme,
                   title: '流式输出',
-                  description: '收到超过 20 个字后按设定速度逐字显示，缓冲用完时等待后续内容。',
+                  description: '收到超过 20 字后逐字显示。',
                   value: _streaming,
                   onChanged: (v) {
                     setState(() => _streaming = v);
@@ -1836,13 +1845,13 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                 ),
               ],
             ),
-            _sectionHeader(theme, '主动与智能', Icons.auto_awesome_outlined),
+            const TideSettingsSectionHeader('主动联系'),
             TideSettingsGroup(
               rows: [
                 _settingSwitch(
                   theme: theme,
                   title: '主动回复',
-                  description: '应用保持运行时，机器人会在连续沉默达到下方随机区间后尝试自然开启话题。',
+                  description: '应用运行时，沉默一段时间后尝试开启话题。',
                   value: _proactiveReply,
                   onChanged: (v) {
                     setState(() => _proactiveReply = v);
@@ -1850,10 +1859,15 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                   },
                   child: _proactiveReply ? _compactRange(theme) : null,
                 ),
+              ],
+            ),
+            const TideSettingsSectionHeader('联网搜索'),
+            TideSettingsGroup(
+              rows: [
                 _settingSwitch(
                   theme: theme,
                   title: '联网搜索',
-                  description: '仅开启后机器人才能按需搜索实时信息。填写对应搜索服务商 API Key 后可用。',
+                  description: '配置搜索 API Key 后可查询实时信息。',
                   value: _webSearch,
                   onChanged: (v) {
                     setState(() => _webSearch = v);
@@ -1865,7 +1879,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                             _settingSwitch(
                               theme: theme,
                               title: '显示联网搜索消息来源',
-                              description: '将联网搜索的来源显示在回复底部。',
+                              description: '在回复底部显示搜索来源。',
                               value: _showSearchSources,
                               onChanged: (v) {
                                 setState(() => _showSearchSources = v);
@@ -1943,10 +1957,15 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                         )
                       : null,
                 ),
+              ],
+            ),
+            const TideSettingsSectionHeader('图像生成'),
+            TideSettingsGroup(
+              rows: [
                 _settingSwitch(
                   theme: theme,
                   title: '机器人生图',
-                  description: '允许机器人按需生成图片，并使用下方设置的默认风格。',
+                  description: '允许机器人按需生成图片。',
                   value: _imageGeneration,
                   onChanged: (v) {
                     setState(() => _imageGeneration = v);
@@ -2055,13 +2074,13 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                 ),
               ],
             ),
-            _sectionHeader(theme, '机器人互动', Icons.emoji_emotions_outlined),
+            const TideSettingsSectionHeader('语音与通话'),
             TideSettingsGroup(
               rows: [
                 _settingSwitch(
                   theme: theme,
                   title: '通话情绪语音',
-                  description: '保留原音色，按对话调整情绪、重音和停顿。语音和文字输入均适用，效果取决于语音模型。',
+                  description: '保留原音色并按对话调整语气。',
                   value: _callEmotionalVoice,
                   onChanged: (v) {
                     setState(() => _callEmotionalVoice = v);
@@ -2071,7 +2090,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                 _settingSwitch(
                   theme: theme,
                   title: '语音回复',
-                  description: '按设定的概率生成语音，失败时仍显示原文。',
+                  description: '按概率发送语音，失败时显示文字。',
                   value: _voiceReply,
                   onChanged: (v) {
                     setState(() => _voiceReply = v);
@@ -2109,11 +2128,15 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                         )
                       : null,
                 ),
+              ],
+            ),
+            const TideSettingsSectionHeader('表情包'),
+            TideSettingsGroup(
+              rows: [
                 _settingSwitch(
                   theme: theme,
                   title: '机器人发送表情包',
-                  description:
-                      '仅从你自己维护的素材池中选择。概率用于建议发送，机器人可自主决定发送或不发送。关闭后不提供表情包工具。',
+                  description: '机器人自主从你的表情包中选择发送。',
                   value: _stickers,
                   onChanged: (v) {
                     setState(() => _stickers = v);
@@ -2171,11 +2194,15 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                         )
                       : null,
                 ),
+              ],
+            ),
+            const TideSettingsSectionHeader('智能辅助'),
+            TideSettingsGroup(
+              rows: [
                 _settingSwitch(
                   theme: theme,
                   title: 'AI军师辅助',
-                  description:
-                      '开启后，每次聊天会先判断意图、风险和回复策略，再交给机器人按自己的人设回复。会额外消耗一次模型请求。',
+                  description: '回复前分析对话，每次额外调用一次模型。',
                   value: _jarvis,
                   onChanged: (v) async {
                     if (v) {
@@ -2234,10 +2261,15 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                     await _save('jarvis_enabled', '$v');
                   },
                 ),
+              ],
+            ),
+            const TideSettingsSectionHeader('生活与动态'),
+            TideSettingsGroup(
+              rows: [
                 _settingSwitch(
                   theme: theme,
                   title: '拟人化日程',
-                  description: '每天首次打开应用时，按各自模型生成生活状态。日程仅作为聊天和生图的背景。',
+                  description: '每日首次打开时生成机器人的生活日程。',
                   value: _lifeSchedule,
                   onChanged: (v) {
                     setState(() => _lifeSchedule = v);
@@ -2260,7 +2292,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                 _settingSwitch(
                   theme: theme,
                   title: '机器人发布动态',
-                  description: '开启后，每位已配置聊天模型的机器人会在进入广场时按设置数量生成独立动态，并按日期去重。',
+                  description: '进入广场时按每日数量生成机器人动态。',
                   value: _botPosts,
                   onChanged: (v) {
                     setState(() => _botPosts = v);
@@ -2273,7 +2305,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                             _settingSwitch(
                               theme: theme,
                               title: '随机发布带图动态',
-                              description: '按设定的概率使用已授权的生图模型，生成失败时仍发布纯文本动态。',
+                              description: '按概率生成配图，失败时仅发布文字。',
                               value: _botPostsWithImages,
                               onChanged: (v) {
                                 setState(() => _botPostsWithImages = v);
@@ -2319,26 +2351,6 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
       ),
     );
   }
-
-  Widget _sectionHeader(TideTheme theme, String title, IconData icon) =>
-      Padding(
-        padding: const EdgeInsets.fromLTRB(4, 14, 4, 6),
-        child: Row(
-          children: [
-            Icon(icon, size: 16, color: theme.primary),
-            const SizedBox(width: 6),
-            Text(
-              title,
-              style: TextStyle(
-                color: theme.onBackgroundStrong,
-                fontWeight: FontWeight.w700,
-                fontSize: 14,
-                fontFamily: 'TideFont',
-              ),
-            ),
-          ],
-        ),
-      );
 }
 
 class NotificationSettingsPage extends StatefulWidget {

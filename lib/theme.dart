@@ -8,7 +8,6 @@ import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 import 'db.dart';
 import 'tide_glass_tuning.dart';
-import 'tide_transition_backdrop.dart';
 import 'wallpaper_readability.dart';
 
 // Keep route transitions transparent so the app-wide background remains
@@ -44,46 +43,25 @@ class _TideAndroidPageTransitions extends PredictiveBackPageTransitionsBuilder {
     Widget child,
   ) {
     final theme = TideTheme.of(context);
-    final image = theme.globalBackgroundImage;
-    // Leave the platform animation and gesture handling intact. Only supply
-    // a local backdrop to full-screen wallpaper pages when a fade isolates it.
+    // Transparent scaffolds also need a route-local wallpaper. The backdrop
+    // must be inside the same transform/opacity as the route, not shared
+    // through the navigator or drawn only during an intermediate fade.
     if (route.opaque) {
+      // Keep the foreground's element tree stable when the user toggles glass.
       child = Stack(
         fit: StackFit.passthrough,
-        clipBehavior: Clip.none,
         children: [
-          Positioned.fill(
-            child:
-                !theme.useLiquidGlass ||
-                    !theme.isGlobalBackgroundReady ||
-                    image == null
-                ? const SizedBox.shrink()
-                : IgnorePointer(
-                    child: ExcludeSemantics(
-                      child: TideTransitionBackdrop(
-                        motion: Listenable.merge([
-                          animation,
-                          secondaryAnimation,
-                          route.navigator?.userGestureInProgressNotifier,
-                        ]),
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            Image(
-                              key: TideTransitionBackdrop.imageKey,
-                              image: image,
-                              fit: BoxFit.cover,
-                              gaplessPlayback: true,
-                              errorBuilder: (_, __, ___) =>
-                                  const SizedBox.shrink(),
-                            ),
-                            ColoredBox(color: theme.wallpaperScrim),
-                          ],
-                        ),
-                      ),
-                    ),
+          if (theme.useLiquidGlass)
+            const Positioned.fill(
+              child: IgnorePointer(
+                child: ExcludeSemantics(
+                  child: TideBackground(
+                    key: ValueKey('tide-route-wallpaper'),
+                    child: SizedBox.expand(),
                   ),
-          ),
+                ),
+              ),
+            ),
           child,
         ],
       );
@@ -98,16 +76,6 @@ class _TideAndroidPageTransitions extends PredictiveBackPageTransitionsBuilder {
   }
 }
 
-class _SharedWallpaper extends InheritedWidget {
-  const _SharedWallpaper({required this.active, required super.child});
-
-  final bool active;
-
-  @override
-  bool updateShouldNotify(_SharedWallpaper oldWidget) =>
-      active != oldWidget.active;
-}
-
 // ================= 全局主题系统 =================
 // 每个主题含日/夜两套主色，夜间更沉静、更护眼。
 class TideBackground extends StatefulWidget {
@@ -117,14 +85,12 @@ class TideBackground extends StatefulWidget {
     this.backgroundPath,
     this.opacity,
     this.excludeGlobalBackground = false,
-    this.providesGlobalBackdrop = false,
   });
 
   final Widget child;
   final String? backgroundPath;
   final double? opacity;
   final bool excludeGlobalBackground;
-  final bool providesGlobalBackdrop;
 
   @override
   State<TideBackground> createState() => _TideBackgroundState();
@@ -132,8 +98,6 @@ class TideBackground extends StatefulWidget {
 
 class _TideBackgroundState extends State<TideBackground> {
   static final Map<String, ImageProvider> _imageCache = {};
-  static String _lastGlobalPath = '';
-  static ImageProvider? _lastGlobalImage;
 
   @override
   Widget build(BuildContext context) {
@@ -155,35 +119,14 @@ class _TideBackgroundState extends State<TideBackground> {
         _imageCache[cachePath] = image;
       }
     } else if (useGlobalBackground) {
-      // 全局背景使用主题提供的 ImageProvider，避免重复创建
-      if (theme.globalBackground == _lastGlobalPath &&
-          _lastGlobalImage != null) {
-        image = _lastGlobalImage;
-      } else {
-        image = theme.globalBackgroundImage;
-        _lastGlobalPath = theme.globalBackground;
-        _lastGlobalImage = image;
-      }
+      // The theme already owns and caches this provider.
+      image = theme.globalBackgroundImage;
     }
 
     final hasImage =
         image != null &&
         theme.isGlobalBackgroundReady &&
         (path.isEmpty || File(path).existsSync());
-    // Android's native page motion now supplies a viewport-aligned copy in
-    // fade layers. Don't cover it with a second wallpaper sliding with the
-    // page, or paint the same scrim twice. Keep explicit backgrounds intact.
-    final useSharedBackdrop =
-        theme.useLiquidGlass &&
-        Theme.of(context).platform == TargetPlatform.android &&
-        useGlobalBackground &&
-        widget.backgroundPath == null &&
-        widget.opacity == null &&
-        (context
-                .dependOnInheritedWidgetOfExactType<_SharedWallpaper>()
-                ?.active ??
-            false);
-
     final scrimOpacity = widget.opacity ?? theme.effectiveBackgroundOpacity;
     final scrim = theme.isWechat && !theme.useLiquidGlass
         ? theme.pageBackground.withValues(
@@ -203,37 +146,27 @@ class _TideBackgroundState extends State<TideBackground> {
       child: Stack(
         fit: StackFit.passthrough,
         children: [
-          if (!useSharedBackdrop)
-            Positioned.fill(
-              child: hasImage
-                  ? RepaintBoundary(
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          Image(
-                            image: image,
-                            fit: BoxFit.cover,
-                            gaplessPlayback: true,
-                            errorBuilder: (_, __, ___) =>
-                                ColoredBox(color: theme.pageBackground),
-                          ),
-                          IgnorePointer(child: ColoredBox(color: scrim)),
-                        ],
-                      ),
-                    )
-                  : ColoredBox(color: theme.pageBackground),
-            ),
-          // Keep the foreground mounted while the background is restored.
-          if (widget.providesGlobalBackdrop)
-            _SharedWallpaper(
-              active:
-                  useGlobalBackground &&
-                  widget.backgroundPath == null &&
-                  hasImage,
-              child: widget.child,
-            )
-          else
-            widget.child,
+          Positioned.fill(
+            child: hasImage
+                ? RepaintBoundary(
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        ColoredBox(color: theme.pageBackground),
+                        Image(
+                          image: image,
+                          fit: BoxFit.cover,
+                          gaplessPlayback: true,
+                          errorBuilder: (_, __, ___) =>
+                              ColoredBox(color: theme.pageBackground),
+                        ),
+                        IgnorePointer(child: ColoredBox(color: scrim)),
+                      ],
+                    ),
+                  )
+                : ColoredBox(color: theme.pageBackground),
+          ),
+          widget.child,
         ],
       ),
     );
