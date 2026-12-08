@@ -69,8 +69,10 @@ void main() {
   });
 
   testWidgets(
-    'real Space lenses update during tuning without changing live theme',
+    'framed Space and General Settings previews share draft wallpaper tuning',
     (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 780));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
       final dir = Directory.systemTemp.createTempSync('skytide-glass-tuning');
       addTearDown(() => dir.deleteSync(recursive: true));
       final wallpaper = File('${dir.path}/wallpaper.png')
@@ -97,8 +99,38 @@ void main() {
         of: find.byType(SpacePage),
         matching: find.byType(TideLiveGlass),
       );
+      final settings = find.byType(GeneralSettingsPage);
+      final settingsLenses = find.descendant(
+        of: settings,
+        matching: find.byType(TideLiveGlass),
+      );
+      expect(tester.widget<GeneralSettingsPage>(settings).previewOnly, isTrue);
+      expect(find.widgetWithText(SwitchListTile, '今日一言生成'), findsOneWidget);
+      expect(
+        find.widgetWithText(SwitchListTile, '今日一言生成').hitTestable(),
+        findsNothing,
+      );
+      Finder frame(String name) => find.descendant(
+        of: find.byKey(ValueKey('wallpaper-$name-preview')),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is DecoratedBox &&
+              widget.position == DecorationPosition.foreground &&
+              widget.decoration is BoxDecoration &&
+              (widget.decoration as BoxDecoration).border != null,
+        ),
+      );
+      final leftFrame = tester.getRect(frame('space'));
+      final rightFrame = tester.getRect(frame('settings'));
+      expect(leftFrame.right, lessThan(rightFrame.left));
+      expect(leftFrame.width, closeTo(rightFrame.width, .01));
+      expect(leftFrame.height, closeTo(rightFrame.height, .01));
       expect(lenses, findsAtLeastNWidgets(3));
+      expect(settingsLenses, findsAtLeastNWidgets(3));
       final original = tester.widget<TideLiveGlass>(lenses.first).settings;
+      final originalSettings = tester
+          .widget<TideLiveGlass>(settingsLenses.first)
+          .settings;
       final glassState = tester.state(lenses.first);
       final sliders = find.byType(Slider);
       for (final (index, value) in [(1, 3.0), (2, 1.6), (3, .5), (4, .25)]) {
@@ -106,7 +138,11 @@ void main() {
         await tester.pump();
       }
       final adjusted = tester.widget<TideLiveGlass>(lenses.first).settings;
+      final adjustedSettings = tester
+          .widget<TideLiveGlass>(settingsLenses.first)
+          .settings;
       expect(adjusted.blur, closeTo(original.blur * 3, .001));
+      expect(adjustedSettings.blur, closeTo(originalSettings.blur * 3, .001));
       expect(adjusted.thickness, closeTo(original.thickness * 1.6, .001));
       expect(
         adjusted.refractiveIndex,
@@ -123,11 +159,12 @@ void main() {
           .onPressed!();
       await tester.pump();
       expect(tester.widget<TideLiveGlass>(lenses.first).settings, original);
-      tester.widget<SwitchListTile>(find.byType(SwitchListTile)).onChanged!(
-        false,
-      );
+      tester
+          .widget<SwitchListTile>(find.widgetWithText(SwitchListTile, '启用液态玻璃'))
+          .onChanged!(false);
       await tester.pump();
       expect(lenses, findsNothing);
+      expect(settingsLenses, findsNothing);
       expect(sliders, findsOneWidget);
       expect(theme.enableLiquidGlass, isTrue);
       await tester.pumpWidget(const SizedBox.shrink());

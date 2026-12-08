@@ -17,6 +17,7 @@ import 'db.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'theme.dart';
 import 'main.dart' show JellyDock;
+import 'ui_profile.dart' show GeneralSettingsPage;
 import 'ui_space_square.dart' show SpacePage;
 
 class GlobalBackgroundPage extends StatefulWidget {
@@ -189,7 +190,7 @@ class _GlobalBackgroundPageState extends State<GlobalBackgroundPage> {
 }
 
 /// Renders a device-sized app scene, then scales the entire scene for display.
-/// The actual space widgets, dock, background and theme rules are shared.
+/// The actual app scenes share one draft theme and wallpaper preparation.
 class _BackgroundAppPreview extends StatefulWidget {
   const _BackgroundAppPreview({
     required this.theme,
@@ -260,39 +261,81 @@ class _BackgroundAppPreviewState extends State<_BackgroundAppPreview> {
   @override
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
-    return Center(
-      child: FittedBox(
-        fit: BoxFit.contain,
-        child: SizedBox(
-          width: media.size.width,
-          height: media.size.height,
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(22),
-            child: RepaintBoundary(
-              child: IgnorePointer(
-                child: MediaQuery(
-                  data: media.copyWith(viewInsets: EdgeInsets.zero),
-                  child: SkyTideThemeProvider(
-                    theme: _previewTheme,
-                    revision: (
-                      widget.path,
-                      widget.opacity,
-                      widget.enableLiquidGlass,
-                      widget.glassTuning,
+    final previewMedia = media.copyWith(viewInsets: EdgeInsets.zero);
+    return SkyTideThemeProvider(
+      theme: _previewTheme,
+      revision: (
+        widget.path,
+        widget.opacity,
+        widget.enableLiquidGlass,
+        widget.glassTuning,
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: _PreviewFrame(
+              key: const ValueKey('wallpaper-space-preview'),
+              media: previewMedia,
+              child: TideBackground(
+                child: Stack(
+                  children: [
+                    const Positioned.fill(child: SpacePage(previewOnly: true)),
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: media.padding.bottom + 24,
+                      child: JellyDock(currentIndex: 1, onTap: (_) {}),
                     ),
-                    child: TideBackground(
-                      child: Stack(
-                        children: [
-                          const Positioned.fill(
-                            child: SpacePage(previewOnly: true),
-                          ),
-                          Positioned(
-                            left: 0,
-                            right: 0,
-                            bottom: media.padding.bottom + 24,
-                            child: JellyDock(currentIndex: 1, onTap: (_) {}),
-                          ),
-                        ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: _PreviewFrame(
+              key: const ValueKey('wallpaper-settings-preview'),
+              media: previewMedia,
+              child: const GeneralSettingsPage(previewOnly: true),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PreviewFrame extends StatelessWidget {
+  const _PreviewFrame({super.key, required this.media, required this.child});
+
+  final MediaQueryData media;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = TideTheme.of(context);
+    final outline = theme.isDark
+        ? const Color(0xFFB0B8C5)
+        : const Color(0xFF5D6676);
+    return Center(
+      child: AspectRatio(
+        aspectRatio: media.size.aspectRatio,
+        child: DecoratedBox(
+          position: DecorationPosition.foreground,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: outline),
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: RepaintBoundary(
+              child: ExcludeSemantics(
+                child: ExcludeFocus(
+                  child: IgnorePointer(
+                    child: FittedBox(
+                      child: SizedBox.fromSize(
+                        size: media.size,
+                        child: MediaQuery(data: media, child: child),
                       ),
                     ),
                   ),

@@ -8,6 +8,7 @@ import 'db.dart';
 import 'future_tasks_page.dart';
 import 'memory_retrieval_policy.dart';
 import 'theme.dart';
+import 'wallpaper_readability.dart';
 import 'tide_appearance_surface.dart';
 import 'tide_glass_island.dart';
 import 'ui_components.dart';
@@ -196,7 +197,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
           child: TideDialogs.glassContent(
             context: dialogContext,
             children: [
-              Text(
+              WallpaperText(
                 '编辑角色档案',
                 style: TextStyle(
                   color: theme.textStrong,
@@ -296,7 +297,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
           child: TideDialogs.glassContent(
             context: dialogContext,
             children: [
-              Text(
+              WallpaperText(
                 '删除类别',
                 style: TextStyle(
                   color: theme.textStrong,
@@ -306,7 +307,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                 ),
               ),
               const SizedBox(height: 10),
-              Text(
+              WallpaperText(
                 '确定要删除"$category"类别吗？该类别下的所有条目将变为"记忆"类别。',
                 style: TextStyle(
                   color: theme.textWeak,
@@ -314,6 +315,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                   fontSize: 13,
                   height: 1.5,
                 ),
+                secondary: true,
               ),
               const SizedBox(height: 20),
               Row(
@@ -375,7 +377,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
           child: TideDialogs.glassContent(
             context: dialogContext,
             children: [
-              Text(
+              WallpaperText(
                 title,
                 style: TextStyle(
                   color: theme.textStrong,
@@ -498,7 +500,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
             child: TideDialogs.glassContent(
               context: dialogContext,
               children: [
-                Text(
+                WallpaperText(
                   row == null ? '添加世界书条目' : '编辑世界书条目',
                   style: TextStyle(
                     color: theme.textStrong,
@@ -515,7 +517,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                   hint: '例如：喜欢的食物、重要约定',
                 ),
                 const SizedBox(height: 16),
-                Text(
+                WallpaperText(
                   '类别',
                   style: TextStyle(
                     color: theme.textStrong,
@@ -567,7 +569,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                   hint: '用顿号或逗号分隔；留空也会匹配正文',
                 ),
                 const SizedBox(height: 16),
-                Text(
+                WallpaperText(
                   '优先级（1低 · 3普通 · 5重要）',
                   style: TextStyle(color: theme.textStrong, fontSize: 13),
                 ),
@@ -720,7 +722,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
           child: TideDialogs.glassContent(
             context: dialogContext,
             children: [
-              Text(
+              WallpaperText(
                 '删除这条世界书？',
                 style: TextStyle(
                   color: theme.textStrong,
@@ -730,7 +732,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                 ),
               ),
               const SizedBox(height: 10),
-              Text(
+              WallpaperText(
                 _text(row, 'title').isEmpty
                     ? '删除后无法恢复。'
                     : '“${_text(row, 'title')}”删除后无法恢复。',
@@ -740,6 +742,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                   fontSize: 13,
                   height: 1.5,
                 ),
+                secondary: true,
               ),
               const SizedBox(height: 20),
               Row(
@@ -786,7 +789,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
             child: TideDialogs.glassContent(
               context: dialogContext,
               children: [
-                Text(
+                WallpaperText(
                   '添加类别',
                   style: TextStyle(
                     color: theme.textStrong,
@@ -805,7 +808,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                   ).copyWith(hintText: '例如：兴趣爱好、工作技能'),
                 ),
                 const SizedBox(height: 16),
-                Text(
+                WallpaperText(
                   '选择颜色',
                   style: TextStyle(
                     color: theme.textStrong,
@@ -942,13 +945,14 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
       children: [
         Padding(
           padding: const EdgeInsets.only(left: 4, bottom: 8),
-          child: Text(
+          child: WallpaperText(
             label,
             style: TextStyle(
               color: theme.textWeak,
               fontSize: 13,
               fontWeight: FontWeight.w600,
             ),
+            secondary: true,
           ),
         ),
         TextField(
@@ -1114,10 +1118,14 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.schedule_rounded, color: theme.onBackgroundStrong, size: 17),
+          Icon(
+            Icons.schedule_rounded,
+            color: theme.onBackgroundStrong,
+            size: 17,
+          ),
           const SizedBox(width: 5),
           Flexible(
-            child: Text(
+            child: WallpaperText(
               '未来任务',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -1125,7 +1133,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                 fontFamily: 'TideFont',
                 fontSize: 13,
                 fontWeight: FontWeight.w700,
-                color: theme.onBackgroundStrong,
+                color: theme.textStrong,
               ),
             ),
           ),
@@ -1162,22 +1170,23 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
+                WallpaperText(
                   '世界书',
                   style: TextStyle(
-                    color: theme.onBackgroundStrong,
+                    color: theme.textStrong,
                     fontFamily: 'TideFont',
                     fontSize: 23,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
-                Text(
+                WallpaperText(
                   '${_entries.length} 条记忆与设定',
                   style: TextStyle(
-                    color: theme.onBackgroundFaint,
+                    color: theme.textWeak,
                     fontFamily: 'TideFont',
                     fontSize: 11,
                   ),
+                  secondary: true,
                 ),
               ],
             ),
@@ -1223,12 +1232,12 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                   Row(
                     children: [
                       Flexible(
-                        child: Text(
+                        child: WallpaperText(
                           _botName,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            color: theme.onGlassStrong,
+                            color: theme.textStrong,
                             fontFamily: 'TideFont',
                             fontSize: 18,
                             fontWeight: FontWeight.w700,
@@ -1258,16 +1267,17 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                     ],
                   ),
                   const SizedBox(height: 6),
-                  Text(
+                  WallpaperText(
                     _profileSummary(),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: theme.onGlassWeak,
+                      color: theme.textWeak,
                       fontFamily: 'TideFont',
                       fontSize: 12,
                       height: 1.4,
                     ),
+                    secondary: true,
                   ),
                 ],
               ),
@@ -1373,28 +1383,29 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
+                      WallpaperText(
                         '关系',
                         style: TextStyle(
-                          color: theme.onGlassStrong,
+                          color: theme.textStrong,
                           fontFamily: 'TideFont',
                           fontSize: 13,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
                       const SizedBox(height: 3),
-                      Text(
+                      WallpaperText(
                         relationship == null
                             ? '还没有记录'
                             : _text(relationship, 'content'),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          color: theme.onGlassWeak,
+                          color: theme.textWeak,
                           fontFamily: 'TideFont',
                           fontSize: 11,
                           height: 1.4,
                         ),
+                        secondary: true,
                       ),
                     ],
                   ),
@@ -1437,26 +1448,27 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
             ],
           ),
           const SizedBox(height: 10),
-          Text(
+          WallpaperText(
             title,
             style: TextStyle(
-              color: theme.onGlassStrong,
+              color: theme.textStrong,
               fontFamily: 'TideFont',
               fontSize: 12,
               fontWeight: FontWeight.w700,
             ),
           ),
           const SizedBox(height: 5),
-          Text(
+          WallpaperText(
             content,
             maxLines: 3,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              color: theme.onGlassWeak,
+              color: theme.textWeak,
               fontFamily: 'TideFont',
               fontSize: 10,
               height: 1.4,
             ),
+            secondary: true,
           ),
         ],
       ),
@@ -1471,23 +1483,24 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
+              WallpaperText(
                 '世界书条目',
                 style: TextStyle(
-                  color: theme.onBackgroundStrong,
+                  color: theme.textStrong,
                   fontFamily: 'TideFont',
                   fontSize: 19,
                   fontWeight: FontWeight.w800,
                 ),
               ),
               const SizedBox(height: 2),
-              Text(
+              WallpaperText(
                 '点击条目展开完整内容',
                 style: TextStyle(
-                  color: theme.onBackgroundFaint,
+                  color: theme.textWeak,
                   fontFamily: 'TideFont',
                   fontSize: 11,
                 ),
+                secondary: true,
               ),
             ],
           ),
@@ -1632,10 +1645,10 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                     Row(
                       children: [
                         Expanded(
-                          child: Text(
+                          child: WallpaperText(
                             title,
                             style: TextStyle(
-                              color: theme.onGlassStrong,
+                              color: theme.textStrong,
                               fontFamily: 'TideFont',
                               fontSize: 14,
                               fontWeight: FontWeight.w700,
@@ -1668,29 +1681,31 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                       duration: const Duration(milliseconds: 220),
                       curve: Curves.easeOutCubic,
                       alignment: Alignment.topCenter,
-                      child: Text(
+                      child: WallpaperText(
                         expanded
                             ? (content.isEmpty ? '无内容' : content)
                             : (content.isEmpty ? '无内容' : _summary(content)),
                         maxLines: expanded ? null : 2,
                         overflow: expanded ? null : TextOverflow.ellipsis,
                         style: TextStyle(
-                          color: theme.onGlassWeak,
+                          color: theme.textWeak,
                           fontFamily: 'TideFont',
                           fontSize: 12,
                           height: 1.5,
                         ),
+                        secondary: true,
                       ),
                     ),
                     const SizedBox(height: 8),
-                    Text(
+                    WallpaperText(
                       _entryModifiedTime(row),
                       style: TextStyle(
-                        color: theme.onGlassFaint,
+                        color: theme.textWeak,
                         fontFamily: 'TideFont',
                         fontSize: 10,
                         height: 1.4,
                       ),
+                      secondary: true,
                     ),
                     if (expanded) ...[
                       const SizedBox(height: 11),
@@ -1760,14 +1775,15 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                                     color: theme.onGlassWeak,
                                   ),
                                   const SizedBox(width: 5),
-                                  Text(
+                                  WallpaperText(
                                     '删除',
                                     style: TextStyle(
-                                      color: theme.onGlassWeak,
+                                      color: theme.textWeak,
                                       fontFamily: 'TideFont',
                                       fontSize: 12,
                                       fontWeight: FontWeight.w700,
                                     ),
+                                    secondary: true,
                                   ),
                                 ],
                               ),
@@ -1824,10 +1840,10 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
             ),
           ),
           const SizedBox(height: 14),
-          Text(
+          WallpaperText(
             searching ? '没有找到相关条目' : '世界书还是空的',
             style: TextStyle(
-              color: theme.onBackgroundStrong,
+              color: theme.textStrong,
               fontFamily: 'TideFont',
               fontSize: 16,
               fontWeight: FontWeight.w700,
@@ -1835,14 +1851,15 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
           ),
           if (!searching) ...[
             const SizedBox(height: 5),
-            Text(
+            WallpaperText(
               '点击右下角添加第一条记忆或设定',
               textAlign: TextAlign.center,
               style: TextStyle(
-                color: theme.onBackgroundFaint,
+                color: theme.textWeak,
                 fontFamily: 'TideFont',
                 fontSize: 12,
               ),
+              secondary: true,
             ),
           ],
         ],

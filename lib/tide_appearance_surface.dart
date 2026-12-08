@@ -105,7 +105,12 @@ class TideDecoratedCard extends StatelessWidget {
       child: wallpaperSurfaceText(
         context,
         child,
-        onWallpaper: glass || nested || (box.color?.a ?? 0) < .75,
+        onWallpaper:
+            glass ||
+            nested ||
+            ((box.color?.a ?? 0) < 1 &&
+                box.gradient?.colors.every((color) => color.a >= 1) != true),
+        fill: box.color ?? Colors.transparent,
       ),
     );
     if (target case final target?) {
@@ -150,11 +155,7 @@ class TideMaterialCard extends StatelessWidget {
     Widget body = tideAppearanceSurface(
       context,
       target,
-      wallpaperSurfaceText(
-        context,
-        child,
-        onWallpaper: glass || nested,
-      ),
+      wallpaperSurfaceText(context, child, onWallpaper: glass || nested),
       material: glass || nested ? 'liquid' : 'normal',
       paintFill: glass || nested,
       radius: radius,

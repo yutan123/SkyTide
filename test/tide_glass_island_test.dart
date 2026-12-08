@@ -44,7 +44,8 @@ class _TestTheme extends TideTheme {
 }
 
 class _ReferenceWallpaperTheme extends _TestTheme {
-  _ReferenceWallpaperTheme(this.file) : super(background: true);
+  _ReferenceWallpaperTheme(this.file, {super.palette})
+    : super(background: true);
 
   final File file;
 
@@ -456,7 +457,7 @@ void main() {
     final updated = find.textContaining('最近更新');
     final explanation = find.textContaining('平均心率、心情、压力和步数每小时更新');
     final info = find.widgetWithIcon(IconButton, Icons.error_outline_rounded);
-    final schedule = find.text('今日日程');
+    final schedule = find.text('日程日历');
     expect(
       tester.getCenter(schedule).dy,
       closeTo(tester.getCenter(updated).dy, 1),
@@ -506,7 +507,10 @@ void main() {
       await tester.tap(schedule);
       await tester.pump();
     });
-    await _untilVisible(tester, find.text('今天还没有日程'));
+    await _untilVisible(
+      tester,
+      find.byKey(const ValueKey('schedule-hour-grid')),
+    );
     await tester.pumpAndSettle();
     expect(find.text('重新生成日程'), findsOneWidget);
     await tester.tap(back);
@@ -880,8 +884,8 @@ void main() {
     'world book and future task routes use one wallpaper ink palette',
     (tester) async {
       final sqlite = SqliteBridge();
-      final theme = _TestTheme(
-        background: true,
+      final theme = _ReferenceWallpaperTheme(
+        File('assets/images/logo.png').absolute,
         palette: WallpaperPalette(
           samples: const [Colors.black],
           scrim: Colors.transparent,

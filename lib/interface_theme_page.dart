@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'chat_look_page.dart';
 import 'global_notice.dart';
 import 'theme.dart';
+import 'wallpaper_readability.dart';
 import 'tide_glass_island.dart';
 import 'ui_components.dart';
 
@@ -146,7 +147,7 @@ class _InterfaceThemePageState extends State<InterfaceThemePage> {
                                               : style.color,
                                         ),
                                         const SizedBox(height: 3),
-                                        Text(
+                                        WallpaperText(
                                           style.name,
                                           textAlign: TextAlign.center,
                                           style: TextStyle(
@@ -221,26 +222,33 @@ class _InterfaceThemePageState extends State<InterfaceThemePage> {
                         ),
                         if (preview.id == 'default') ...[
                           const SizedBox(height: 8),
-                          OutlinedButton.icon(
-                            onPressed: _saving
-                                ? null
-                                : () async {
-                                    final applied = await Navigator.of(context)
-                                        .push<bool>(
-                                          MaterialPageRoute(
-                                            builder: (_) =>
-                                                const ChatLookPage(),
-                                          ),
-                                        );
-                                    if (mounted && applied == true) {
-                                      setState(() => _previewId = 'default');
-                                    }
-                                  },
-                            icon: const Icon(Icons.tune_rounded),
-                            label: const Text('自定义'),
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: theme.onBackgroundStrong,
-                              minimumSize: const Size.fromHeight(46),
+                          Builder(
+                            builder: (surfaceContext) => OutlinedButton.icon(
+                              onPressed: _saving
+                                  ? null
+                                  : () async {
+                                      final applied =
+                                          await Navigator.of(
+                                            context,
+                                          ).push<bool>(
+                                            MaterialPageRoute(
+                                              builder: (_) =>
+                                                  const ChatLookPage(),
+                                            ),
+                                          );
+                                      if (mounted && applied == true) {
+                                        setState(() => _previewId = 'default');
+                                      }
+                                    },
+                              icon: const Icon(Icons.tune_rounded),
+                              label: const Text('自定义'),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: wallpaperRoleColor(
+                                  surfaceContext,
+                                  theme.textStrong,
+                                ),
+                                minimumSize: const Size.fromHeight(46),
+                              ),
                             ),
                           ),
                         ],

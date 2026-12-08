@@ -2,16 +2,14 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
 import 'plugin_contract.dart';
+import 'plugin_page_scaffold.dart';
 import 'plugin_service.dart';
 import 'plugin_system.dart';
 import 'plugin_web_page.dart';
-import 'theme.dart';
 import 'tide_appearance_surface.dart';
-import 'tide_glass_island.dart';
 
 /// Routes package UI to the declared renderer.
 class PluginUiPage extends StatelessWidget {
@@ -19,20 +17,9 @@ class PluginUiPage extends StatelessWidget {
   const PluginUiPage({super.key, required this.package});
 
   @override
-  Widget build(BuildContext context) {
-    final isDark = TideTheme.of(context).isDark;
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle(
-        statusBarColor: Colors.transparent,
-        systemStatusBarContrastEnforced: false,
-        statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
-        statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
-      ),
-      child: package.manifest['ui']['type'] == 'web'
-          ? PluginWebPage(package: package)
-          : _DeclarativePluginUiPage(package: package),
-    );
-  }
+  Widget build(BuildContext context) => package.manifest['ui']['type'] == 'web'
+      ? PluginWebPage(package: package)
+      : _DeclarativePluginUiPage(package: package);
 }
 
 class _DeclarativePluginUiPage extends StatefulWidget {
@@ -222,34 +209,29 @@ class _DeclarativePluginUiPageState extends State<_DeclarativePluginUiPage> {
   }
 
   @override
-  Widget build(BuildContext context) => TideBackground(
-    child: TideIslandScaffold(
-      header: TideGlassIslandHeader(
-        title: widget.package.name,
-        onBack: () => Navigator.maybePop(context),
-      ),
-      body: (topInset) => SingleChildScrollView(
-        padding: EdgeInsets.fromLTRB(20, topInset + 20, 20, 20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (_busy) const LinearProgressIndicator(),
-            if (_error != null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Text(
-                  _error!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
+  Widget build(BuildContext context) => PluginPageScaffold(
+    title: widget.package.name,
+    body: SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (_busy) const LinearProgressIndicator(),
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Text(
+                _error!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
-            if (_layout != null)
-              _node(_layout!)
-            else if (_error == null)
-              const Center(child: CircularProgressIndicator())
-            else
-              TextButton(onPressed: _load, child: const Text('重试')),
-          ],
-        ),
+            ),
+          if (_layout != null)
+            _node(_layout!)
+          else if (_error == null)
+            const Center(child: CircularProgressIndicator())
+          else
+            TextButton(onPressed: _load, child: const Text('重试')),
+        ],
       ),
     ),
   );

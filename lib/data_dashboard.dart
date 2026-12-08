@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'tide_button_feedback.dart';
 import 'db.dart';
 import 'theme.dart';
+import 'wallpaper_readability.dart';
 import 'ui_components.dart';
 
 class DataDashboardPage extends StatefulWidget {
@@ -153,13 +154,14 @@ class _DataDashboardPageState extends State<DataDashboardPage> {
                   const SizedBox(height: 24),
                   _summarySection(theme),
                   const SizedBox(height: 12),
-                  Text(
+                  WallpaperText(
                     '统计来自 AI 调用账本；不返回 usage 的提供商按文本长度估算。',
                     style: TextStyle(
                       fontSize: 12,
-                      color: theme.onBackgroundWeak,
+                      color: theme.textWeak,
                       fontFamily: 'TideFont',
                     ),
+                    secondary: true,
                   ),
                 ],
               ),
@@ -219,13 +221,13 @@ class _DataDashboardPageState extends State<DataDashboardPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
+        WallpaperText(
           '使用概览',
           style: TextStyle(
             fontFamily: 'TideFont',
             fontSize: 17,
             fontWeight: FontWeight.w700,
-            color: theme.onGlassStrong,
+            color: theme.textStrong,
           ),
         ),
         const SizedBox(height: 10),
@@ -364,15 +366,16 @@ class _DataDashboardPageState extends State<DataDashboardPage> {
             },
           ),
           const SizedBox(height: 3),
-          Text(
+          WallpaperText(
             label,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontSize: 12,
-              color: theme.onGlassWeak,
+              color: theme.textWeak,
               fontFamily: 'TideFont',
             ),
+            secondary: true,
           ),
         ],
       ),
@@ -396,13 +399,13 @@ class _DataDashboardPageState extends State<DataDashboardPage> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
+            WallpaperText(
               label,
               style: TextStyle(
                 fontFamily: 'TideFont',
                 fontSize: 15,
                 fontWeight: FontWeight.w600,
-                color: theme.onGlassStrong,
+                color: theme.textStrong,
               ),
             ),
             const SizedBox(height: 18),
@@ -419,21 +422,22 @@ class _DataDashboardPageState extends State<DataDashboardPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
+        WallpaperText(
           label,
           style: TextStyle(
             fontFamily: 'TideFont',
             fontSize: 12,
-            color: theme.onGlassWeak,
+            color: theme.textWeak,
           ),
+          secondary: true,
         ),
         const SizedBox(height: 4),
-        Text(
+        WallpaperText(
           value,
           style: TextStyle(
             fontFamily: 'TideFont',
             fontSize: 16,
-            color: theme.onGlassStrong,
+            color: theme.textStrong,
           ),
         ),
       ],
@@ -500,12 +504,12 @@ class _ChartCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
+          WallpaperText(
             title,
             style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w600,
-              color: theme.onGlassStrong,
+              color: theme.textStrong,
               fontFamily: 'TideFont',
             ),
           ),
@@ -550,13 +554,14 @@ class _ChartCard extends StatelessWidget {
           if (selectedIndex != null && selectedIndex! < days.length)
             Padding(
               padding: const EdgeInsets.only(top: 8),
-              child: Text(
+              child: WallpaperText(
                 '${days[selectedIndex!].year}-${days[selectedIndex!].month.toString().padLeft(2, '0')}-${days[selectedIndex!].day.toString().padLeft(2, '0')}  ·  ${series[selectedIndex!]} $title',
                 style: TextStyle(
                   fontFamily: 'TideFont',
                   fontSize: 12,
-                  color: theme.onGlassWeak,
+                  color: theme.textWeak,
                 ),
+                secondary: true,
               ),
             ),
         ],

@@ -33,6 +33,7 @@ import 'ai.dart';
 import 'global_notice.dart';
 import 'legal_pages.dart';
 import 'theme.dart';
+import 'wallpaper_readability.dart';
 import 'data_dashboard.dart';
 import 'sticker_manager_page.dart';
 import 'life_schedule_service.dart';
@@ -119,7 +120,7 @@ class _ProfilePageState extends State<ProfilePage> {
         content: TideDialogs.glassContent(
           context: ctx,
           children: [
-            Text(
+            WallpaperText(
               '修改昵称',
               style: TextStyle(
                 fontSize: TideTheme.of(ctx).isWechat ? 15 : 17,
@@ -250,23 +251,24 @@ class _ProfilePageState extends State<ProfilePage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
+                WallpaperText(
                   _userName,
                   style: TextStyle(
                     fontSize: theme.isWechat ? 19 : 22,
                     fontWeight: FontWeight.w600,
                     fontFamily: 'TideFont',
-                    color: theme.onBackgroundStrong,
+                    color: theme.textStrong,
                   ),
                 ),
                 const SizedBox(height: 4),
-                Text(
+                WallpaperText(
                   '点击昵称修改名字',
                   style: TextStyle(
                     fontSize: 13,
-                    color: theme.onBackgroundWeak,
+                    color: theme.textWeak,
                     fontFamily: 'TideFont',
                   ),
+                  secondary: true,
                 ),
               ],
             ),
@@ -309,7 +311,7 @@ class _ProfilePageState extends State<ProfilePage> {
             Icon(s['icon'] as IconData, color: theme.primary, size: 26),
             const SizedBox(width: 18),
             Expanded(
-              child: Text(
+              child: WallpaperText(
                 s['title'] ?? '',
                 style: TextStyle(
                   fontSize: 17,
@@ -332,12 +334,12 @@ class _ProfilePageState extends State<ProfilePage> {
         Icon(s['icon'] as IconData, size: 24, color: theme.primary),
         const SizedBox(width: 14),
         Expanded(
-          child: Text(
+          child: WallpaperText(
             s['title'] ?? '',
             style: TextStyle(
               fontSize: 17,
               fontFamily: 'TideFont',
-              color: theme.onBackgroundStrong,
+              color: theme.textStrong,
             ),
           ),
         ),
@@ -396,7 +398,7 @@ class _ProfilePageState extends State<ProfilePage> {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
-            child: Text(
+            child: WallpaperText(
               title,
               style: TextStyle(
                 fontSize: 19,
@@ -502,13 +504,14 @@ class _ProfilePageState extends State<ProfilePage> {
               ),
             ),
             const SizedBox(height: 10),
-            Text(
+            WallpaperText(
               '当前机器人的$label将被导入文件直接覆盖，此操作不可恢复。',
               textAlign: TextAlign.start,
               style: TextStyle(
                 color: TideTheme.of(ctx).textWeak,
                 fontFamily: 'TideFont',
               ),
+              secondary: true,
             ),
             const SizedBox(height: 18),
             Row(
@@ -822,7 +825,7 @@ class _ProfilePageState extends State<ProfilePage> {
                   ),
                 ),
                 const SizedBox(height: 8),
-                Text(
+                WallpaperText(
                   '所有聊天数据存储在本地数据库\nAPI 密钥加密存储在本地\n无任何数据上传\n无统计 SDK, 无广告',
                   style: TextStyle(
                     fontSize: 13,
@@ -830,6 +833,7 @@ class _ProfilePageState extends State<ProfilePage> {
                     fontFamily: 'TideFont',
                     height: 1.8,
                   ),
+                  secondary: true,
                 ),
               ],
             ),
@@ -959,13 +963,14 @@ class _ProfilePageState extends State<ProfilePage> {
                   ],
                 ),
                 const SizedBox(height: 4),
-                Text(
+                WallpaperText(
                   '选择你喜欢的配色方案，日夜均跟随系统',
                   style: TextStyle(
                     fontSize: 13,
                     color: TideTheme.of(context).textWeak,
                     fontFamily: 'TideFont',
                   ),
+                  secondary: true,
                 ),
                 const SizedBox(height: 16),
                 Expanded(
@@ -1002,7 +1007,7 @@ class _ProfilePageState extends State<ProfilePage> {
                               ),
                               const SizedBox(width: 14),
                               Expanded(
-                                child: Text(
+                                child: WallpaperText(
                                   name,
                                   style: TextStyle(
                                     fontSize: 16,
@@ -1172,7 +1177,10 @@ class _ProfilePageState extends State<ProfilePage> {
 }
 
 class GeneralSettingsPage extends StatefulWidget {
-  const GeneralSettingsPage({super.key});
+  const GeneralSettingsPage({super.key, this.previewOnly = false});
+
+  /// Render the real page with sample values, without loading user settings.
+  final bool previewOnly;
 
   @override
   State<GeneralSettingsPage> createState() => _GeneralSettingsPageState();
@@ -1241,7 +1249,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
   @override
   void initState() {
     super.initState();
-    _load();
+    if (!widget.previewOnly) _load();
   }
 
   Future<void> _load() async {
@@ -1420,7 +1428,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 20),
             children: [
-              Text(
+              WallpaperText(
                 label,
                 style: TextStyle(
                   color: theme.textStrong,
@@ -1435,7 +1443,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(14),
                   ),
-                  title: Text(
+                  title: WallpaperText(
                     option,
                     style: TextStyle(
                       color: theme.textStrong,
@@ -1468,16 +1476,17 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Text(
+                  WallpaperText(
                     label,
                     style: TextStyle(
                       color: theme.textWeak,
                       fontSize: 11,
                       fontFamily: 'TideFont',
                     ),
+                    secondary: true,
                   ),
                   const SizedBox(height: 2),
-                  Text(
+                  WallpaperText(
                     value,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -1565,9 +1574,10 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
       ),
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: 8),
-        child: Text(
+        child: WallpaperText(
           '至',
           style: TextStyle(color: theme.textWeak, fontFamily: 'TideFont'),
+          secondary: true,
         ),
       ),
       Expanded(
@@ -1609,9 +1619,10 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
       ),
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: 8),
-        child: Text(
+        child: WallpaperText(
           '至',
           style: TextStyle(color: theme.textWeak, fontFamily: 'TideFont'),
+          secondary: true,
         ),
       ),
       Expanded(
@@ -1692,6 +1703,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
               : Colors.transparent,
         ),
         body: (topInset) => ListView(
+          primary: widget.previewOnly ? false : null,
           padding: theme.isWechat
               ? const EdgeInsets.only(bottom: 32)
               : EdgeInsets.fromLTRB(16, topInset + 4, 16, 32),
@@ -1944,7 +1956,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                                   _save('web_search_api_key', value.trim()),
                             ),
                             const SizedBox(height: 8),
-                            Text(
+                            WallpaperText(
                               _searchKeyHint,
                               style: TextStyle(
                                 color: theme.textWeak,
@@ -1952,6 +1964,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                                 fontFamily: 'TideFont',
                                 height: 1.5,
                               ),
+                              secondary: true,
                             ),
                           ],
                         )
@@ -2215,7 +2228,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                           content: TideDialogs.glassContent(
                             context: ctx,
                             children: [
-                              Text(
+                              WallpaperText(
                                 '开启 AI军师辅助',
                                 style: TextStyle(
                                   fontSize: 17,
@@ -2225,7 +2238,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                                 ),
                               ),
                               const SizedBox(height: 12),
-                              Text(
+                              WallpaperText(
                                 '本功能开启后会消耗更多的 token，确认开启吗',
                                 style: TextStyle(
                                   fontFamily: 'TideFont',
@@ -2736,7 +2749,7 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
                             borderRadius: BorderRadius.circular(16),
                             color: TideTheme.of(context).surfaceVariant,
                           ),
-                          child: Text(
+                          child: WallpaperText(
                             p['name']!,
                             style: TextStyle(
                               fontSize: 13,
@@ -2809,7 +2822,7 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
                             borderRadius: BorderRadius.circular(16),
                             color: TideTheme.of(context).surfaceVariant,
                           ),
-                          child: Text(
+                          child: WallpaperText(
                             p['name']!,
                             style: TextStyle(
                               fontSize: 13,
@@ -2883,7 +2896,7 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
                             borderRadius: BorderRadius.circular(16),
                             color: TideTheme.of(context).surfaceVariant,
                           ),
-                          child: Text(
+                          child: WallpaperText(
                             p['name']!,
                             style: TextStyle(
                               fontSize: 13,
@@ -3584,7 +3597,7 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
                                       color: theme.textWeak,
                                     ),
                                     const SizedBox(height: 10),
-                                    Text(
+                                    WallpaperText(
                                       '获取模型失败',
                                       style: TextStyle(
                                         color: theme.textStrong,
@@ -3592,7 +3605,7 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
                                       ),
                                     ),
                                     const SizedBox(height: 4),
-                                    Text(
+                                    WallpaperText(
                                       error!,
                                       maxLines: 2,
                                       overflow: TextOverflow.ellipsis,
@@ -3602,6 +3615,7 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
                                         color: theme.textWeak,
                                         fontFamily: 'TideFont',
                                       ),
+                                      secondary: true,
                                     ),
                                     const SizedBox(height: 12),
                                     OutlinedButton.icon(
@@ -3621,12 +3635,13 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
                             )
                           : visible.isEmpty
                           ? Center(
-                              child: Text(
+                              child: WallpaperText(
                                 '没有匹配的模型',
                                 style: TextStyle(
                                   color: theme.textWeak,
                                   fontFamily: 'TideFont',
                                 ),
+                                secondary: true,
                               ),
                             )
                           : ListView.separated(
@@ -3646,7 +3661,7 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
                                   size: 18,
                                   color: theme.primary,
                                 ),
-                                title: Text(
+                                title: WallpaperText(
                                   visible[index],
                                   style: TextStyle(
                                     fontSize: 14,
@@ -3672,13 +3687,14 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
                       padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
                       child: Row(
                         children: [
-                          Text(
+                          WallpaperText(
                             '${visible.length} 个模型',
                             style: TextStyle(
                               fontSize: 12,
                               color: theme.textWeak,
                               fontFamily: 'TideFont',
                             ),
+                            secondary: true,
                           ),
                           const Spacer(),
                           TextButton.icon(
@@ -3715,13 +3731,14 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
+        WallpaperText(
           '模型名（可手动输入或获取后选择）',
           style: TextStyle(
             fontSize: 13,
             color: TideTheme.of(dialogContext).textWeak,
             fontFamily: 'TideFont',
           ),
+          secondary: true,
         ),
         const SizedBox(height: 4),
         Container(
@@ -3820,13 +3837,14 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
             Row(
               children: [
                 Expanded(
-                  child: Text(
+                  child: WallpaperText(
                     label,
                     style: TextStyle(
                       fontSize: 13,
                       color: TideTheme.of(context).textWeak,
                       fontFamily: 'TideFont',
                     ),
+                    secondary: true,
                   ),
                 ),
                 if (trailing != null) trailing,
@@ -4252,13 +4270,14 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
                               color: Color(0xFFC7C7CC),
                             ),
                             const SizedBox(height: 12),
-                            Text(
+                            WallpaperText(
                               '还没有添加任何模型提供商',
                               style: TextStyle(
                                 fontSize: 15,
-                                color: TideTheme.of(context).onBackgroundWeak,
+                                color: TideTheme.of(context).textWeak,
                                 fontFamily: 'TideFont',
                               ),
+                              secondary: true,
                             ),
                           ],
                         ),
@@ -4267,13 +4286,13 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
                   if (_providers.isNotEmpty) ...[
                     Padding(
                       padding: const EdgeInsets.only(top: 8, bottom: 8),
-                      child: Text(
+                      child: WallpaperText(
                         'AI 模型',
                         style: TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w600,
                           fontFamily: 'TideFont',
-                          color: TideTheme.of(context).onBackgroundStrong,
+                          color: TideTheme.of(context).textStrong,
                         ),
                       ),
                     ),
@@ -4335,38 +4354,41 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
                                 ],
                               ),
                               const SizedBox(height: 6),
-                              Text(
+                              WallpaperText(
                                 p['url'] ?? '',
                                 style: TextStyle(
                                   fontSize: 12,
-                                  color: TideTheme.of(context).onGlassWeak,
+                                  color: TideTheme.of(context).textWeak,
                                   fontFamily: 'TideFont',
                                 ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
+                                secondary: true,
                               ),
                               if ((p['model'] ?? '').toString().isNotEmpty)
                                 Padding(
                                   padding: const EdgeInsets.only(top: 4),
-                                  child: Text(
+                                  child: WallpaperText(
                                     '模型: ${p['model']}',
                                     style: TextStyle(
                                       fontSize: 12,
-                                      color: TideTheme.of(context).onGlassWeak,
+                                      color: TideTheme.of(context).textWeak,
                                       fontFamily: 'TideFont',
                                     ),
+                                    secondary: true,
                                   ),
                                 ),
                               if ((p['key'] ?? '').toString().isNotEmpty)
                                 Padding(
                                   padding: const EdgeInsets.only(top: 2),
-                                  child: Text(
+                                  child: WallpaperText(
                                     'Key: ${(p['key'] as String).length < 8 ? p['key'] : (p['key'] as String).substring(0, 8)}...',
                                     style: TextStyle(
                                       fontSize: 11,
-                                      color: TideTheme.of(context).onGlassWeak,
+                                      color: TideTheme.of(context).textWeak,
                                       fontFamily: 'TideFont',
                                     ),
+                                    secondary: true,
                                   ),
                                 ),
                             ],
@@ -4378,13 +4400,13 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
                   if (_sttProviders.isNotEmpty) ...[
                     Padding(
                       padding: const EdgeInsets.only(top: 16, bottom: 8),
-                      child: Text(
+                      child: WallpaperText(
                         '语音识别 (STT)',
                         style: TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w600,
                           fontFamily: 'TideFont',
-                          color: TideTheme.of(context).onBackgroundStrong,
+                          color: TideTheme.of(context).textStrong,
                         ),
                       ),
                     ),
@@ -4447,38 +4469,41 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
                                 ],
                               ),
                               const SizedBox(height: 6),
-                              Text(
+                              WallpaperText(
                                 p['url']?.toString() ?? '',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                   fontSize: 12,
-                                  color: TideTheme.of(context).onGlassWeak,
+                                  color: TideTheme.of(context).textWeak,
                                   fontFamily: 'TideFont',
                                 ),
+                                secondary: true,
                               ),
                               if ((p['model'] ?? '').toString().isNotEmpty)
                                 Padding(
                                   padding: const EdgeInsets.only(top: 4),
-                                  child: Text(
+                                  child: WallpaperText(
                                     '模型: ${p['model']}',
                                     style: TextStyle(
                                       fontSize: 12,
-                                      color: TideTheme.of(context).onGlassWeak,
+                                      color: TideTheme.of(context).textWeak,
                                       fontFamily: 'TideFont',
                                     ),
+                                    secondary: true,
                                   ),
                                 ),
                               if ((p['key'] ?? '').toString().isNotEmpty)
                                 Padding(
                                   padding: const EdgeInsets.only(top: 2),
-                                  child: Text(
+                                  child: WallpaperText(
                                     'Key: ${(p['key'] as String).length < 8 ? p['key'] : (p['key'] as String).substring(0, 8)}...',
                                     style: TextStyle(
                                       fontSize: 11,
-                                      color: TideTheme.of(context).onGlassWeak,
+                                      color: TideTheme.of(context).textWeak,
                                       fontFamily: 'TideFont',
                                     ),
+                                    secondary: true,
                                   ),
                                 ),
                             ],
@@ -4490,13 +4515,13 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
                   if (_ttsProviders.isNotEmpty) ...[
                     Padding(
                       padding: const EdgeInsets.only(top: 16, bottom: 8),
-                      child: Text(
+                      child: WallpaperText(
                         'TTS 语音',
                         style: TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w600,
                           fontFamily: 'TideFont',
-                          color: TideTheme.of(context).onBackgroundStrong,
+                          color: TideTheme.of(context).textStrong,
                         ),
                       ),
                     ),
@@ -4559,38 +4584,41 @@ class _ApiSettingsPageState extends State<ApiSettingsPage> {
                                 ],
                               ),
                               const SizedBox(height: 6),
-                              Text(
+                              WallpaperText(
                                 p['url'] ?? '',
                                 style: TextStyle(
                                   fontSize: 12,
-                                  color: TideTheme.of(context).onGlassWeak,
+                                  color: TideTheme.of(context).textWeak,
                                   fontFamily: 'TideFont',
                                 ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
+                                secondary: true,
                               ),
                               if ((p['model'] ?? '').toString().isNotEmpty)
                                 Padding(
                                   padding: const EdgeInsets.only(top: 4),
-                                  child: Text(
+                                  child: WallpaperText(
                                     '模型: ${p['model']}',
                                     style: TextStyle(
                                       fontSize: 12,
-                                      color: TideTheme.of(context).onGlassWeak,
+                                      color: TideTheme.of(context).textWeak,
                                       fontFamily: 'TideFont',
                                     ),
+                                    secondary: true,
                                   ),
                                 ),
                               if ((p['voice'] ?? '').toString().isNotEmpty)
                                 Padding(
                                   padding: const EdgeInsets.only(top: 2),
-                                  child: Text(
+                                  child: WallpaperText(
                                     '音色: ${p['voice']}',
                                     style: TextStyle(
                                       fontSize: 11,
-                                      color: TideTheme.of(context).onGlassWeak,
+                                      color: TideTheme.of(context).textWeak,
                                       fontFamily: 'TideFont',
                                     ),
+                                    secondary: true,
                                   ),
                                 ),
                             ],

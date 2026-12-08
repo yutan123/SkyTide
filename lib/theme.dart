@@ -569,10 +569,8 @@ class TideTheme extends ChangeNotifier {
     });
   }
 
-  Color get onBackgroundStrong =>
-      appearanceColor('textStrong') ?? wallpaperPalette?.strong ?? textStrong;
-  Color get onBackgroundWeak =>
-      appearanceColor('textWeak') ?? wallpaperPalette?.weak ?? textWeak;
+  Color get onBackgroundStrong => wallpaperPalette?.strong ?? textStrong;
+  Color get onBackgroundWeak => wallpaperPalette?.weak ?? textWeak;
   Color get onBackgroundFaint =>
       wallpaperPalette == null ? textFaint : onBackgroundWeak;
   Color get onGlassStrong => useLiquidGlass ? onBackgroundStrong : textStrong;
@@ -635,14 +633,9 @@ class TideTheme extends ChangeNotifier {
   Color get textStrong =>
       appearanceColor('textStrong') ??
       (isDark ? const Color(0xFFECEDF0) : const Color(0xFF1C1C1E));
-  Color get textWeak {
-    final custom = appearanceColor('textWeak');
-    if (custom != null) return custom;
-    final base = isDark ? const Color(0xFF8A8F98) : const Color(0xFF636366);
-    if (!hasGlobalBackground) return base;
-    final preferred = Color.lerp(base, textStrong, .18)!;
-    return wallpaperForeground(preferred, surface);
-  }
+  Color get textWeak =>
+      appearanceColor('textWeak') ??
+      (isDark ? const Color(0xFF8A8F98) : const Color(0xFF636366));
 
   // 更弱的文字/图标色
   Color get textFaint =>

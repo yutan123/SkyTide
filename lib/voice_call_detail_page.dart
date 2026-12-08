@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'chat_event_bus.dart';
 import 'db.dart';
 import 'theme.dart';
+import 'wallpaper_readability.dart';
 
 /// 语音通话详情页面
 class VoiceCallDetailPage extends StatefulWidget {
@@ -87,7 +88,8 @@ class _VoiceCallDetailPageState extends State<VoiceCallDetailPage> {
   }
 
   @override
-  Widget build(BuildContext context) => TideBackground(child: _buildPage(context));
+  Widget build(BuildContext context) =>
+      TideBackground(child: _buildPage(context));
 
   Widget _buildPage(BuildContext context) {
     final theme = TideTheme.of(context);
@@ -102,16 +104,17 @@ class _VoiceCallDetailPageState extends State<VoiceCallDetailPage> {
             icon: Icon(Icons.arrow_back, color: theme.textStrong),
             onPressed: () => Navigator.pop(context),
           ),
-          title: Text('通话详情',
-              style: TextStyle(
-                  color: theme.textStrong,
-                  fontSize: 18,
-                  fontFamily: 'TideFont',
-                  fontWeight: FontWeight.w500)),
+          title: WallpaperText(
+            '通话详情',
+            style: TextStyle(
+              color: theme.textStrong,
+              fontSize: 18,
+              fontFamily: 'TideFont',
+              fontWeight: FontWeight.w500,
+            ),
+          ),
         ),
-        body: Center(
-          child: CircularProgressIndicator(color: theme.primary),
-        ),
+        body: Center(child: CircularProgressIndicator(color: theme.primary)),
       );
     }
 
@@ -125,12 +128,15 @@ class _VoiceCallDetailPageState extends State<VoiceCallDetailPage> {
             icon: Icon(Icons.arrow_back, color: theme.textStrong),
             onPressed: () => Navigator.pop(context),
           ),
-          title: Text('通话详情',
-              style: TextStyle(
-                  color: theme.textStrong,
-                  fontSize: 18,
-                  fontFamily: 'TideFont',
-                  fontWeight: FontWeight.w500)),
+          title: WallpaperText(
+            '通话详情',
+            style: TextStyle(
+              color: theme.textStrong,
+              fontSize: 18,
+              fontFamily: 'TideFont',
+              fontWeight: FontWeight.w500,
+            ),
+          ),
         ),
         body: Center(
           child: _loadFailed
@@ -138,9 +144,14 @@ class _VoiceCallDetailPageState extends State<VoiceCallDetailPage> {
                   onPressed: _loadRecord,
                   child: const Text('通话记录读取失败，点击重试'),
                 )
-              : Text('通话记录不存在',
-                  style:
-                      TextStyle(color: theme.textWeak, fontFamily: 'TideFont')),
+              : WallpaperText(
+                  '通话记录不存在',
+                  style: TextStyle(
+                    color: theme.textWeak,
+                    fontFamily: 'TideFont',
+                  ),
+                  secondary: true,
+                ),
         ),
       );
     }
@@ -161,12 +172,15 @@ class _VoiceCallDetailPageState extends State<VoiceCallDetailPage> {
           icon: Icon(Icons.arrow_back, color: theme.textStrong),
           onPressed: () => Navigator.pop(context),
         ),
-        title: Text('通话详情',
-            style: TextStyle(
-                color: theme.textStrong,
-                fontSize: 18,
-                fontFamily: 'TideFont',
-                fontWeight: FontWeight.w500)),
+        title: WallpaperText(
+          '通话详情',
+          style: TextStyle(
+            color: theme.textStrong,
+            fontSize: 18,
+            fontFamily: 'TideFont',
+            fontWeight: FontWeight.w500,
+          ),
+        ),
       ),
       body: ListView(
         padding: const EdgeInsets.all(16),
@@ -187,7 +201,7 @@ class _VoiceCallDetailPageState extends State<VoiceCallDetailPage> {
                   color: status == 'ended' ? theme.primary : theme.textWeak,
                 ),
                 const SizedBox(height: 12),
-                Text(
+                WallpaperText(
                   _getStatusText(status),
                   style: TextStyle(
                     color: theme.textStrong,
@@ -198,23 +212,25 @@ class _VoiceCallDetailPageState extends State<VoiceCallDetailPage> {
                 ),
                 if (status == 'ended') ...[
                   const SizedBox(height: 8),
-                  Text(
+                  WallpaperText(
                     '通话时长：${_formatDuration(duration)}',
                     style: TextStyle(
                       color: theme.textWeak,
                       fontSize: 14,
                       fontFamily: 'TideFont',
                     ),
+                    secondary: true,
                   ),
                 ],
                 const SizedBox(height: 4),
-                Text(
+                WallpaperText(
                   '${dateTime.year}-${dateTime.month.toString().padLeft(2, '0')}-${dateTime.day.toString().padLeft(2, '0')} ${dateTime.hour.toString().padLeft(2, '0')}:${dateTime.minute.toString().padLeft(2, '0')}',
                   style: TextStyle(
                     color: theme.textWeak,
                     fontSize: 12,
                     fontFamily: 'TideFont',
                   ),
+                  secondary: true,
                 ),
               ],
             ),
@@ -232,10 +248,13 @@ class _VoiceCallDetailPageState extends State<VoiceCallDetailPage> {
                 children: [
                   Row(
                     children: [
-                      Icon(Icons.summarize_rounded,
-                          size: 20, color: theme.primary),
+                      Icon(
+                        Icons.summarize_rounded,
+                        size: 20,
+                        color: theme.primary,
+                      ),
                       const SizedBox(width: 8),
-                      Text(
+                      WallpaperText(
                         '通话摘要',
                         style: TextStyle(
                           color: theme.textStrong,
@@ -247,7 +266,7 @@ class _VoiceCallDetailPageState extends State<VoiceCallDetailPage> {
                     ],
                   ),
                   const SizedBox(height: 12),
-                  Text(
+                  WallpaperText(
                     summary,
                     style: TextStyle(
                       color: theme.textStrong,
@@ -273,10 +292,13 @@ class _VoiceCallDetailPageState extends State<VoiceCallDetailPage> {
                 children: [
                   Row(
                     children: [
-                      Icon(Icons.chat_bubble_outline_rounded,
-                          size: 20, color: theme.primary),
+                      Icon(
+                        Icons.chat_bubble_outline_rounded,
+                        size: 20,
+                        color: theme.primary,
+                      ),
                       const SizedBox(width: 8),
-                      Text(
+                      WallpaperText(
                         '通话原文',
                         style: TextStyle(
                           color: theme.textStrong,
@@ -292,7 +314,7 @@ class _VoiceCallDetailPageState extends State<VoiceCallDetailPage> {
                     if (line.trim().isEmpty) return const SizedBox(height: 8);
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 8),
-                      child: Text(
+                      child: WallpaperText(
                         line,
                         style: TextStyle(
                           color: theme.textStrong,

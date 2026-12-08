@@ -6,6 +6,7 @@ import 'tide_button_feedback.dart';
 
 import 'db.dart';
 import 'theme.dart';
+import 'wallpaper_readability.dart';
 import 'ui_components.dart';
 
 class DiaryCalendarWidget extends StatefulWidget {
@@ -126,7 +127,7 @@ class _DiaryCalendarWidgetState extends State<DiaryCalendarWidget> {
                       ),
                       icon: const Icon(Icons.chevron_left_rounded),
                     ),
-                    Text(
+                    WallpaperText(
                       '${_month.year}年${_month.month}月',
                       style: TextStyle(
                         fontSize: 18,
@@ -147,12 +148,13 @@ class _DiaryCalendarWidgetState extends State<DiaryCalendarWidget> {
                       .map(
                         (label) => Expanded(
                           child: Center(
-                            child: Text(
+                            child: WallpaperText(
                               label,
                               style: TextStyle(
-                                color: theme.onBackgroundFaint,
+                                color: theme.onBackgroundWeak,
                                 fontFamily: 'TideFont',
                               ),
+                              secondary: true,
                             ),
                           ),
                         ),
@@ -249,7 +251,7 @@ class DiaryDetailPage extends StatelessWidget {
                       child: TideDialogs.glassContent(
                         context: dialogContext,
                         children: [
-                          Text(
+                          WallpaperText(
                             '删除这篇日记？',
                             style: TextStyle(
                               color: theme.textStrong,
@@ -264,9 +266,10 @@ class DiaryDetailPage extends StatelessWidget {
                               TextButton(
                                 onPressed: () =>
                                     Navigator.pop(dialogContext, false),
-                                child: Text(
+                                child: WallpaperText(
                                   '取消',
                                   style: TextStyle(color: theme.textWeak),
+                                  secondary: true,
                                 ),
                               ),
                               const SizedBox(width: 12),
@@ -308,7 +311,7 @@ class DiaryDetailPage extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 20),
-                Text(
+                WallpaperText(
                   content,
                   style: TextStyle(
                     color: theme.onBackgroundStrong,

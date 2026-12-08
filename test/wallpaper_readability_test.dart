@@ -46,6 +46,79 @@ void main() {
     expect(tester.widget<Text>(find.text('实色')).style!.color, darkInk);
   });
 
+  testWidgets('only see-through surfaces adapt to the wallpaper', (
+    tester,
+  ) async {
+    for (final wallpaper in [Colors.black, Colors.white]) {
+      final palette = WallpaperPalette(
+        samples: [wallpaper],
+        scrim: Colors.transparent,
+        background: Colors.white,
+        primary: darkInk,
+        secondary: const Color(0xFF888888),
+      );
+      final tint = (wallpaper == Colors.black ? Colors.white : Colors.black)
+          .withValues(alpha: .9);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: WallpaperSampleSurface(
+            palette: palette,
+            child: Builder(
+              builder: (context) => Column(
+                children: [
+                  const WallpaperText(
+                    '辅助',
+                    secondary: true,
+                    style: TextStyle(color: darkInk),
+                  ),
+                  wallpaperSurfaceText(
+                    context,
+                    const WallpaperText(
+                      '半透明',
+                      style: TextStyle(color: darkInk),
+                    ),
+                    onWallpaper: true,
+                    fill: tint,
+                  ),
+                  wallpaperSurfaceText(
+                    context,
+                    const WallpaperText(
+                      '实色浅底',
+                      style: TextStyle(color: darkInk),
+                    ),
+                    onWallpaper: true,
+                    fill: Colors.white,
+                  ),
+                  wallpaperSurfaceText(
+                    context,
+                    const WallpaperText(
+                      '实色深底',
+                      style: TextStyle(color: lightInk),
+                    ),
+                    onWallpaper: true,
+                    fill: Colors.black,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      Color ink(String label) =>
+          tester.widget<Text>(find.text(label)).style!.color!;
+      expect(
+        wallpaperContrast(ink('辅助'), wallpaper),
+        greaterThanOrEqualTo(5.5),
+      );
+      expect(
+        wallpaperContrast(ink('半透明'), Color.alphaBlend(tint, wallpaper)),
+        greaterThanOrEqualTo(7),
+      );
+      expect(ink('实色浅底'), darkInk);
+      expect(ink('实色深底'), lightInk);
+    }
+  });
+
   test('already readable text retains its exact color', () {
     expect(wallpaperForeground(darkInk, Colors.white), darkInk);
     expect(wallpaperForeground(lightInk, Colors.black), lightInk);

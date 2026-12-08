@@ -7,6 +7,7 @@ import 'tide_button_feedback.dart';
 
 import 'life_schedule_service.dart';
 import 'theme.dart';
+import 'wallpaper_readability.dart';
 import 'ui_components.dart';
 
 class LifeSchedulePoolPage extends StatefulWidget {
@@ -30,8 +31,9 @@ class _LifeSchedulePoolPageState extends State<LifeSchedulePoolPage> {
   @override
   void initState() {
     super.initState();
-    _pools =
-        widget.initialPools.map((k, v) => MapEntry(k, List<String>.from(v)));
+    _pools = widget.initialPools.map(
+      (k, v) => MapEntry(k, List<String>.from(v)),
+    );
   }
 
   Future<void> _add(String key) async {
@@ -55,7 +57,7 @@ class _LifeSchedulePoolPageState extends State<LifeSchedulePoolPage> {
                 child: TideDialogs.glassContent(
                   context: dialogContext,
                   children: [
-                    Text(
+                    WallpaperText(
                       '添加${_labels[key]}',
                       style: TextStyle(
                         fontSize: 20,
@@ -89,8 +91,10 @@ class _LifeSchedulePoolPageState extends State<LifeSchedulePoolPage> {
                         ),
                         focusedBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(14),
-                          borderSide:
-                              BorderSide(color: theme.primary, width: 1.4),
+                          borderSide: BorderSide(
+                            color: theme.primary,
+                            width: 1.4,
+                          ),
                         ),
                       ),
                     ),
@@ -142,66 +146,84 @@ class _LifeSchedulePoolPageState extends State<LifeSchedulePoolPage> {
     final theme = TideTheme.of(context);
     return TideBackground(
       child: TideIslandScaffold(
-        header: tidePageHeader(
-          context,
-          title: '生活日程池',
-        ),
+        header: tidePageHeader(context, title: '生活日程池'),
         body: (topInset) => ListView(
           padding: EdgeInsets.fromLTRB(16, topInset + 8, 16, 28),
           children: _labels.entries.map((entry) {
             final values = _pools[entry.key] ?? const <String>[];
             return TideDecoratedCard(
               margin: const EdgeInsets.only(bottom: 18),
-              decoration: BoxDecoration(borderRadius: BorderRadius.circular(20)),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(20),
+              ),
               padding: theme.useLiquidGlass
                   ? const EdgeInsets.fromLTRB(14, 8, 14, 14)
                   : null,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(children: [
-                    Expanded(
-                        child: Text(entry.value,
-                            style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w700,
-                                color: theme.onGlassStrong,
-                                fontFamily: 'TideFont'))),
-                    IconButton(
-                      tooltip: '添加',
-                      onPressed: () => _add(entry.key),
-                      icon: Icon(Icons.add_rounded, color: theme.primary),
-                    ),
-                  ]),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: WallpaperText(
+                          entry.value,
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: theme.onGlassStrong,
+                            fontFamily: 'TideFont',
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: '添加',
+                        onPressed: () => _add(entry.key),
+                        icon: Icon(Icons.add_rounded, color: theme.primary),
+                      ),
+                    ],
+                  ),
                   Wrap(
                     spacing: 8,
                     runSpacing: 8,
                     children: values
-                        .map((value) => Container(
-                              padding: const EdgeInsets.only(
-                                  left: 12, right: 5, top: 7, bottom: 7),
-                              decoration: BoxDecoration(
-                                color: theme.primary.withValues(alpha: 0.12),
-                                borderRadius: BorderRadius.circular(99),
-                                border: Border.all(
-                                    color:
-                                        theme.primary.withValues(alpha: 0.28)),
+                        .map(
+                          (value) => Container(
+                            padding: const EdgeInsets.only(
+                              left: 12,
+                              right: 5,
+                              top: 7,
+                              bottom: 7,
+                            ),
+                            decoration: BoxDecoration(
+                              color: theme.primary.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(99),
+                              border: Border.all(
+                                color: theme.primary.withValues(alpha: 0.28),
                               ),
-                              child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(value,
-                                        style: TextStyle(
-                                            color: theme.onGlassStrong,
-                                            fontFamily: 'TideFont')),
-                                    const SizedBox(width: 5),
-                                    TideTapGesture(
-                                      onTap: () => _remove(entry.key, value),
-                                      child: Icon(Icons.close_rounded,
-                                          size: 16, color: theme.primary),
-                                    ),
-                                  ]),
-                            ))
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                WallpaperText(
+                                  value,
+                                  style: TextStyle(
+                                    color: theme.onGlassStrong,
+                                    fontFamily: 'TideFont',
+                                  ),
+                                ),
+                                const SizedBox(width: 5),
+                                TideTapGesture(
+                                  onTap: () => _remove(entry.key, value),
+                                  child: Icon(
+                                    Icons.close_rounded,
+                                    size: 16,
+                                    color: theme.primary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        )
                         .toList(),
                   ),
                 ],

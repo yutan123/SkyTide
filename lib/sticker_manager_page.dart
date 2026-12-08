@@ -11,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'db.dart';
 import 'theme.dart';
+import 'wallpaper_readability.dart';
 import 'tide_popover.dart';
 import 'ui_components.dart';
 
@@ -51,54 +52,72 @@ class _StickerManagerPageState extends State<StickerManagerPage> {
   Future<void> _add() async {
     final emotion = TextEditingController(text: '开心');
     final result = await TideDialogs.show<String>(
-        context: context,
-        builder: (ctx) {
-          final theme = TideTheme.of(ctx);
-          return Center(
-            child: Material(
-              type: MaterialType.transparency,
-              child: TideDialogs.glassContent(context: ctx, children: [
-                const Text('添加表情包',
-                    style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                        fontFamily: 'TideFont')),
+      context: context,
+      builder: (ctx) {
+        final theme = TideTheme.of(ctx);
+        return Center(
+          child: Material(
+            type: MaterialType.transparency,
+            child: TideDialogs.glassContent(
+              context: ctx,
+              children: [
+                const Text(
+                  '添加表情包',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                    fontFamily: 'TideFont',
+                  ),
+                ),
                 const SizedBox(height: 14),
                 TextField(
-                    contextMenuBuilder: androidTextContextMenu,
-                    controller: emotion,
-                    decoration: InputDecoration(
-                      labelText: '情绪分类，例如：开心、睡觉',
-                      filled: true,
-                      fillColor: theme.surfaceVariant,
-                      border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(16),
-                          borderSide: BorderSide.none),
-                      enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(16),
-                          borderSide: BorderSide.none),
-                      focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(16),
-                          borderSide: BorderSide.none),
+                  contextMenuBuilder: androidTextContextMenu,
+                  controller: emotion,
+                  decoration: InputDecoration(
+                    labelText: '情绪分类，例如：开心、睡觉',
+                    filled: true,
+                    fillColor: theme.surfaceVariant,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(16),
+                      borderSide: BorderSide.none,
                     ),
-                    style: const TextStyle(fontFamily: 'TideFont')),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(16),
+                      borderSide: BorderSide.none,
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(16),
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                  style: const TextStyle(fontFamily: 'TideFont'),
+                ),
                 const SizedBox(height: 16),
-                Row(children: [
-                  Expanded(
-                      child: TideDialogs.glassButton('取消',
-                          color: theme.buttonSecondary,
-                          textColor: theme.textStrong,
-                          onTap: () => Navigator.pop(ctx))),
-                  const SizedBox(width: 10),
-                  Expanded(
-                      child: TideDialogs.glassButton('选择图片',
-                          onTap: () =>
-                              Navigator.pop(ctx, emotion.text.trim()))),
-                ]),
-              ]),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TideDialogs.glassButton(
+                        '取消',
+                        color: theme.buttonSecondary,
+                        textColor: theme.textStrong,
+                        onTap: () => Navigator.pop(ctx),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: TideDialogs.glassButton(
+                        '选择图片',
+                        onTap: () => Navigator.pop(ctx, emotion.text.trim()),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ),
-          );
-        });
+          ),
+        );
+      },
+    );
     emotion.dispose();
     if (result == null || result.isEmpty) return;
     final picked = await FilePicker.platform.pickFiles(
@@ -130,7 +149,7 @@ class _StickerManagerPageState extends State<StickerManagerPage> {
       'id': 'sticker_$now',
       'emotion': result,
       'file_path': storedPath,
-      'created_at': now
+      'created_at': now,
     });
     _load();
   }
@@ -156,7 +175,7 @@ class _StickerManagerPageState extends State<StickerManagerPage> {
       width: 200,
       builder: (context) => Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        child: Text(
+        child: WallpaperText(
           '分类：${category.trim().isEmpty ? '未分类' : category}',
           style: TextStyle(
             color: TideTheme.of(context).onGlassStrong,
@@ -244,7 +263,7 @@ class _StickerManagerPageState extends State<StickerManagerPage> {
             ? Center(child: CircularProgressIndicator(color: theme.primary))
             : _items.isEmpty
             ? Center(
-                child: Text(
+                child: WallpaperText(
                   '暂无素材\n可先添加"开心""睡觉"等分类的图片',
                   textAlign: TextAlign.center,
                   style: TextStyle(
@@ -252,6 +271,7 @@ class _StickerManagerPageState extends State<StickerManagerPage> {
                     height: 1.6,
                     fontFamily: 'TideFont',
                   ),
+                  secondary: true,
                 ),
               )
             : GridView.builder(

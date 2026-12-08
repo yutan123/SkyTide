@@ -60,7 +60,16 @@ class TideGlassIsland extends StatelessWidget {
                     )),
         ),
       ),
-      child: Center(widthFactor: 1, heightFactor: 1, child: child),
+      child: Center(
+        widthFactor: 1,
+        heightFactor: 1,
+        child: wallpaperSurfaceText(
+          context,
+          child,
+          onWallpaper: true,
+          fill: fill,
+        ),
+      ),
     );
     final glass = theme.useLiquidGlass
         ? TideLiquidGlass(

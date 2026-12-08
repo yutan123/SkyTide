@@ -262,7 +262,7 @@ class _SpacePageState extends State<SpacePage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
+            WallpaperText(
               m['content'] ?? '',
               style: TextStyle(
                 fontSize: 15,
@@ -272,13 +272,14 @@ class _SpacePageState extends State<SpacePage> {
               ),
             ),
             const SizedBox(height: 12),
-            Text(
+            WallpaperText(
               formatTime(m['timestamp']),
               style: TextStyle(
                 fontSize: 13,
-                color: theme.textFaint,
+                color: theme.textWeak,
                 fontFamily: 'TideFont',
               ),
+              secondary: true,
             ),
           ],
         ),
@@ -673,7 +674,7 @@ class _SpacePageState extends State<SpacePage> {
           style: TextStyle(
             fontSize: 16,
             fontFamily: 'TideFont',
-            color: _dailyQuote.isNotEmpty ? theme.textStrong : theme.textFaint,
+            color: theme.textStrong,
             height: 1.5,
           ),
         ),
@@ -1396,10 +1397,7 @@ class SquarePageState extends State<SquarePage>
                         circular: true,
                         tooltip: '发布动态',
                         onPressed: publishFeed,
-                        child: Icon(
-                          Icons.edit_outlined,
-                          color: theme.textStrong,
-                        ),
+                        child: const Icon(Icons.edit_outlined),
                       ),
                       const SizedBox(width: 8),
                     ],
@@ -1531,7 +1529,7 @@ class SquarePageState extends State<SquarePage>
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: Text(
+                  child: WallpaperText(
                     isSelf ? _qqUserName : (feed['user']?.toString() ?? ''),
                     style: const TextStyle(
                       color: Color(0xFF405A83),
@@ -1571,7 +1569,7 @@ class SquarePageState extends State<SquarePage>
             const SizedBox(height: 10),
             GestureDetector(
               onTap: () => _openFeedDetail(feed),
-              child: Text(
+              child: WallpaperText(
                 feed['content']?.toString() ?? '',
                 style: TextStyle(
                   color: theme.textStrong,
@@ -1602,9 +1600,10 @@ class SquarePageState extends State<SquarePage>
             Row(
               children: [
                 Expanded(
-                  child: Text(
+                  child: WallpaperText(
                     feed['time']?.toString() ?? '',
                     style: TextStyle(fontSize: 11, color: theme.textWeak),
+                    secondary: true,
                   ),
                 ),
                 action(
@@ -1692,9 +1691,10 @@ class SquarePageState extends State<SquarePage>
                   color: theme.surfaceVariant,
                   borderRadius: BorderRadius.circular(13),
                 ),
-                child: Text(
+                child: WallpaperText(
                   '说点什么吧…',
                   style: TextStyle(color: theme.textWeak, fontSize: 14),
+                  secondary: true,
                 ),
               ),
             ),
@@ -1741,7 +1741,7 @@ class SquarePageState extends State<SquarePage>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
+                    WallpaperText(
                       feed['user']?.toString() ?? '',
                       style: const TextStyle(
                         color: Color(0xFF576B95),
@@ -1750,7 +1750,7 @@ class SquarePageState extends State<SquarePage>
                       ),
                     ),
                     const SizedBox(height: 5),
-                    Text(
+                    WallpaperText(
                       feed['content']?.toString() ?? '',
                       style: TextStyle(
                         fontSize: 14,
@@ -1778,12 +1778,13 @@ class SquarePageState extends State<SquarePage>
                     Row(
                       children: [
                         Expanded(
-                          child: Text(
+                          child: WallpaperText(
                             feed['time']?.toString() ?? '',
                             style: TextStyle(
                               fontSize: 12,
                               color: theme.textWeak,
                             ),
+                            secondary: true,
                           ),
                         ),
                         IconButton(
@@ -1809,7 +1810,7 @@ class SquarePageState extends State<SquarePage>
                         width: double.infinity,
                         padding: const EdgeInsets.all(10),
                         color: theme.surfaceVariant,
-                        child: Text(
+                        child: WallpaperText(
                           '♡  ${feed['likes']} 人赞过',
                           style: const TextStyle(color: Color(0xFF576B95)),
                         ),
@@ -1850,194 +1851,206 @@ class SquarePageState extends State<SquarePage>
               padding: const EdgeInsets.all(16),
               onTap: () => _openFeedDetail(f),
               onLongPress: () => _deleteFeed(f, cardKey),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  GestureDetector(
-                    onTap: () => _openFeedDetail(f),
-                    child: Row(
-                      children: [
-                        f['is_bot'] == true
-                            ? SkyTideAvatar(
-                                name: f['user']?.toString() ?? 'TA',
-                                path: f['bot_avatar']?.toString(),
-                                size: 36,
-                              )
-                            : CircleAvatar(
-                                radius: 18,
-                                backgroundColor: theme.primary.withValues(
-                                  alpha: 0.15,
+              child: Builder(
+                builder: (context) {
+                  final ink = wallpaperRoleColor(
+                    context,
+                    theme.textWeak,
+                    secondary: true,
+                  );
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      GestureDetector(
+                        onTap: () => _openFeedDetail(f),
+                        child: Row(
+                          children: [
+                            f['is_bot'] == true
+                                ? SkyTideAvatar(
+                                    name: f['user']?.toString() ?? 'TA',
+                                    path: f['bot_avatar']?.toString(),
+                                    size: 36,
+                                  )
+                                : CircleAvatar(
+                                    radius: 18,
+                                    backgroundColor: theme.primary.withValues(
+                                      alpha: 0.15,
+                                    ),
+                                    child: Icon(
+                                      Icons.person_rounded,
+                                      size: 20,
+                                      color: theme.primary,
+                                    ),
+                                  ),
+                            const SizedBox(width: 10),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  f['user'] ?? '',
+                                  style: const TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w600,
+                                    fontFamily: 'TideFont',
+                                  ),
                                 ),
-                                child: Icon(
-                                  Icons.person_rounded,
-                                  size: 20,
-                                  color: theme.primary,
+                                WallpaperText(
+                                  f['time'] ?? '',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: theme.textWeak,
+                                    fontFamily: 'TideFont',
+                                  ),
+                                  secondary: true,
                                 ),
+                              ],
+                            ),
+                            const Spacer(),
+                            BouncyTap(
+                              onTap: () => _shareFeed(f),
+                              child: Icon(
+                                Icons.share_rounded,
+                                size: 18,
+                                color: ink,
                               ),
-                        const SizedBox(width: 10),
-                        Column(
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      GestureDetector(
+                        onTap: () => _openFeedDetail(f),
+                        child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              f['user'] ?? '',
-                              style: const TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w600,
-                                fontFamily: 'TideFont',
+                            if (f['image'] != null &&
+                                (f['image'] as String).isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 10),
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(12),
+                                  child: Image.file(
+                                    File(f['image'] as String),
+                                    width: double.infinity,
+                                    fit: BoxFit.cover,
+                                  ),
+                                ),
                               ),
-                            ),
-                            Text(
-                              f['time'] ?? '',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                color: Color(0xFFC7C7CC),
-                                fontFamily: 'TideFont',
-                              ),
-                            ),
-                          ],
-                        ),
-                        const Spacer(),
-                        BouncyTap(
-                          onTap: () => _shareFeed(f),
-                          child: const Icon(
-                            Icons.share_rounded,
-                            size: 18,
-                            color: Color(0xFFC7C7CC),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  GestureDetector(
-                    onTap: () => _openFeedDetail(f),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (f['image'] != null &&
-                            (f['image'] as String).isNotEmpty)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 10),
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(12),
-                              child: Image.file(
-                                File(f['image'] as String),
-                                width: double.infinity,
-                                fit: BoxFit.cover,
-                              ),
-                            ),
-                          ),
-                        Text(
-                          f['content'] ?? '',
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontFamily: 'TideFont',
-                            color: theme.isDark
-                                ? Colors.white
-                                : const Color(0xFF3C3C43),
-                            height: 1.5,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      BouncyTap(
-                        onTap: () async {
-                          final wasLiked = f['favorited'] as bool;
-                          setState(() {
-                            f['favorited'] = !wasLiked;
-                            f['likes'] =
-                                (f['likes'] as int) +
-                                (f['favorited'] == true ? 1 : -1);
-                          });
-                          // 用户的点赞是真实互动事件，落库 feed_events。
-                          final nowLiked = await DBManager().toggleFeedEvent(
-                            postId: f['id'] as String? ?? '',
-                            actorId: 'me',
-                            eventType: 'like',
-                          );
-                          if (nowLiked != (f['favorited'] as bool) && mounted) {
-                            setState(() {
-                              f['favorited'] = nowLiked;
-                              f['likes'] =
-                                  (f['likes'] as int) + (nowLiked ? 1 : -1);
-                            });
-                          }
-                        },
-                        child: Row(
-                          children: [
-                            Icon(
-                              f['favorited'] == true
-                                  ? Icons.favorite_rounded
-                                  : Icons.favorite_border_rounded,
-                              size: 18,
-                              color: f['favorited'] == true
-                                  ? const Color(0xFFE74C3C)
-                                  : const Color(0xFFC7C7CC),
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              '${f['likes']}',
-                              style: const TextStyle(
-                                fontSize: 13,
-                                color: Color(0xFFC7C7CC),
-                                fontFamily: 'TideFont',
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 20),
-                      BouncyTap(
-                        onTap: () => _commentFeed(f, theme),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.chat_bubble_outline_rounded,
-                              size: 18,
-                              color: theme.primary,
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              '${f['comments']}',
+                            WallpaperText(
+                              f['content'] ?? '',
                               style: TextStyle(
-                                fontSize: 13,
-                                color: theme.primary,
+                                fontSize: 14,
                                 fontFamily: 'TideFont',
+                                color: theme.textStrong,
+                                height: 1.5,
                               ),
                             ),
                           ],
                         ),
                       ),
-                      const Spacer(),
-                      BouncyTap(
-                        onTap: () async {
-                          setState(
-                            () => f['collected'] = !(f['collected'] as bool),
-                          );
-                          // 收藏是真实互动事件（feed_events collect，幂等切换）。
-                          await DBManager().toggleFeedEvent(
-                            postId: f['id'] as String? ?? '',
-                            actorId: 'me',
-                            eventType: 'collect',
-                          );
-                        },
-                        child: Icon(
-                          f['collected'] == true
-                              ? Icons.bookmark_rounded
-                              : Icons.bookmark_border_rounded,
-                          size: 18,
-                          color: f['collected'] == true
-                              ? theme.primary
-                              : const Color(0xFFC7C7CC),
-                        ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          BouncyTap(
+                            onTap: () async {
+                              final wasLiked = f['favorited'] as bool;
+                              setState(() {
+                                f['favorited'] = !wasLiked;
+                                f['likes'] =
+                                    (f['likes'] as int) +
+                                    (f['favorited'] == true ? 1 : -1);
+                              });
+                              // 用户的点赞是真实互动事件，落库 feed_events。
+                              final nowLiked = await DBManager()
+                                  .toggleFeedEvent(
+                                    postId: f['id'] as String? ?? '',
+                                    actorId: 'me',
+                                    eventType: 'like',
+                                  );
+                              if (nowLiked != (f['favorited'] as bool) &&
+                                  mounted) {
+                                setState(() {
+                                  f['favorited'] = nowLiked;
+                                  f['likes'] =
+                                      (f['likes'] as int) + (nowLiked ? 1 : -1);
+                                });
+                              }
+                            },
+                            child: Row(
+                              children: [
+                                Icon(
+                                  f['favorited'] == true
+                                      ? Icons.favorite_rounded
+                                      : Icons.favorite_border_rounded,
+                                  size: 18,
+                                  color: f['favorited'] == true
+                                      ? const Color(0xFFE74C3C)
+                                      : ink,
+                                ),
+                                const SizedBox(width: 4),
+                                WallpaperText(
+                                  '${f['likes']}',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    color: theme.textWeak,
+                                    fontFamily: 'TideFont',
+                                  ),
+                                  secondary: true,
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 20),
+                          BouncyTap(
+                            onTap: () => _commentFeed(f, theme),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.chat_bubble_outline_rounded,
+                                  size: 18,
+                                  color: theme.primary,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  '${f['comments']}',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    color: theme.primary,
+                                    fontFamily: 'TideFont',
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const Spacer(),
+                          BouncyTap(
+                            onTap: () async {
+                              setState(
+                                () =>
+                                    f['collected'] = !(f['collected'] as bool),
+                              );
+                              // 收藏是真实互动事件（feed_events collect，幂等切换）。
+                              await DBManager().toggleFeedEvent(
+                                postId: f['id'] as String? ?? '',
+                                actorId: 'me',
+                                eventType: 'collect',
+                              );
+                            },
+                            child: Icon(
+                              f['collected'] == true
+                                  ? Icons.bookmark_rounded
+                                  : Icons.bookmark_border_rounded,
+                              size: 18,
+                              color: f['collected'] == true
+                                  ? theme.primary
+                                  : ink,
+                            ),
+                          ),
+                        ],
                       ),
                     ],
-                  ),
-                ],
+                  );
+                },
               ),
             );
           },
@@ -2063,7 +2076,7 @@ class SquarePageState extends State<SquarePage>
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
+            WallpaperText(
               '选择对战机器人',
               style: TextStyle(
                 fontSize: 19,
@@ -2073,9 +2086,10 @@ class SquarePageState extends State<SquarePage>
               ),
             ),
             const SizedBox(height: 6),
-            Text(
+            WallpaperText(
               '本局 $game 会和选中的 TA 进行，游戏内也能直接聊天。',
               style: TextStyle(color: theme.textWeak, fontFamily: 'TideFont'),
+              secondary: true,
             ),
             const SizedBox(height: 10),
             ...bots.map(
@@ -2085,14 +2099,14 @@ class SquarePageState extends State<SquarePage>
                   path: bot['avatar']?.toString(),
                   size: 44,
                 ),
-                title: Text(
+                title: WallpaperText(
                   bot['name']?.toString() ?? '未命名机器人',
                   style: TextStyle(
                     color: theme.textStrong,
                     fontFamily: 'TideFont',
                   ),
                 ),
-                subtitle: Text(
+                subtitle: WallpaperText(
                   bot['chat_model']?.toString().isNotEmpty == true
                       ? '已配置模型'
                       : '未配置模型，仍可进行本地回合',
@@ -2101,6 +2115,7 @@ class SquarePageState extends State<SquarePage>
                     fontSize: 12,
                     fontFamily: 'TideFont',
                   ),
+                  secondary: true,
                 ),
                 onTap: () {
                   Navigator.pop(context);
@@ -2178,7 +2193,7 @@ class SquarePageState extends State<SquarePage>
                   children: [
                     Icon(icon, size: 52, color: theme.primary),
                     const SizedBox(height: 14),
-                    Text(
+                    WallpaperText(
                       g['name'] ?? '',
                       style: TextStyle(
                         fontSize: 18,
@@ -2188,16 +2203,17 @@ class SquarePageState extends State<SquarePage>
                       ),
                     ),
                     const SizedBox(height: 4),
-                    Text(
+                    WallpaperText(
                       g['desc'] ?? '',
                       textAlign: TextAlign.center,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11,
-                        color: Color(0xFFC7C7CC),
+                        color: theme.textWeak,
                         fontFamily: 'TideFont',
                       ),
+                      secondary: true,
                     ),
                   ],
                 ),
@@ -2252,7 +2268,7 @@ class _PublishFeedPageState extends State<_PublishFeedPage> {
           islandAction: TideGlassIsland(
             accent: theme.primary,
             onPressed: _publish,
-            child: Text(
+            child: WallpaperText(
               '发布',
               style: TextStyle(
                 color: theme.textStrong,
@@ -2268,28 +2284,34 @@ class _PublishFeedPageState extends State<_PublishFeedPage> {
             Expanded(
               child: Padding(
                 padding: EdgeInsets.fromLTRB(20, topInset + 20, 20, 20),
-                child: TextField(
-                  contextMenuBuilder: androidTextContextMenu,
-                  controller: ctrl,
-                  autofocus: true,
-                  maxLines: null,
-                  expands: true,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontFamily: 'TideFont',
-                    height: 1.8,
-                  ),
-                  textAlignVertical: TextAlignVertical.top,
-                  decoration: InputDecoration(
-                    hintText: '分享你的想法...',
-                    hintStyle: TextStyle(
+                child: Builder(
+                  builder: (context) => TextField(
+                    contextMenuBuilder: androidTextContextMenu,
+                    controller: ctrl,
+                    autofocus: true,
+                    maxLines: null,
+                    expands: true,
+                    style: TextStyle(
+                      color: wallpaperRoleColor(context, theme.textStrong),
                       fontSize: 16,
-                      color: theme.hasGlobalBackground
-                          ? theme.onBackgroundWeak
-                          : const Color(0xFFC7C7CC),
                       fontFamily: 'TideFont',
+                      height: 1.8,
                     ),
-                    border: InputBorder.none,
+                    textAlignVertical: TextAlignVertical.top,
+                    decoration: InputDecoration(
+                      hintText: '分享你的想法...',
+                      hintStyle: TextStyle(
+                        fontSize: 16,
+                        color: wallpaperRoleColor(
+                          context,
+                          theme.textWeak,
+                          secondary: true,
+                        ),
+                        fontFamily: 'TideFont',
+                      ),
+                      border: InputBorder.none,
+                      filled: false,
+                    ),
                   ),
                 ),
               ),
@@ -2347,7 +2369,7 @@ class _PublishFeedPageState extends State<_PublishFeedPage> {
                       color: theme.textStrong,
                     ),
                     const SizedBox(width: 8),
-                    Text(
+                    WallpaperText(
                       '添加图片',
                       style: TextStyle(
                         color: theme.textStrong,
@@ -2673,7 +2695,7 @@ class _FeedDetailPageState extends State<_FeedDetailPage> {
         content: TideDialogs.glassContent(
           context: ctx,
           children: [
-            Text(
+            WallpaperText(
               '删除评论',
               textAlign: TextAlign.start,
               style: TextStyle(
@@ -2684,13 +2706,14 @@ class _FeedDetailPageState extends State<_FeedDetailPage> {
               ),
             ),
             const SizedBox(height: 8),
-            Text(
+            WallpaperText(
               '确定删除这条评论吗？',
               textAlign: TextAlign.start,
               style: TextStyle(
                 color: TideTheme.of(ctx).textWeak,
                 fontFamily: 'TideFont',
               ),
+              secondary: true,
             ),
             const SizedBox(height: 18),
             Row(
@@ -2792,7 +2815,7 @@ class _FeedDetailPageState extends State<_FeedDetailPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
+                  WallpaperText(
                     authorName,
                     style: TextStyle(
                       fontSize: 13,
@@ -2802,7 +2825,7 @@ class _FeedDetailPageState extends State<_FeedDetailPage> {
                     ),
                   ),
                   const SizedBox(height: 3),
-                  Text(
+                  WallpaperText(
                     comment['content'] ?? '',
                     style: TextStyle(
                       fontSize: 14,
@@ -2810,6 +2833,7 @@ class _FeedDetailPageState extends State<_FeedDetailPage> {
                       fontFamily: 'TideFont',
                       height: 1.4,
                     ),
+                    secondary: true,
                   ),
                   const SizedBox(height: 4),
                   Text(
@@ -2875,7 +2899,7 @@ class _FeedDetailPageState extends State<_FeedDetailPage> {
                         Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
+                            WallpaperText(
                               feed['user'] ?? '',
                               style: TextStyle(
                                 fontSize: 16,
@@ -2884,13 +2908,14 @@ class _FeedDetailPageState extends State<_FeedDetailPage> {
                                 color: theme.textStrong,
                               ),
                             ),
-                            Text(
+                            WallpaperText(
                               feed['time'] ?? '',
                               style: TextStyle(
                                 fontSize: 12,
-                                color: theme.textFaint,
+                                color: theme.textWeak,
                                 fontFamily: 'TideFont',
                               ),
+                              secondary: true,
                             ),
                           ],
                         ),
@@ -2909,7 +2934,7 @@ class _FeedDetailPageState extends State<_FeedDetailPage> {
                           ),
                         ),
                       ),
-                    Text(
+                    WallpaperText(
                       feed['content'] ?? '',
                       style: TextStyle(
                         fontSize: 16,
@@ -2935,13 +2960,14 @@ class _FeedDetailPageState extends State<_FeedDetailPage> {
                                     : theme.iconMuted,
                               ),
                               const SizedBox(width: 6),
-                              Text(
+                              WallpaperText(
                                 '${feed['likes']} 点赞',
                                 style: TextStyle(
                                   fontSize: 14,
                                   color: theme.textWeak,
                                   fontFamily: 'TideFont',
                                 ),
+                                secondary: true,
                               ),
                             ],
                           ),
@@ -2977,7 +3003,7 @@ class _FeedDetailPageState extends State<_FeedDetailPage> {
                       ],
                     ),
                     const SizedBox(height: 28),
-                    Text(
+                    WallpaperText(
                       '全部评论',
                       style: TextStyle(
                         fontSize: 15,
@@ -3000,13 +3026,14 @@ class _FeedDetailPageState extends State<_FeedDetailPage> {
                       Center(
                         child: Padding(
                           padding: const EdgeInsets.all(16),
-                          child: Text(
+                          child: WallpaperText(
                             '还没有评论',
                             style: TextStyle(
                               fontSize: 13,
-                              color: theme.textFaint,
+                              color: theme.textWeak,
                               fontFamily: 'TideFont',
                             ),
+                            secondary: true,
                           ),
                         ),
                       )
@@ -3034,36 +3061,45 @@ class _FeedDetailPageState extends State<_FeedDetailPage> {
       children: [
         Expanded(
           child: TideGlassIsland(
-            child: TextField(
-              contextMenuBuilder: androidTextContextMenu,
-              controller: _commentCtrl,
-              textInputAction: TextInputAction.send,
-              onSubmitted: _sendingComment ? null : (_) => _sendComment(),
-              style: TextStyle(color: theme.textStrong, fontFamily: 'TideFont'),
-              decoration: InputDecoration(
-                hintText: replyTarget == null
-                    ? '写评论...'
-                    : '回复 ${_commentAuthorName(replyTarget)}',
-                hintMaxLines: 1,
-                hintStyle: TextStyle(
-                  color: theme.textWeak,
+            child: Builder(
+              builder: (context) => TextField(
+                contextMenuBuilder: androidTextContextMenu,
+                controller: _commentCtrl,
+                textInputAction: TextInputAction.send,
+                onSubmitted: _sendingComment ? null : (_) => _sendComment(),
+                style: TextStyle(
+                  color: wallpaperRoleColor(context, theme.textStrong),
                   fontFamily: 'TideFont',
                 ),
-                border: InputBorder.none,
-                filled: false,
-                isDense: true,
-                contentPadding: EdgeInsets.zero,
-                suffixIconConstraints: const BoxConstraints(
-                  minWidth: 40,
-                  minHeight: 40,
+                decoration: InputDecoration(
+                  hintText: replyTarget == null
+                      ? '写评论...'
+                      : '回复 ${_commentAuthorName(replyTarget)}',
+                  hintMaxLines: 1,
+                  hintStyle: TextStyle(
+                    color: wallpaperRoleColor(
+                      context,
+                      theme.textWeak,
+                      secondary: true,
+                    ),
+                    fontFamily: 'TideFont',
+                  ),
+                  border: InputBorder.none,
+                  filled: false,
+                  isDense: true,
+                  contentPadding: EdgeInsets.zero,
+                  suffixIconConstraints: const BoxConstraints(
+                    minWidth: 40,
+                    minHeight: 40,
+                  ),
+                  suffixIcon: replyTarget == null
+                      ? null
+                      : IconButton(
+                          tooltip: '取消回复',
+                          icon: const Icon(Icons.close_rounded, size: 18),
+                          onPressed: () => setState(() => _replyTarget = null),
+                        ),
                 ),
-                suffixIcon: replyTarget == null
-                    ? null
-                    : IconButton(
-                        tooltip: '取消回复',
-                        icon: const Icon(Icons.close_rounded, size: 18),
-                        onPressed: () => setState(() => _replyTarget = null),
-                      ),
               ),
             ),
           ),

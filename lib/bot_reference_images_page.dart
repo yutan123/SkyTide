@@ -11,6 +11,7 @@ import 'image_upload_format.dart';
 import 'transfer_import_cache.dart';
 import 'db.dart';
 import 'theme.dart';
+import 'wallpaper_readability.dart';
 
 class BotReferenceImagesPage extends StatefulWidget {
   const BotReferenceImagesPage({super.key});
@@ -40,8 +41,9 @@ class _BotReferenceImagesPageState extends State<BotReferenceImagesPage> {
 
   void _error(String message) {
     if (mounted)
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(message)));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _upload(String id) async {
@@ -51,14 +53,17 @@ class _BotReferenceImagesPageState extends State<BotReferenceImagesPage> {
     String? pickedSource;
     try {
       // Document providers do not require a resolvable MediaStore image URI.
-      final result = await FilePicker.platform
-          .pickFiles(type: FileType.image, withData: true);
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.image,
+        withData: true,
+      );
       if (result == null || result.files.isEmpty) return;
       final picked = result.files.single;
       pickedSource = picked.path;
       if (picked.size > 20 * 1024 * 1024)
         throw const FormatException('图片不能超过 20 MB');
-      final bytes = picked.bytes ??
+      final bytes =
+          picked.bytes ??
           (picked.path == null ? null : await File(picked.path!).readAsBytes());
       if (bytes == null) throw const FormatException('无法读取所选图片，请先保存到本机再选择');
       // Validate decodability but preserve the original for the send-time switch.
@@ -85,7 +90,8 @@ class _BotReferenceImagesPageState extends State<BotReferenceImagesPage> {
       final folder = Directory('${dir.path}/bot_reference_images');
       await folder.create(recursive: true);
       saved = File(
-          '${folder.path}/${DateTime.now().microsecondsSinceEpoch}.${imageUploadExtension(imageUploadMime(image))}');
+        '${folder.path}/${DateTime.now().microsecondsSinceEpoch}.${imageUploadExtension(imageUploadMime(image))}',
+      );
       await saved.writeAsBytes(image, flush: true);
       await DBManager().setKV('bot_image_reference_$id', saved.path);
       if (mounted) setState(() => _paths[id] = saved!.path);
@@ -122,50 +128,60 @@ class _BotReferenceImagesPageState extends State<BotReferenceImagesPage> {
 
   /// 全屏查看参考图，支持双指缩放，点击任意处关闭。
   void _preview(String id, String path, String title) {
-    Navigator.of(context).push(PageRouteBuilder(
-      opaque: false,
-      barrierColor: Colors.black.withValues(alpha: .92),
-      transitionDuration: const Duration(milliseconds: 280),
-      reverseTransitionDuration: const Duration(milliseconds: 220),
-      pageBuilder: (context, animation, _) => FadeTransition(
-        opacity: animation,
-        child: GestureDetector(
-          onTap: () => Navigator.pop(context),
-          child: Scaffold(
-            backgroundColor: Colors.transparent,
-            body: SafeArea(
-              child: Stack(children: [
-                Center(
-                  child: InteractiveViewer(
-                    minScale: 1,
-                    maxScale: 5,
-                    child: Hero(
-                      tag: 'bot_reference_$id',
-                      child: Image(
-                          image: photoImageProvider(path),
-                          fit: BoxFit.contain,
-                          errorBuilder: (_, __, ___) => const Text('图片已失效',
-                              style: TextStyle(color: Colors.white70))),
+    Navigator.of(context).push(
+      PageRouteBuilder(
+        opaque: false,
+        barrierColor: Colors.black.withValues(alpha: .92),
+        transitionDuration: const Duration(milliseconds: 280),
+        reverseTransitionDuration: const Duration(milliseconds: 220),
+        pageBuilder: (context, animation, _) => FadeTransition(
+          opacity: animation,
+          child: GestureDetector(
+            onTap: () => Navigator.pop(context),
+            child: Scaffold(
+              backgroundColor: Colors.transparent,
+              body: SafeArea(
+                child: Stack(
+                  children: [
+                    Center(
+                      child: InteractiveViewer(
+                        minScale: 1,
+                        maxScale: 5,
+                        child: Hero(
+                          tag: 'bot_reference_$id',
+                          child: Image(
+                            image: photoImageProvider(path),
+                            fit: BoxFit.contain,
+                            errorBuilder: (_, __, ___) => const Text(
+                              '图片已失效',
+                              style: TextStyle(color: Colors.white70),
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
-                ),
-                Positioned(
-                  left: 20,
-                  right: 20,
-                  top: 12,
-                  child: Text(title,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
+                    Positioned(
+                      left: 20,
+                      right: 20,
+                      top: 12,
+                      child: Text(
+                        title,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
                           color: Colors.white,
                           fontSize: 16,
-                          fontWeight: FontWeight.w600)),
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ]),
+              ),
             ),
           ),
         ),
       ),
-    ));
+    );
   }
 
   Future<void> _remove(String id) async {
@@ -186,108 +202,145 @@ class _BotReferenceImagesPageState extends State<BotReferenceImagesPage> {
     final theme = TideTheme.of(context);
     return TideBackground(
       child: TideIslandScaffold(
-      header: tidePageHeader(
-        context,
-        title: '生图参考图',
-      ),
-      body: (topInset) => _bots == null
-          ? Center(child: CircularProgressIndicator(color: theme.primary))
-          : _bots!.isEmpty
-              ? Center(
-                  child: Text('暂无机器人', style: TextStyle(color: theme.onBackgroundWeak)))
-              : ListView.separated(
-                  padding: EdgeInsets.fromLTRB(16, topInset + 12, 16, 24),
-                  itemCount: _bots!.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 10),
-                  itemBuilder: (context, index) {
-                    final bot = _bots![index];
-                    final id = bot['id'].toString();
-                    final path = _paths[id] ?? '';
-                    final busy = _busy.contains(id);
-                    return TideDecoratedCard(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                          color: theme.surface,
-                          borderRadius: BorderRadius.circular(18),
-                          border: Border.all(color: theme.divider)),
-                      child: Row(children: [
+        header: tidePageHeader(context, title: '生图参考图'),
+        body: (topInset) => _bots == null
+            ? Center(child: CircularProgressIndicator(color: theme.primary))
+            : _bots!.isEmpty
+            ? Center(
+                child: WallpaperText(
+                  '暂无机器人',
+                  style: TextStyle(color: theme.onBackgroundWeak),
+                  secondary: true,
+                ),
+              )
+            : ListView.separated(
+                padding: EdgeInsets.fromLTRB(16, topInset + 12, 16, 24),
+                itemCount: _bots!.length,
+                separatorBuilder: (_, __) => const SizedBox(height: 10),
+                itemBuilder: (context, index) {
+                  final bot = _bots![index];
+                  final id = bot['id'].toString();
+                  final path = _paths[id] ?? '';
+                  final busy = _busy.contains(id);
+                  return TideDecoratedCard(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: theme.surface,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: theme.divider),
+                    ),
+                    child: Row(
+                      children: [
                         GestureDetector(
                           onTap: path.isEmpty
                               ? null
                               : () => _preview(
-                                  id, path, bot['name']?.toString() ?? '参考图'),
+                                  id,
+                                  path,
+                                  bot['name']?.toString() ?? '参考图',
+                                ),
                           child: Hero(
                             tag: 'bot_reference_$id',
                             child: Container(
-                                width: 52,
-                                height: 52,
-                                clipBehavior: Clip.antiAlias,
-                                decoration: BoxDecoration(
-                                    color: theme.surfaceVariant,
-                                    borderRadius: BorderRadius.circular(12)),
-                                child: path.isEmpty
-                                    ? Center(
-                                        child: Text('空',
-                                            style: TextStyle(
-                                                color: theme.textWeak,
-                                                fontSize: 13)))
-                                    : Image(
-                                        image: photoImageProvider(path),
-                                        fit: BoxFit.cover,
-                                        errorBuilder: (_, __, ___) => Center(
-                                            child: Text('失效',
-                                                style: TextStyle(
-                                                    color: theme.textWeak,
-                                                    fontSize: 12))))),
+                              width: 52,
+                              height: 52,
+                              clipBehavior: Clip.antiAlias,
+                              decoration: BoxDecoration(
+                                color: theme.surfaceVariant,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: path.isEmpty
+                                  ? Center(
+                                      child: WallpaperText(
+                                        '空',
+                                        style: TextStyle(
+                                          color: theme.textWeak,
+                                          fontSize: 13,
+                                        ),
+                                        secondary: true,
+                                      ),
+                                    )
+                                  : Image(
+                                      image: photoImageProvider(path),
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, __, ___) => Center(
+                                        child: WallpaperText(
+                                          '失效',
+                                          style: TextStyle(
+                                            color: theme.textWeak,
+                                            fontSize: 12,
+                                          ),
+                                          secondary: true,
+                                        ),
+                                      ),
+                                    ),
+                            ),
                           ),
                         ),
                         const SizedBox(width: 12),
                         Expanded(
-                            child: Text(bot['name']?.toString() ?? '机器人',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                    color: theme.onGlassStrong,
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w600))),
+                          child: WallpaperText(
+                            bot['name']?.toString() ?? '机器人',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: theme.onGlassStrong,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
                         const SizedBox(width: 8),
                         TextButton(
-                            style: TextButton.styleFrom(
-                                foregroundColor: theme.primary,
-                                backgroundColor:
-                                    theme.primary.withValues(alpha: .1),
-                                minimumSize: const Size(56, 36),
-                                padding:
-                                    const EdgeInsets.symmetric(horizontal: 12),
-                                shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(10))),
-                            onPressed: busy ? null : () => _upload(id),
-                            child: busy
-                                ? SizedBox(
-                                    width: 16,
-                                    height: 16,
-                                    child: CircularProgressIndicator(
-                                        strokeWidth: 2, color: theme.primary))
-                                : Text(path.isEmpty ? '上传' : '更换')),
+                          style: TextButton.styleFrom(
+                            foregroundColor: theme.primary,
+                            backgroundColor: theme.primary.withValues(
+                              alpha: .1,
+                            ),
+                            minimumSize: const Size(56, 36),
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                          onPressed: busy ? null : () => _upload(id),
+                          child: busy
+                              ? SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: theme.primary,
+                                  ),
+                                )
+                              : Text(path.isEmpty ? '上传' : '更换'),
+                        ),
                         if (path.isNotEmpty)
                           PopupMenuButton<String>(
-                              enabled: !busy,
-                              tooltip: '更多操作',
-                              color: theme.surface,
-                              icon: Icon(Icons.more_vert,
-                                  color: theme.iconMuted, size: 20),
-                              onSelected: (_) => _remove(id),
-                              itemBuilder: (_) => [
-                                    PopupMenuItem(
-                                        value: 'remove',
-                                        child: Text('移除参考图',
-                                            style: TextStyle(
-                                                color: theme.textStrong)))
-                                  ]),
-                      ]),
-                    );
-                  },
-                ),
+                            enabled: !busy,
+                            tooltip: '更多操作',
+                            color: theme.surface,
+                            icon: Icon(
+                              Icons.more_vert,
+                              color: theme.iconMuted,
+                              size: 20,
+                            ),
+                            onSelected: (_) => _remove(id),
+                            itemBuilder: (_) => [
+                              PopupMenuItem(
+                                value: 'remove',
+                                child: WallpaperText(
+                                  '移除参考图',
+                                  style: TextStyle(color: theme.textStrong),
+                                ),
+                              ),
+                            ],
+                          ),
+                      ],
+                    ),
+                  );
+                },
+              ),
       ),
     );
   }

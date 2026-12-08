@@ -186,7 +186,9 @@ class WallpaperPalette {
     required Color background,
     required Color primary,
     required Color secondary,
-  }) : backgrounds = List.unmodifiable([
+  }) : _primary = primary,
+       _secondary = secondary,
+       backgrounds = List.unmodifiable([
          for (final color in samples)
            Color.alphaBlend(scrim, Color.alphaBlend(color, background)),
        ]) {
@@ -195,8 +197,8 @@ class WallpaperPalette {
     representative = ordered.isEmpty
         ? background
         : ordered[ordered.length ~/ 2];
-    strong = wallpaperInk(primary, backgrounds);
-    final weak = wallpaperInk(secondary, backgrounds);
+    strong = wallpaperInk(primary, backgrounds, target: 7);
+    final weak = wallpaperInk(secondary, backgrounds, target: 5.5);
     this.weak =
         (weak.computeLuminance() < .18) == (strong.computeLuminance() < .18)
         ? weak
@@ -204,6 +206,26 @@ class WallpaperPalette {
   }
 
   final List<Color> backgrounds;
+  final Color _primary, _secondary;
+  final _surfacePalettes = <Color, WallpaperPalette>{};
+
+  /// Reuse one palette for every instance of a tinted see-through surface.
+  /// The samples are still whole-wallpaper samples, never the scrolling crop.
+  WallpaperPalette onFill(Color fill) {
+    if (fill.a == 0) return this;
+    if (_surfacePalettes.length >= 32) _surfacePalettes.clear();
+    return _surfacePalettes.putIfAbsent(
+      fill,
+      () => WallpaperPalette(
+        samples: backgrounds,
+        scrim: fill,
+        background: representative,
+        primary: _primary,
+        secondary: _secondary,
+      ),
+    );
+  }
+
   late final Color representative;
   late final Color strong;
   late final Color weak;
@@ -227,28 +249,62 @@ class _WallpaperScope extends InheritedWidget {
       palette != oldWidget.palette || baseTheme != oldWidget.baseTheme;
 }
 
-/// Keep inherited Material labels readable on opaque surfaces even when
-/// the wallpaper behind them needs the opposite text color.
+/// Give labels the ink for the surface they actually sit on. An opaque
+/// surface starts a new boundary; it must not see the route's wallpaper ink.
 Widget wallpaperSurfaceText(
   BuildContext context,
   Widget child, {
   required bool onWallpaper,
+  Color fill = Colors.transparent,
 }) {
-  if (onWallpaper) return child;
   final scope = context.dependOnInheritedWidgetOfExactType<_WallpaperScope>();
-  if (scope?.palette == null) return child;
-  final base = scope!.baseTheme;
+  final outer = scope?.palette;
+  if (outer == null || (onWallpaper && fill.a == 0)) return child;
+  final palette = onWallpaper && fill.a < 1 ? outer.onFill(fill) : null;
+  return _wallpaperTextScope(scope!.baseTheme, palette, child);
+}
+
+Widget _wallpaperTextScope(
+  ThemeData base,
+  WallpaperPalette? palette,
+  Widget child,
+) {
   return _WallpaperScope(
-    palette: null,
+    palette: palette,
     baseTheme: base,
     child: Theme(
-      data: base,
+      data: palette == null
+          ? base
+          : base.copyWith(
+              textTheme: base.textTheme.apply(
+                bodyColor: palette.strong,
+                displayColor: palette.strong,
+              ),
+              iconTheme: base.iconTheme.copyWith(color: palette.strong),
+              listTileTheme: base.listTileTheme.copyWith(
+                textColor: palette.strong,
+                iconColor: palette.strong,
+              ),
+            ),
       child: DefaultTextStyle.merge(
-        style: TextStyle(color: base.colorScheme.onSurface),
+        style: TextStyle(color: palette?.strong ?? base.colorScheme.onSurface),
         child: child,
       ),
     ),
   );
+}
+
+Color wallpaperRoleColor(
+  BuildContext context,
+  Color fallback, {
+  bool secondary = false,
+}) {
+  final palette = WallpaperPalette.maybeOf(context);
+  return palette == null
+      ? fallback
+      : secondary
+      ? palette.weak
+      : palette.strong;
 }
 
 /// Reuse the palette from the app theme for the global wallpaper; a local
@@ -370,30 +426,14 @@ class _WallpaperSampleSurfaceState extends State<WallpaperSampleSurface> {
     final parent = context
         .dependOnInheritedWidgetOfExactType<_WallpaperScope>();
     final material = parent?.baseTheme ?? Theme.of(context);
-    final child = Theme(
-      data: palette == null
-          ? material
-          : material.copyWith(
-              textTheme: material.textTheme.apply(
-                bodyColor: palette.strong,
-                displayColor: palette.strong,
-              ),
-              iconTheme: material.iconTheme.copyWith(color: palette.strong),
-              listTileTheme: material.listTileTheme.copyWith(
-                textColor: palette.strong,
-                iconColor: palette.strong,
-              ),
-            ),
-      child: DefaultTextStyle.merge(
-        style: TextStyle(
-          color:
-              palette?.strong ??
-              (parent?.palette == null ? null : material.colorScheme.onSurface),
-        ),
+    if (palette == null && parent?.palette == null) {
+      return _WallpaperScope(
+        palette: null,
+        baseTheme: material,
         child: widget.child,
-      ),
-    );
-    return _WallpaperScope(palette: palette, baseTheme: material, child: child);
+      );
+    }
+    return _wallpaperTextScope(material, palette, widget.child);
   }
 }
 
@@ -406,6 +446,8 @@ class WallpaperText extends StatelessWidget {
     this.maxLines,
     this.overflow,
     this.textScaler,
+    this.textAlign,
+    this.softWrap,
     this.secondary = false,
     this.enabled = true,
   });
@@ -414,6 +456,8 @@ class WallpaperText extends StatelessWidget {
   final int? maxLines;
   final TextOverflow? overflow;
   final TextScaler? textScaler;
+  final TextAlign? textAlign;
+  final bool? softWrap;
   final bool secondary;
   final bool enabled;
 
@@ -428,6 +472,8 @@ class WallpaperText extends StatelessWidget {
       maxLines: maxLines,
       overflow: overflow,
       textScaler: textScaler,
+      textAlign: textAlign,
+      softWrap: softWrap,
     );
   }
 }

@@ -16,6 +16,7 @@ import 'ui_components.dart';
 import 'chat_sidebar.dart';
 import 'ui_chat_room.dart';
 import 'theme.dart';
+import 'wallpaper_readability.dart';
 import 'wechat_theme_widgets.dart';
 import 'qq_theme_widgets.dart';
 import 'ui_create_bot.dart';
@@ -116,7 +117,7 @@ class ChatListPageState extends State<ChatListPage> {
             ),
             const SizedBox(width: 10),
             Expanded(
-              child: Text(
+              child: WallpaperText(
                 _qqUserName,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
@@ -494,9 +495,10 @@ class ChatListPageState extends State<ChatListPage> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
+                WallpaperText(
                   '机器人列表加载失败',
                   style: TextStyle(color: TideTheme.of(context).textWeak),
+                  secondary: true,
                 ),
                 const SizedBox(height: 8),
                 TideDialogs.glassButton(
@@ -523,22 +525,24 @@ class ChatListPageState extends State<ChatListPage> {
                   color: Colors.grey.shade400,
                 ),
                 const SizedBox(height: 10),
-                const Text(
+                WallpaperText(
                   '还没有机器人',
+                  secondary: true,
                   style: TextStyle(
-                    color: Color(0xFF8E8E93),
+                    color: theme.textWeak,
                     fontSize: 15,
                     fontFamily: 'TideFont',
                   ),
                 ),
-                Text(
+                WallpaperText(
                   theme.usesMessagingLayout && !theme.isTelegram
                       ? '点击右上角 + 创建'
                       : theme.isTelegram
                       ? '点击右下角按钮创建机器人'
                       : '点击右下角 + 创建',
-                  style: const TextStyle(
-                    color: Color(0xFFC7C7CC),
+                  secondary: true,
+                  style: TextStyle(
+                    color: theme.textWeak,
                     fontSize: 13,
                     fontFamily: 'TideFont',
                   ),
@@ -561,7 +565,7 @@ class ChatListPageState extends State<ChatListPage> {
                 label: '打开 SkyTide 侧栏',
                 child: TideTapGesture(
                   onTap: _openSidebar,
-                  child: Text(
+                  child: WallpaperText(
                     'SkyTide',
                     style: TextStyle(
                       fontSize: 28,
@@ -640,7 +644,7 @@ class ChatListPageState extends State<ChatListPage> {
                                 label: '打开 SkyTide 侧栏',
                                 child: TideTapGesture(
                                   onTap: _openSidebar,
-                                  child: Text(
+                                  child: WallpaperText(
                                     'SkyTide',
                                     style: TextStyle(
                                       fontSize: 22,
@@ -899,7 +903,7 @@ class ChatListPageState extends State<ChatListPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
+                        WallpaperText(
                           bot['name']?.toString() ?? '',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -909,13 +913,14 @@ class ChatListPageState extends State<ChatListPage> {
                           ),
                         ),
                         const SizedBox(height: 5),
-                        Text(
+                        WallpaperText(
                           bot['preview']?.toString().isNotEmpty == true
                               ? bot['preview'].toString()
                               : '点击开始对话',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(fontSize: 13, color: theme.textWeak),
+                          secondary: true,
                         ),
                       ],
                     ),
@@ -924,9 +929,10 @@ class ChatListPageState extends State<ChatListPage> {
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      Text(
+                      WallpaperText(
                         fmtTime(bot['lastTime'] as int? ?? 0),
                         style: TextStyle(fontSize: 11, color: theme.textWeak),
+                        secondary: true,
                       ),
                       if (disabled)
                         Padding(
@@ -1011,7 +1017,7 @@ class ChatListPageState extends State<ChatListPage> {
                       const SizedBox(width: 4),
                     ],
                     Flexible(
-                      child: Text(
+                      child: WallpaperText(
                         bot['name'] as String? ?? '',
                         style: TextStyle(
                           fontSize: 16,
@@ -1025,7 +1031,7 @@ class ChatListPageState extends State<ChatListPage> {
                   ],
                 ),
                 const SizedBox(height: 3),
-                Text(
+                WallpaperText(
                   bot['preview'] as String? ?? '点击开始对话',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -1034,6 +1040,7 @@ class ChatListPageState extends State<ChatListPage> {
                     color: TideTheme.of(context).textWeak,
                     fontFamily: 'TideFont',
                   ),
+                  secondary: true,
                 ),
               ],
             ),
@@ -1041,13 +1048,14 @@ class ChatListPageState extends State<ChatListPage> {
           Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Text(
+              WallpaperText(
                 fmtTime(bot['lastTime'] as int? ?? 0),
                 style: TextStyle(
                   fontSize: 11,
-                  color: TideTheme.of(context).textFaint,
+                  color: TideTheme.of(context).textWeak,
                   fontFamily: 'TideFont',
                 ),
+                secondary: true,
               ),
               const SizedBox(height: 4),
               Icon(

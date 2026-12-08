@@ -709,6 +709,16 @@ class GlassCard extends StatelessWidget {
     final shape = BorderRadius.circular(theme.isWechat ? 5 : radius);
     final foreground = theme.textStrong;
     final local = LocalWallpaperReadability.of(context);
+    final paintedFill = Color.alphaBlend(
+      nested
+          ? Colors.transparent
+          : theme.readableWallpaperTint(
+              foreground,
+              fill: fill,
+              localWallpaper: local,
+            ),
+      fill,
+    );
     final content = TideTapGesture(
       onTap: onTap,
       onLongPress: onLongPress,
@@ -718,16 +728,7 @@ class GlassCard extends StatelessWidget {
         Container(
           padding: padding,
           decoration: BoxDecoration(
-            color: Color.alphaBlend(
-              nested
-                  ? Colors.transparent
-                  : theme.readableWallpaperTint(
-                      foreground,
-                      fill: fill,
-                      localWallpaper: local,
-                    ),
-              fill,
-            ),
+            color: paintedFill,
             borderRadius: shape,
             border: Border.all(color: TideTheme.of(context).border, width: 0.5),
             boxShadow: theme.isWechat
@@ -743,7 +744,8 @@ class GlassCard extends StatelessWidget {
           child: wallpaperSurfaceText(
             context,
             child,
-            onWallpaper: nested,
+            onWallpaper: paintedFill.a < 1,
+            fill: paintedFill,
           ),
         ),
         material: nested
@@ -811,6 +813,16 @@ class FrostCard extends StatelessWidget {
     final shape = BorderRadius.circular(theme.isWechat ? 5 : radius);
     final foreground = theme.textStrong;
     final local = LocalWallpaperReadability.of(context);
+    final paintedFill = Color.alphaBlend(
+      nested
+          ? Colors.transparent
+          : theme.readableWallpaperTint(
+              foreground,
+              fill: fill,
+              localWallpaper: local,
+            ),
+      fill,
+    );
     // List tiles and other ink controls need a surface above the card's tint.
     final content = Material(type: MaterialType.transparency, child: child);
     final card = Padding(
@@ -824,16 +836,7 @@ class FrostCard extends StatelessWidget {
           Container(
             padding: padding,
             decoration: BoxDecoration(
-              color: Color.alphaBlend(
-                nested
-                    ? Colors.transparent
-                    : theme.readableWallpaperTint(
-                        foreground,
-                        fill: fill,
-                        localWallpaper: local,
-                      ),
-                fill,
-              ),
+              color: paintedFill,
               borderRadius: shape,
               border: flat
                   ? null
@@ -851,7 +854,8 @@ class FrostCard extends StatelessWidget {
             child: wallpaperSurfaceText(
               context,
               content,
-              onWallpaper: nested || (transparent && !theme.isWechat),
+              onWallpaper: paintedFill.a < 1,
+              fill: paintedFill,
             ),
           ),
           material: nested

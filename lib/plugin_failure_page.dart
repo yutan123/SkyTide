@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import 'plugin_failure_store.dart';
 import 'theme.dart';
+import 'wallpaper_readability.dart';
 import 'tide_glass_island.dart';
 import 'ui_components.dart';
 
@@ -121,7 +122,7 @@ class _PluginFailureDialogState extends State<PluginFailureDialog> {
       title: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
+          WallpaperText(
             '插件异常日志',
             style: TextStyle(
               fontSize: 18,
@@ -129,11 +130,12 @@ class _PluginFailureDialogState extends State<PluginFailureDialog> {
               color: theme.textStrong,
             ),
           ),
-          Text(
+          WallpaperText(
             widget.name,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(color: theme.textWeak),
+            secondary: true,
           ),
         ],
       ),

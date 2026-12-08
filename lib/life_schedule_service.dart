@@ -358,6 +358,52 @@ class LifeScheduleService {
   bool isRewriting(String botId, String day) =>
       _rewriteFlights.containsKey((botId, day));
 
+  /// Edits the exact revision the user saw. Never overwrite a newer model or
+  /// plugin update, and never turn a manual deletion into an auto-generation.
+  Future<bool> saveCalendarEdit(
+    Map<String, dynamic> previous,
+    List<Map<String, dynamic>>? timeline,
+  ) => saveCalendarDay(
+    previous['bot_id'] as String,
+    previous['date_key'] as String,
+    previous: previous,
+    timeline: timeline,
+  );
+
+  Future<bool> saveCalendarDay(
+    String botId,
+    String day, {
+    required Map<String, dynamic>? previous,
+    required List<Map<String, dynamic>>? timeline,
+  }) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final replacement = timeline == null
+        ? null
+        : {
+            'id': 'life_${botId}_$day',
+            'bot_id': botId,
+            'date_key': day,
+            'generated_at': now,
+            ...?previous,
+            'timeline_json': jsonEncode(timeline),
+            'updated_at': now,
+          };
+    if (!await DBManager().saveUserLifeSchedule(
+      botId, day, previous: previous, replacement: replacement,
+    )) return false;
+    _revision.value++;
+    if (day == dateKey()) {
+      try {
+        await BotVitalSignsService.instance.applySchedule(
+          botId, day, timeline ?? [], replacePendingSleep: true,
+        );
+      } catch (error) {
+        AppLogService.instance.add('SCHEDULE', '日程已保存，生活数据同步失败：$error');
+      }
+    }
+    return true;
+  }
+
   Future<bool> regenerateToday(String botId, LifeScheduleRewrite mode) {
     final day = dateKey();
     final key = (botId, day);
@@ -387,6 +433,9 @@ class LifeScheduleService {
       return DBManager().getLifeSchedule(botId, key);
     }
     final existing = await DBManager().getLifeSchedule(botId, key);
+    final control = await DBManager().getLifeScheduleControl(botId, key);
+    if (control == 'deleted') return null;
+    if (control == 'edited' && existing != null) return existing;
     if (existing != null) {
       final timeline = decodeLifeScheduleTimeline(existing);
       final nights = timeline.where((e) => '${e['activity']}'.contains('睡'));
@@ -457,7 +506,10 @@ class LifeScheduleService {
     if (!await enabled()) return null;
     final db = DBManager();
     final key = date ?? dateKey();
-    var old = await db.getLifeSchedule(botId, key);
+    final old = await db.getLifeSchedule(botId, key);
+    if (rewrite == null && await db.getLifeScheduleControl(botId, key) != null) {
+      return old;
+    }
     Map<String, dynamic>? unchanged() => rewrite == null ? old : null;
     final scope = rewrite == LifeScheduleRewrite.futureOnly
         ? '\n这是仅重排未开始时段的请求。已开始的时段与全部刚性事项必须原样保留，'
@@ -543,9 +595,8 @@ ${BotVitalSignsService.instance.context(await BotVitalSignsService.instance.snap
           .toList();
       _normalizeTimeline(timeline, all['weather'] ?? const <String>[]);
       if (rewrite != null) {
-        // Re-read after the request so changes made by the bot during
-        // generation are included when deciding which entries to protect.
-        old = await db.getLifeSchedule(botId, key);
+        // Use the saved snapshot for the merge. The transaction rejects a
+        // concurrent calendar edit or deletion instead of undoing it.
         final cutoff = DateTime.now();
         if (dateKey(cutoff) != key) return null;
         final merged = mergeLifeScheduleRewrite(
@@ -625,7 +676,9 @@ ${BotVitalSignsService.instance.context(await BotVitalSignsService.instance.snap
           row[field] = old[field];
         }
       }
-      if (!await db.replaceLifeScheduleIfUnchanged(row, previous: old)) {
+      if (!await db.replaceLifeScheduleIfUnchanged(
+        row, previous: old, automated: rewrite == null,
+      )) {
         return unchanged();
       }
 
@@ -685,6 +738,7 @@ ${BotVitalSignsService.instance.context(await BotVitalSignsService.instance.snap
       if (isBotDisabled(bot['is_disabled'])) continue;
       final row = await db.getLifeSchedule(botId, key);
       if (botId.isEmpty || row == null) continue;
+      final edited = await db.getLifeScheduleControl(botId, key) == 'edited';
       final resumedAt =
           int.tryParse(await db.getKV('bot_resumed_at_$botId') ?? '') ?? 0;
       var attempted = false;
@@ -701,9 +755,6 @@ ${BotVitalSignsService.instance.context(await BotVitalSignsService.instance.snap
             endTime.compareTo(nowText) > 0) {
           continue;
         }
-        final eventKey = 'life_end_${botId}_${key}_$index';
-        final state = await db.getKV(eventKey);
-        if (state == 'done' || state == 'running') continue;
         final clock = endTime.split(':');
         if (clock.length != 2) continue;
         final hour = int.tryParse(clock[0]);
@@ -716,6 +767,15 @@ ${BotVitalSignsService.instance.context(await BotVitalSignsService.instance.snap
             minute > 59) continue;
         final end =
             DateTime(current.year, current.month, current.day, hour, minute);
+        if (edited && end.millisecondsSinceEpoch <= vitalInt(row['updated_at'])) {
+          continue;
+        }
+        final eventId = edited
+            ? base64Url.encode(utf8.encode(jsonEncode([endTime, item['activity']])))
+            : '$index';
+        final eventKey = 'life_end_${botId}_${key}_$eventId';
+        final state = await db.getKV(eventKey);
+        if (state == 'done' || state == 'running') continue;
         if (!isFreshLifeEndEvent(end, current, resumedAt: resumedAt) ||
             attempted) {
           await db.setKV(eventKey, 'done');
@@ -760,6 +820,7 @@ ${BotVitalSignsService.instance.context(await BotVitalSignsService.instance.snap
     final db = DBManager();
     final row = await db.getLifeSchedule(botId, dateKey());
     if (row == null) return null;
+    final previous = Map<String, dynamic>.of(row);
     if (args['kind']?.toString() == 'outfit') {
       final outfit = args['outfit']?.toString().trim() ?? '';
       if (outfit.isEmpty) return null;
@@ -797,7 +858,9 @@ ${BotVitalSignsService.instance.context(await BotVitalSignsService.instance.snap
     final mood = args['mood']?.toString().trim() ?? '';
     if (mood.isNotEmpty) row['mood'] = mood;
     row['updated_at'] = DateTime.now().millisecondsSinceEpoch;
-    await db.upsertLifeSchedule(row);
+    if (!await db.replaceLifeScheduleIfUnchanged(row, previous: previous)) {
+      return null;
+    }
     await BotVitalSignsService.instance
         .applySchedule(botId, dateKey(), _timeline(row));
     AppLogService.instance.add('SCHEDULE',

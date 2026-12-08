@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'theme.dart';
+import 'wallpaper_readability.dart';
 import 'ui_components.dart' show FrostCard;
 
 /// Use one surface per section; a row can include dependent controls beneath it.
@@ -43,34 +44,40 @@ class TideSettingsSurface extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
-    final base = Theme.of(context);
     return FrostCard(
       flat: true,
       radius: 24,
       padding: padding,
-      child: Theme(
-        data: base.copyWith(
-          listTileTheme: base.listTileTheme.copyWith(
-            titleTextStyle: TextStyle(
-              fontFamily: 'TideFont',
-              fontSize: 16,
-              color: theme.onGlassStrong,
+      child: Builder(
+        builder: (context) {
+          final base = Theme.of(context);
+          return Theme(
+            data: base.copyWith(
+              listTileTheme: base.listTileTheme.copyWith(
+                titleTextStyle: TextStyle(
+                  fontFamily: 'TideFont',
+                  fontSize: 16,
+                  color: wallpaperRoleColor(context, theme.textStrong),
+                ),
+              ),
+              switchTheme: base.switchTheme.copyWith(
+                thumbColor: const WidgetStatePropertyAll(Colors.white),
+                trackColor: WidgetStateProperty.resolveWith(
+                  (states) => states.contains(WidgetState.selected)
+                      ? theme.primary
+                      : (theme.isDark
+                            ? const Color(0xFF474A50)
+                            : const Color(0xFFD0D3D9)),
+                ),
+                trackOutlineColor: const WidgetStatePropertyAll(
+                  Colors.transparent,
+                ),
+                trackOutlineWidth: const WidgetStatePropertyAll(0),
+              ),
             ),
-          ),
-          switchTheme: base.switchTheme.copyWith(
-            thumbColor: const WidgetStatePropertyAll(Colors.white),
-            trackColor: WidgetStateProperty.resolveWith(
-              (states) => states.contains(WidgetState.selected)
-                  ? theme.primary
-                  : (theme.isDark
-                        ? const Color(0xFF474A50)
-                        : const Color(0xFFD0D3D9)),
-            ),
-            trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
-            trackOutlineWidth: const WidgetStatePropertyAll(0),
-          ),
-        ),
-        child: child,
+            child: child,
+          );
+        },
       ),
     );
   }
@@ -83,11 +90,12 @@ class TideSettingsSectionHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.fromLTRB(16, 22, 16, 8),
-    child: Text(
+    child: WallpaperText(
       title,
+      secondary: true,
       style: TextStyle(
         fontFamily: 'TideFont',
-        color: TideTheme.of(context).onBackgroundWeak,
+        color: TideTheme.of(context).textWeak,
         fontSize: 13,
         fontWeight: FontWeight.w500,
       ),
@@ -108,7 +116,10 @@ class TideSettingsDivider extends StatelessWidget {
       thickness: 0.8,
       indent: inset,
       endIndent: inset,
-      color: theme.onGlassStrong.withValues(alpha: .18),
+      color: wallpaperRoleColor(
+        context,
+        theme.textStrong,
+      ).withValues(alpha: .18),
     );
   }
 }
@@ -121,11 +132,12 @@ class TideSettingsDescription extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(top: 4),
-    child: Text(
+    child: WallpaperText(
       text,
+      secondary: true,
       style: TextStyle(
         fontFamily: 'TideFont',
-        color: TideTheme.of(context).onGlassWeak,
+        color: TideTheme.of(context).textWeak,
         fontSize: 12,
         height: 1.35,
       ),
