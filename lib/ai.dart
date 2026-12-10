@@ -6562,15 +6562,14 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
       final label = file?.label ?? '[视频编号：$videoId]';
       return [label, if (content.trim().isNotEmpty) content].join('\n');
     }
+    // Don't teach later turns to repeat markers from older assistant rows.
+    if (type == 'text' && role == 'assistant') return cleanChatContent(content);
     if (type == 'image') {
       if (role != 'user' && !isPluginChatMessage(msg)) return content;
       final path = msg['file_path']?.toString().trim() ?? '';
       final number = imageNumberByPath[path];
       if (number == null) return content.trim().isEmpty ? null : content;
-      final placeholder = formatImagePlaceholder(number, caption: content);
-      return isPluginChatMessage(msg)
-          ? '$placeholder\n（插件发送，仅供查看）'
-          : placeholder;
+      return formatImagePlaceholder(number, caption: content);
     }
     if (type == 'sticker') {
       final emotion = content.trim();

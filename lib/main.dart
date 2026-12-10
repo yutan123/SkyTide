@@ -18,6 +18,7 @@ import 'dart:ui';
 import 'dart:math';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:flutter/services.dart';
@@ -1132,9 +1133,10 @@ class JellyDock extends StatefulWidget {
   State<JellyDock> createState() => _JellyDockState();
 }
 
-class _JellyDockState extends State<JellyDock>
-    with TickerProviderStateMixin {
+class _JellyDockState extends State<JellyDock> with TickerProviderStateMixin {
   static const double _baseW = 62;
+  // Leave a brief window for a quick tap, not Flutter's standard 500 ms hold.
+  static const _liftDelay = Duration(milliseconds: 100);
   static const _icons = <IconData>[
     Icons.chat_bubble_rounded,
     Icons.space_dashboard_rounded,
@@ -1207,7 +1209,7 @@ class _JellyDockState extends State<JellyDock>
     if (_dragOrigin != null) return;
     _dragOrigin = index;
     final slot = _slotAt(details.globalPosition);
-    _animateTo(slot, lift: 1, ms: 190);
+    _animateTo(slot, lift: 1, ms: 105);
     _dragSlot.value = slot;
     TideHaptics.longPress();
   }
@@ -1325,8 +1327,8 @@ class _JellyDockState extends State<JellyDock>
               final width =
                   min(slotW, _baseW + 4 * lift + 7 * travel) *
                   (1 + .09 * lift + .05 * travel + .19 * deformation);
-              final height = 40 *
-                  (1 + .15 * lift + .08 * travel - .12 * deformation);
+              final height =
+                  40 * (1 + .15 * lift + .08 * travel - .12 * deformation);
               final radius = height / 2;
               final slot = _slot.clamp(-.12, _icons.length - 1 + .12);
               final pill = Container(
@@ -1401,51 +1403,74 @@ class _JellyDockState extends State<JellyDock>
                       return Expanded(
                         child: Listener(
                           onPointerCancel: (_) => _finishDrag(i),
-                          child: TideTapGesture(
+                          child: TidePressTarget(
                             key: ValueKey('jelly-dock-tab-$i'),
-                            behavior: HitTestBehavior.opaque,
-                            onLongPressStart: (details) =>
-                                _startDrag(i, details),
-                            onLongPressMoveUpdate: (details) =>
-                                _moveDrag(i, details),
-                            onLongPressEnd: (details) => _finishDrag(
-                              i,
-                              releasePosition: details.globalPosition,
-                            ),
-                            onTap: () {
-                              if (_dragOrigin != null) return;
-                              TideHaptics.tap();
-                              widget.onTap(i);
-                            },
-                            child: Center(
-                              child: Stack(
-                                clipBehavior: Clip.none,
-                                children: [
-                                  Icon(
-                                    _icons[i],
-                                    color: act
-                                        ? theme.primary
-                                        : const Color(0xFFAEAEB2),
-                                    size: 22,
-                                  ),
-                                  if (i == 0 && widget.unreadCount > 0)
-                                    Positioned(
-                                      right: -5,
-                                      top: -5,
-                                      child: Container(
-                                        width: 9,
-                                        height: 9,
-                                        decoration: BoxDecoration(
-                                          color: const Color(0xFFFF3B30),
-                                          shape: BoxShape.circle,
-                                          border: Border.all(
-                                            color: theme.surface,
-                                            width: 1.5,
+                            scaleAmount: .05,
+                            repaintGlass: true,
+                            child: RawGestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              gestures: {
+                                TapGestureRecognizer:
+                                    GestureRecognizerFactoryWithHandlers<
+                                      TapGestureRecognizer
+                                    >(TapGestureRecognizer.new, (tap) {
+                                      tap.onTap = () {
+                                        if (_dragOrigin != null) return;
+                                        TideHaptics.tap();
+                                        widget.onTap(i);
+                                      };
+                                    }),
+                                LongPressGestureRecognizer:
+                                    GestureRecognizerFactoryWithHandlers<
+                                      LongPressGestureRecognizer
+                                    >(
+                                      () => LongPressGestureRecognizer(
+                                        duration: _liftDelay,
+                                      ),
+                                      (press) {
+                                        press.onLongPressStart = (details) =>
+                                            _startDrag(i, details);
+                                        press.onLongPressMoveUpdate =
+                                            (details) => _moveDrag(i, details);
+                                        press.onLongPressEnd = (details) =>
+                                            _finishDrag(
+                                              i,
+                                              releasePosition:
+                                                  details.globalPosition,
+                                            );
+                                      },
+                                    ),
+                              },
+                              child: Center(
+                                child: Stack(
+                                  clipBehavior: Clip.none,
+                                  children: [
+                                    Icon(
+                                      _icons[i],
+                                      color: act
+                                          ? theme.primary
+                                          : const Color(0xFFAEAEB2),
+                                      size: 22,
+                                    ),
+                                    if (i == 0 && widget.unreadCount > 0)
+                                      Positioned(
+                                        right: -5,
+                                        top: -5,
+                                        child: Container(
+                                          width: 9,
+                                          height: 9,
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFFFF3B30),
+                                            shape: BoxShape.circle,
+                                            border: Border.all(
+                                              color: theme.surface,
+                                              width: 1.5,
+                                            ),
                                           ),
                                         ),
                                       ),
-                                    ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ),
                           ),

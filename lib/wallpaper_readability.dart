@@ -264,6 +264,15 @@ Widget wallpaperSurfaceText(
   return _wallpaperTextScope(scope!.baseTheme, palette, child);
 }
 
+/// Modal routes may capture the wallpaper-tinted Material theme without
+/// carrying its wallpaper scope. Read the live base theme above the Navigator
+/// instead, and explicitly fence off wallpaper colors inside the panel.
+Widget wallpaperOpaquePanel(BuildContext context, Widget child) {
+  final host = Navigator.of(context).context;
+  final scope = host.dependOnInheritedWidgetOfExactType<_WallpaperScope>();
+  return _wallpaperTextScope(scope?.baseTheme ?? Theme.of(host), null, child);
+}
+
 Widget _wallpaperTextScope(
   ThemeData base,
   WallpaperPalette? palette,

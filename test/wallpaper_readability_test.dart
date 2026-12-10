@@ -7,6 +7,7 @@ import 'package:skytide/chat_header_color.dart';
 import 'package:skytide/chat_look_widgets.dart';
 import 'package:skytide/theme.dart';
 import 'package:skytide/tide_glass_island.dart';
+import 'package:skytide/ui_components.dart';
 import 'package:skytide/wallpaper_readability.dart';
 
 void main() {
@@ -45,6 +46,90 @@ void main() {
     expect(tester.widget<Text>(find.text('玻璃')).style!.color, palette.strong);
     expect(tester.widget<Text>(find.text('实色')).style!.color, darkInk);
   });
+
+  for (final brightness in Brightness.values) {
+    testWidgets('solid sheets and dialogs keep the base $brightness ink', (
+      tester,
+    ) async {
+      final ink = brightness == Brightness.light ? darkInk : lightInk;
+      final wallpaper = brightness == Brightness.light
+          ? Colors.black
+          : Colors.white;
+      final scheme = ColorScheme.fromSeed(
+        seedColor: Colors.green,
+        brightness: brightness,
+      ).copyWith(onSurface: ink);
+      final palette = WallpaperPalette(
+        samples: [wallpaper],
+        scrim: Colors.transparent,
+        background: scheme.surface,
+        primary: ink,
+        secondary: ink,
+      );
+      Widget labels() => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text('默认文字'),
+          WallpaperText('正文', style: TextStyle(color: ink)),
+          WallpaperText('辅助说明', style: TextStyle(color: ink), secondary: true),
+        ],
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(colorScheme: scheme),
+          home: WallpaperSampleSurface(
+            palette: palette,
+            child: Scaffold(
+              body: Builder(
+                builder: (context) => Column(
+                  children: [
+                    WallpaperText('壁纸正文', style: TextStyle(color: ink)),
+                    TextButton(
+                      onPressed: () => showTideSheet<void>(
+                        context: context,
+                        child: labels(),
+                      ),
+                      child: const Text('打开底部弹窗'),
+                    ),
+                    TextButton(
+                      onPressed: () => showTideDialog<void>(
+                        context: context,
+                        builder: (_) => TideAlertDialog(content: labels()),
+                      ),
+                      child: const Text('打开对话框'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(
+        tester.widget<Text>(find.text('壁纸正文')).style!.color,
+        palette.strong,
+      );
+      expect(palette.strong, isNot(ink));
+      for (final opener in ['打开底部弹窗', '打开对话框']) {
+        await tester.tap(find.text(opener));
+        await tester.pumpAndSettle();
+        for (final name in ['正文', '辅助说明']) {
+          expect(tester.widget<Text>(find.text(name)).style!.color, ink);
+        }
+        final title = find.text('默认文字');
+        expect(Theme.of(tester.element(title)).colorScheme.onSurface, ink);
+        expect(
+          wallpaperContrast(
+            DefaultTextStyle.of(tester.element(title)).style.color!,
+            scheme.surface,
+          ),
+          greaterThan(4.5),
+        );
+        Navigator.of(tester.element(title)).pop();
+        await tester.pumpAndSettle();
+      }
+    });
+  }
 
   testWidgets('only see-through surfaces adapt to the wallpaper', (
     tester,

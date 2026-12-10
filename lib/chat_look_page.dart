@@ -19,6 +19,7 @@ import 'tide_appearance_surface.dart';
 import 'tide_glass_island.dart';
 import 'tide_glass_controls.dart';
 import 'ui_components.dart';
+import 'wallpaper_readability.dart';
 
 class ChatLookPage extends StatefulWidget {
   const ChatLookPage({super.key});
@@ -90,8 +91,10 @@ class _ChatLookPageState extends State<ChatLookPage> {
   Future<void> _chooseColor(ChatLook look, ChatLookColor field) async {
     final value = await showDialog<({Color? color})>(
       context: context,
-      builder: (_) =>
-          _ChatLookColorDialog(title: field.label, initial: look.color(field)),
+      builder: (context) => wallpaperOpaquePanel(
+        context,
+        _ChatLookColorDialog(title: field.label, initial: look.color(field)),
+      ),
     );
     if (mounted && value != null) _edit(look.withColor(field, value.color));
   }

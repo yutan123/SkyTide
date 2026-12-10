@@ -224,18 +224,21 @@ class _StickerManagerPageState extends State<StickerManagerPage> {
       case _StickerAction.delete:
         final approved = await showDialog<bool>(
           context: context,
-          builder: (ctx) => AlertDialog(
-            title: const Text('删除表情包？'),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('取消'),
-              ),
-              TextButton(
-                onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('删除'),
-              ),
-            ],
+          builder: (ctx) => wallpaperOpaquePanel(
+            ctx,
+            AlertDialog(
+              title: const Text('删除表情包？'),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('取消'),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: const Text('删除'),
+                ),
+              ],
+            ),
           ),
         );
         if (approved != true) return;

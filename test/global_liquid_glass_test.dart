@@ -122,6 +122,15 @@ void main() {
       );
       final leftFrame = tester.getRect(frame('space'));
       final rightFrame = tester.getRect(frame('settings'));
+      for (final name in ['space', 'settings']) {
+        final decoration =
+            tester.widget<DecoratedBox>(frame(name)).decoration
+                as BoxDecoration;
+        final side = (decoration.border! as Border).top;
+        expect(side.width, 3);
+        expect(side.color.a, 1);
+        expect(side.color.computeLuminance(), lessThan(.04));
+      }
       expect(leftFrame.right, lessThan(rightFrame.left));
       expect(leftFrame.width, closeTo(rightFrame.width, .01));
       expect(leftFrame.height, closeTo(rightFrame.height, .01));

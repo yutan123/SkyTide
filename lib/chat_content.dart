@@ -1,3 +1,5 @@
+import 'assistant_markup.dart';
+
 class ChatReplyContent {
   const ChatReplyContent(this.text, {this.innerThought});
   final String text;
@@ -49,75 +51,18 @@ String _replySource(String raw) => raw
     .replaceFirst(RegExp(r'^\s*\[心情\s*[:：][^\]\n]*\]\s*'), '')
     .trim();
 
-/// Protocol metadata is model context, never visible chat text.
-String stripChatMetadata(String raw) {
-  var text = raw.replaceAll(
-    RegExp(
-      r'\[(?:(?:说话人\s*[:：]\s*(?:对方|你))[^\]]*|(?:你|对方)发送了一个表情包\s*[,，]\s*表情包类型\s*[:：]?[^\]]*|发送时间\s*[:：][^\]]*|(?:本轮)?图片\s*(?:#\s*\d+|[:：][^\]]*))\]',
-    ),
-    '',
-  );
-  // Hold a split opening anywhere in a cumulative stream, including mid-sentence.
-  final start = text.lastIndexOf('[');
-  if (start >= 0 && !text.substring(start).contains(']')) {
-    final tail = text
-        .substring(start)
-        .replaceAll(RegExp(r'\s+'), '')
-        .replaceAll(',', '，');
-    const prefixes = [
-      '[说话人：对方',
-      '[说话人:对方',
-      '[说话人：你',
-      '[说话人:你',
-      '[你发送了一个表情包，表情包类型',
-      '[对方发送了一个表情包，表情包类型',
-      '[发送时间',
-      '[图片#',
-      '[图片：',
-      '[图片:',
-      '[本轮图片#',
-      '[本轮图片：',
-      '[本轮图片:',
-    ];
-    if (prefixes.any(
-      (prefix) => prefix.startsWith(tail) || tail.startsWith(prefix),
-    )) {
-      text = text.substring(0, start);
-    }
-  }
-  return text;
-}
-
 final _sourceCodeOpening = RegExp(
   r'^```(?!text\b|plaintext\b)[a-z][\w+-]*[^\S\n]*\n',
   caseSensitive: false,
 );
 
-// Accept common model formatting mistakes without changing the prompt protocol.
-const _thoughtOpening = r'(?:<inner_thought\b[^>]*>|\[inner_thought\s*\])';
-const _thoughtClosing = r'(?:</inner_thought\s*>|\[/inner_thought\s*\])';
-const _thoughtBlock = '$_thoughtOpening([\\s\\S]*?)$_thoughtClosing';
-final _replyPrivateBlock = RegExp(
-  '$_thoughtBlock|'
-  r'<(think|analysis|reasoning|tool_call)\b[^>]*>[\s\S]*?</\2\s*>',
-  caseSensitive: false,
-);
-final _unclosedReplyPrivateBlock = RegExp(
-  r'(?:<(?:inner_thought|think|analysis|reasoning|tool_call)\b|\[inner_thought\s*\])[\s\S]*$',
-  caseSensitive: false,
-);
-
 /// Parse one complete/cumulative reply. No state is shared between requests.
 ChatReplyContent parseChatReply(String raw, {bool live = false}) {
-  var text = _replySource(stripChatMetadata(raw));
-  // Keep examples of internal tags inside a real source-code block intact.
-  if (_sourceCodeOpening.hasMatch(text)) {
-    return ChatReplyContent(text);
-  }
+  var text = _replySource(raw);
   if (_isPlanning(text)) {
     // Require an explicit final boundary instead of guessing where prose ends.
     final boundary = RegExp(
-      r'<inner_thought\b|\[inner_thought\s*\]|```(?:text|plaintext)?\s*\n|^(?:final(?: answer)?|answer|最终回答|正文)\s*[:：]\s*',
+      r'[\[<【［＜]\s*(?:inner_thought|内心独白)\b|```(?:text|plaintext)?\s*\n|^(?:final(?: answer)?|answer|最终回答|正文)\s*[:：]\s*',
       caseSensitive: false,
       multiLine: true,
     ).firstMatch(text);
@@ -138,41 +83,11 @@ ChatReplyContent parseChatReply(String raw, {bool live = false}) {
     caseSensitive: false,
   ).firstMatch(text);
   if (fence != null) text = fence.group(1)!;
-  String? thought;
-  text = text.replaceAllMapped(_replyPrivateBlock, (match) {
-    final value = match.group(1)?.trim();
-    if (value != null) {
-      if (value.isNotEmpty && !_isPlanning(value)) thought = value;
-    }
-    return '';
-  });
-  text = text.replaceFirst(_unclosedReplyPrivateBlock, '');
-  final bracketStart = text.lastIndexOf('[');
-  if (bracketStart >= 0) {
-    final suffix = text.substring(bracketStart).trimRight().toLowerCase();
-    const opening = '[inner_thought';
-    if (suffix == opening || (live && opening.startsWith(suffix))) {
-      text = text.substring(0, bracketStart);
-    }
-  }
-  final partialTag = RegExp(r'<[^>]*$').firstMatch(text);
-  if (partialTag != null) {
-    final suffix = partialTag.group(0)!.toLowerCase();
-    if ([
-      '<inner_thought',
-      '<think',
-      '<analysis',
-      '<reasoning',
-      '<tool_call',
-    ].any((tag) => tag.startsWith(suffix))) {
-      text = text.substring(0, partialTag.start);
-    }
-  }
-  text = text.replaceAll(
-    RegExp(r'<tool_call>[\s\S]*?</tool_call>', caseSensitive: false),
-    '',
-  );
-  text = text.trim();
+  final markup = parseAssistantMarkup(text, live: live);
+  text = markup.text;
+  final thought = markup.thought == null || _isPlanning(markup.thought!)
+      ? null
+      : markup.thought;
   if (_isPlanning(text)) {
     final finalReply = parseChatReply(text, live: live);
     return ChatReplyContent(
@@ -185,11 +100,6 @@ ChatReplyContent parseChatReply(String raw, {bool live = false}) {
 
 String cleanChatContent(String value) => parseChatReply(value).text;
 
-final _privateProgressBlock = RegExp(
-  '$_thoughtOpening[\\s\\S]*?(?:$_thoughtClosing|\$)|'
-  r'<(think|thinking|analysis|reasoning|tool_call)\b[^>]*>[\s\S]*?(?:</\1\s*>|$)',
-  caseSensitive: false,
-);
 const _privateProgressLabels = [
   '思考过程',
   '思考',
@@ -239,19 +149,9 @@ bool _hasPartialPrivateProgress(String text) {
 /// Tool updates expose only public assistant content, never reasoning fields.
 String visibleToolProgress(Object? content, {bool live = false}) {
   if (content is! String) return '';
-  final visible = parseChatReply(
-    content.replaceAll(_privateProgressBlock, ''),
-    live: live,
-  ).text;
+  final visible = parseChatReply(content, live: live).text;
   final private = _privateProgressHeading.firstMatch(visible);
   return (private == null ? visible : visible.substring(0, private.start))
-      .replaceAll(
-        RegExp(
-          r'\[(?:tool_call\b[^\]\n]*|choose_silence)\]',
-          caseSensitive: false,
-        ),
-        '',
-      )
       .trim();
 }
 

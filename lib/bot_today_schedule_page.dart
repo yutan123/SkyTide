@@ -636,18 +636,39 @@ class _BotTodaySchedulePageState extends State<BotTodaySchedulePage> {
     double minute(DateTime time) =>
         time.isBefore(dayEnd) ? time.hour * 60 + time.minute.toDouble() : 1440;
     double y(double minute) => _gridTop + minute * _hourHeight / 60;
-    final laneEnds = <DateTime>[];
-    final placements = <({_CalendarEvent event, int lane, Color accent})>[];
+    const minimumTileHeight = 36.0;
+    final laneEnds = <double>[];
+    final placements =
+        <
+          ({
+            _CalendarEvent event,
+            int lane,
+            Color accent,
+            double top,
+            double height,
+          })
+        >[];
     final used = <int>{};
     int? last;
+    var gridBottom = y(1440) + 16;
 
     for (final event in _events) {
-      var lane = laneEnds.indexWhere((end) => !end.isAfter(event.slot.start));
+      final top = y(minute(event.slot.start)) + .5;
+      final height = math.max(
+        minimumTileHeight,
+        y(minute(event.slot.end)) - top - .5,
+      );
+      // Place using the painted bounds so consecutive short events don't
+      // cover each other's hit targets. The saved times and the validation
+      // of up to three simultaneous events still use the actual interval.
+      final bottom = top + height;
+      gridBottom = math.max(gridBottom, bottom + 8);
+      var lane = laneEnds.indexWhere((end) => end <= top);
       if (lane < 0) {
         lane = laneEnds.length;
-        laneEnds.add(event.slot.end);
+        laneEnds.add(bottom);
       } else {
-        laneEnds[lane] = event.slot.end;
+        laneEnds[lane] = bottom;
       }
       if (used.length == _scheduleColors.length) used.clear();
       final entry = event.slot.entry;
@@ -665,23 +686,24 @@ class _BotTodaySchedulePageState extends State<BotTodaySchedulePage> {
         event: event,
         lane: lane,
         accent: _scheduleColors[color],
+        top: top,
+        height: height,
       ));
     }
 
     return LayoutBuilder(
       builder: (context, box) {
         final laneCount = math.max(3, laneEnds.length);
-        final laneWidth = (box.maxWidth - _rulerWidth - 12) / laneCount;
-        return SingleChildScrollView(
+        final width = laneCount > 3
+            ? math.max(box.maxWidth, _rulerWidth + 12 + laneCount * 76.0)
+            : box.maxWidth;
+        final laneWidth = (width - _rulerWidth - 12) / laneCount;
+        final timeline = SingleChildScrollView(
           key: const ValueKey('schedule-hour-grid'),
           controller: _scroll,
           child: SizedBox(
-            height:
-                timelineHeight +
-                _gridTop +
-                16 +
-                MediaQuery.paddingOf(context).bottom,
-            width: box.maxWidth,
+            height: gridBottom + MediaQuery.paddingOf(context).bottom,
+            width: width,
             child: Stack(
               children: [
                 PositionedDirectional(
@@ -783,14 +805,9 @@ class _BotTodaySchedulePageState extends State<BotTodaySchedulePage> {
                       'schedule-event-${item.event.row['date_key']}-${item.event.index}',
                     ),
                     start: _rulerWidth + item.lane * laneWidth + 2,
-                    top: y(minute(item.event.slot.start)) + .5,
+                    top: item.top,
                     width: laneWidth - 4,
-                    height: math.max(
-                      1,
-                      y(minute(item.event.slot.end)) -
-                          y(minute(item.event.slot.start)) -
-                          1,
-                    ),
+                    height: item.height,
                     child: _ScheduleTile(
                       event: item.event,
                       accent: item.accent,
@@ -804,6 +821,11 @@ class _BotTodaySchedulePageState extends State<BotTodaySchedulePage> {
               ],
             ),
           ),
+        );
+        if (width == box.maxWidth) return timeline;
+        return SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: SizedBox(width: width, child: timeline),
         );
       },
     );
@@ -835,9 +857,13 @@ class _ScheduleTile extends StatelessWidget {
         : this.accent;
     return Semantics(
       label: '$title，$time',
+      button: true,
+      onTap: onEdit,
       onLongPress: onEdit,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
+        excludeFromSemantics: true,
+        onTap: onEdit,
         onLongPress: onEdit,
         child: CardTheme(
           data: CardTheme.of(context).copyWith(
@@ -873,54 +899,19 @@ class _ScheduleTile extends StatelessWidget {
                         child: const SizedBox(width: 3),
                       ),
                     ),
-                    if (size.maxHeight >= 18)
-                      Expanded(
-                        child: Padding(
-                          padding: EdgeInsets.fromLTRB(
-                            4,
-                            size.maxHeight < 28 ? 0 : 4,
-                            4,
-                            0,
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisAlignment: size.maxHeight < 28
-                                ? MainAxisAlignment.center
-                                : MainAxisAlignment.start,
-                            children: [
-                              Text(
-                                title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  height: 1.15,
-                                  fontWeight: FontWeight.w700,
-                                  color: tide.onGlassStrong,
-                                ),
-                              ),
-                              if (size.maxHeight >= 42)
-                                Text(
-                                  time,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 10,
-                                    color: tide.onGlassWeak,
-                                  ),
-                                ),
-                              if (current && size.maxHeight >= 63)
-                                Text(
-                                  '进行中',
-                                  style: TextStyle(
-                                    fontSize: 10,
-                                    color: tide.onGlassStrong,
-                                  ),
-                                ),
-                            ],
-                          ),
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                          vertical: 4,
+                        ),
+                        child: _ScheduleTileLabel(
+                          title: title,
+                          time: time,
+                          current: current,
                         ),
                       ),
+                    ),
                   ],
                 ),
               ),
@@ -928,6 +919,117 @@ class _ScheduleTile extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _ScheduleTileLabel extends StatelessWidget {
+  const _ScheduleTileLabel({
+    required this.title,
+    required this.time,
+    required this.current,
+  });
+
+  final String title, time;
+  final bool current;
+
+  @override
+  Widget build(BuildContext context) {
+    final tide = TideTheme.of(context);
+    final direction = Directionality.of(context);
+    final scaler = MediaQuery.textScalerOf(context);
+    final base = DefaultTextStyle.of(context).style;
+    final heading = base.merge(
+      TextStyle(
+        fontSize: 12,
+        height: 1.15,
+        fontWeight: FontWeight.w700,
+        color: wallpaperRoleColor(context, tide.textStrong),
+      ),
+    );
+    final detail = base.merge(
+      TextStyle(
+        fontSize: 10,
+        height: 1.15,
+        color: wallpaperRoleColor(context, tide.textWeak, secondary: true),
+      ),
+    );
+    // Measure the real paragraph at the lane width and current text scale.
+    // Optional metadata never bumps an otherwise fitting title off the tile.
+    ({double height, List<LineMetrics> lines}) measure(
+      String value,
+      TextStyle style,
+      double maxWidth, {
+      int? maxLines,
+    }) {
+      final painter = TextPainter(
+        text: TextSpan(text: value, style: style),
+        textDirection: direction,
+        textScaler: scaler,
+        maxLines: maxLines,
+      )..layout(maxWidth: maxWidth);
+      final metrics = (
+        height: painter.height,
+        lines: painter.computeLineMetrics(),
+      );
+      painter.dispose();
+      return metrics;
+    }
+
+    return LayoutBuilder(
+      builder: (context, size) {
+        final titleSize = measure(title, heading, size.maxWidth);
+        final rowHeight = measure(
+          time,
+          detail,
+          size.maxWidth,
+          maxLines: 1,
+        ).height;
+        final currentHeight = current
+            ? measure('进行中', detail, size.maxWidth, maxLines: 1).height
+            : 0.0;
+        final spare = size.maxHeight - titleSize.height;
+        final showTime = spare >= rowHeight;
+        final showCurrent = current && spare >= rowHeight + currentHeight;
+        var usedHeight = 0.0;
+        var lines = 0;
+        for (final line in titleSize.lines) {
+          usedHeight += line.height;
+          if (usedHeight > size.maxHeight) break;
+          lines++;
+        }
+        final fits = spare >= 0;
+        return Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Flexible(
+              child: Text(
+                title,
+                maxLines: fits
+                    ? math.max(1, titleSize.lines.length)
+                    : math.max(1, lines),
+                overflow: fits ? TextOverflow.clip : TextOverflow.ellipsis,
+                style: heading,
+              ),
+            ),
+            if (showTime)
+              Text(
+                time,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: detail,
+              ),
+            if (showCurrent)
+              Text(
+                '进行中',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: detail,
+              ),
+          ],
+        );
+      },
     );
   }
 }

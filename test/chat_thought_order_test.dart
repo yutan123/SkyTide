@@ -161,6 +161,25 @@ void main() {
   });
 
   test(
+    'leaked tool and media labels never preview or persist as bubbles',
+    () async {
+      await db.setKV('inner_thought_enabled', 'false');
+      final result = await send([
+        '第一句。',
+        '[tool_',
+        'code>隐藏参数',
+        '</tool_code]',
+        '[发消息]',
+        '第二句。',
+        '[图片]（插件发送，',
+        '仅供查看）',
+      ]);
+      expect(previews.join(), '第一句。第二句。');
+      expect(timeline(result), [('text', '第一句。'), ('text', '第二句。')]);
+    },
+  );
+
+  test(
     'tool rounds keep SSE and only display the final thought and body',
     () async {
       final result = await send([

@@ -398,7 +398,8 @@ class TideDialogs {
       barrierLabel: '',
       barrierColor: Colors.black.withValues(alpha: 0.35),
       transitionDuration: const Duration(milliseconds: 300),
-      pageBuilder: (context, anim1, anim2) => builder(context),
+      pageBuilder: (context, anim1, anim2) =>
+          wallpaperOpaquePanel(context, Builder(builder: builder)),
       transitionBuilder: (context, anim, secAnim, child) => ScaleTransition(
         scale: CurvedAnimation(parent: anim, curve: Curves.easeOutCubic),
         child: FadeTransition(opacity: anim, child: child),
@@ -491,59 +492,59 @@ Future<T?> showTideSheet<T>({
     backgroundColor: Colors.transparent,
     barrierColor: Colors.black.withValues(alpha: 0.35),
     builder: (ctx) {
-      return TideKeyboardInset(
-        child: GestureDetector(
-          onTap: () => Navigator.pop(ctx),
-          child: Container(
-            color: Colors.transparent,
-            alignment: Alignment.bottomCenter,
-            child: GestureDetector(
-              onTap: () {},
-              child: Builder(
-                builder: (sheetContext) {
-                  final theme = TideTheme.of(sheetContext);
-                  final sheet = Container(
-                    height: sheetH,
-                    width: double.infinity,
-                    decoration: BoxDecoration(
-                      color: theme.surface.withValues(
-                        alpha: theme.useLiquidGlass ? 0.97 : 0.96,
-                      ),
-                      borderRadius: const BorderRadius.vertical(
-                        top: Radius.circular(24),
-                      ),
-                      border: Border.all(color: theme.border, width: 0.5),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.28),
-                          blurRadius: 28,
-                          offset: const Offset(0, -6),
+      return wallpaperOpaquePanel(
+        ctx,
+        TideKeyboardInset(
+          child: GestureDetector(
+            onTap: () => Navigator.pop(ctx),
+            child: Container(
+              color: Colors.transparent,
+              alignment: Alignment.bottomCenter,
+              child: GestureDetector(
+                onTap: () {},
+                child: Builder(
+                  builder: (sheetContext) {
+                    final theme = TideTheme.of(sheetContext);
+                    final sheet = Container(
+                      height: sheetH,
+                      width: double.infinity,
+                      decoration: BoxDecoration(
+                        color: theme.surface.withValues(alpha: 1),
+                        borderRadius: const BorderRadius.vertical(
+                          top: Radius.circular(24),
                         ),
-                      ],
-                    ),
-                    child: Column(
-                      children: [
-                        const SizedBox(height: 8),
-                        Container(
-                          width: 40,
-                          height: 4,
-                          decoration: BoxDecoration(
-                            color: theme.useLiquidGlass
-                                ? Colors.white.withValues(alpha: 0.55)
-                                : Colors.grey.shade300,
-                            borderRadius: BorderRadius.circular(2),
+                        border: Border.all(color: theme.border, width: 0.5),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.28),
+                            blurRadius: 28,
+                            offset: const Offset(0, -6),
                           ),
-                        ),
-                        Expanded(child: child),
-                      ],
-                    ),
-                  );
-                  return tideAppearanceSurface(
-                    sheetContext,
-                    'dialog.sheet',
-                    sheet,
-                  );
-                },
+                        ],
+                      ),
+                      child: Column(
+                        children: [
+                          const SizedBox(height: 8),
+                          Container(
+                            width: 40,
+                            height: 4,
+                            decoration: BoxDecoration(
+                              color: theme.textWeak.withValues(alpha: .28),
+                              borderRadius: BorderRadius.circular(2),
+                            ),
+                          ),
+                          Expanded(child: child),
+                        ],
+                      ),
+                    );
+                    return tideAppearanceSurface(
+                      sheetContext,
+                      'dialog.sheet',
+                      sheet,
+                      opaque: true,
+                    );
+                  },
+                ),
               ),
             ),
           ),

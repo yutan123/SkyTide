@@ -389,6 +389,31 @@ void main() {
     expect(jsonEncode(current), contains('[本轮图片#2]'));
   });
 
+  test('history keeps plugin image references but not UI or leaked markers',
+      () async {
+    await message('plugin_image1', 'assistant', '插件图配文', 1700000000000,
+        type: 'image', path: '/test/plugin-image.png');
+    await message('a1', 'assistant',
+        '旧正文。[tool_code>隐藏参数</tool_code][发消息]', 1700000001000);
+    await message('u1', 'user', '我的原话里引用了[发消息]', 1700000002000);
+    expect((await send('我的原话里引用了[发消息]'))['success'], isTrue);
+    final history = payloads.single['messages'] as List;
+    final assistant = history
+        .where((m) => m['role'] == 'assistant')
+        .map((m) => m['content'].toString())
+        .join('\n');
+    expect(assistant, contains('[图片#1]'));
+    expect(assistant, contains('插件图配文'));
+    expect(assistant, contains('旧正文。'));
+    expect(assistant, isNot(contains('插件发送，仅供查看')));
+    expect(assistant, isNot(contains('隐藏参数')));
+    expect(assistant, isNot(contains('[发消息]')));
+    expect(
+      history.where((m) => m['role'] == 'user').last['content'],
+      contains('我的原话里引用了[发消息]'),
+    );
+  });
+
   test('actual window rollover is distinguished from reloading a saved cursor',
       () async {
     await db.updateBot('cache-bot', {'max_tokens': 1000});

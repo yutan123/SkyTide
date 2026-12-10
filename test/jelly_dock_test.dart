@@ -125,8 +125,14 @@ void main() {
         final step = snap.dx - tester.getCenter(_tab(1)).dx;
         final insideSlot = Offset(snap.dx - step * .35, start.dy - 30);
         final gesture = await tester.startGesture(start);
-        await tester.pump(const Duration(milliseconds: 520));
-        await tester.pump(const Duration(milliseconds: 200));
+        await tester.pump(const Duration(milliseconds: 99));
+        expect(livePill, findsNothing);
+        expect(vibrationDurations, isEmpty);
+        await tester.pump(const Duration(milliseconds: 1));
+        expect(livePill, findsOneWidget);
+        await tester.pump(const Duration(milliseconds: 32));
+        expect(tester.getRect(pill).height, greaterThan(restingRect.height));
+        await tester.pump(const Duration(milliseconds: 78));
         final raisedRect = tester.getRect(pill);
         expect(raisedRect.center.dy, closeTo(start.dy, .01));
         expect(raisedRect.height, greaterThan(restingRect.height + 4));
@@ -187,6 +193,24 @@ void main() {
     );
   }
 
+  testWidgets('a quick tap switches once without lifting the capsule', (
+    tester,
+  ) async {
+    final selections = <int>[];
+    await _mount(tester, selections, theme: TideTheme());
+    final gesture = await tester.startGesture(tester.getCenter(_tab(2)));
+    await tester.pump(const Duration(milliseconds: 70));
+    expect(selections, isEmpty);
+    expect(lens, findsNothing);
+    await gesture.up();
+    await tester.pump();
+    expect(selections, [2]);
+    expect(lens, findsNothing);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(selections, [2]);
+    expect(lens, findsNothing);
+  });
+
   testWidgets(
     'cancel restores the tab, and RTL still snaps and taps normally',
     (tester) async {
@@ -208,7 +232,7 @@ void main() {
       final start = tester.getCenter(_tab(0));
       final last = tester.getCenter(_tab(3));
       final gesture = await tester.startGesture(start);
-      await tester.pump(const Duration(milliseconds: 520));
+      await tester.pump(const Duration(milliseconds: 100));
       await gesture.moveTo(last - const Offset(50, 0));
       await tester.pump();
       expect(livePill, findsOneWidget);
@@ -219,7 +243,7 @@ void main() {
       expect(tester.getCenter(pill).dx, closeTo(start.dx, .01));
 
       final second = await tester.startGesture(start);
-      await tester.pump(const Duration(milliseconds: 520));
+      await tester.pump(const Duration(milliseconds: 100));
       await second.moveTo(last);
       await second.up();
       await tester.pump();

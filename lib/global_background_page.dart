@@ -313,10 +313,6 @@ class _PreviewFrame extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = TideTheme.of(context);
-    final outline = theme.isDark
-        ? const Color(0xFFB0B8C5)
-        : const Color(0xFF5D6676);
     return Center(
       child: AspectRatio(
         aspectRatio: media.size.aspectRatio,
@@ -324,7 +320,7 @@ class _PreviewFrame extends StatelessWidget {
           position: DecorationPosition.foreground,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: outline),
+            border: Border.all(color: const Color(0xFF23262D), width: 3),
           ),
           child: ClipRRect(
             borderRadius: BorderRadius.circular(12),

@@ -55,6 +55,7 @@ void main() {
   final sleep = slot('22:00', '次日06:00', '睡觉');
   final old = [past, current, future, fixed, sleep];
   final replacement = slot('13:00', '16:00', '看电影');
+  const longTitle = '整理书桌上的书和笔记然后给朋友写一封信';
   final changedPast = slot('09:00', '13:00', '上课');
 
   test(
@@ -146,7 +147,15 @@ void main() {
             },
           ]),
         );
-        await db.upsertLifeSchedule(row(old.reversed.toList()));
+        await db.upsertLifeSchedule(
+          row([
+            ...old.reversed,
+            slot('11:00', '11:01', longTitle),
+            slot('11:01', '11:02', '喝水'),
+            slot('12:00', '13:00', longTitle),
+            slot('23:59', '次日00:00', '最后一分钟'),
+          ]),
+        );
         await db.upsertLifeSchedule({
           ...row([slot('08:00', '09:00', '晨跑'), slot('09:00', '10:00', '看报')]),
           'id': 'test-history',
@@ -207,6 +216,34 @@ void main() {
 
       expectButtonContrast('schedule-regenerate');
       expect(find.byType(TideLiveGlass), findsNothing);
+      final titles = find.text(longTitle);
+      expect(titles, findsNWidgets(2));
+      final shortTile = find.ancestor(
+        of: titles.first,
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is PositionedDirectional &&
+              widget.key.toString().contains('schedule-event-'),
+        ),
+      );
+      expect(tester.getSize(shortTile).height, greaterThanOrEqualTo(36));
+      expect(tester.widget<Text>(titles.first).overflow, TextOverflow.ellipsis);
+      expect(tester.widget<Text>(titles.last).overflow, TextOverflow.clip);
+      expect(
+        tester.getSize(titles.last).height,
+        greaterThan(tester.getSize(titles.first).height),
+      );
+      expect(
+        tester.getRect(shortTile).contains(tester.getCenter(find.text('喝水'))),
+        isFalse,
+      );
+
+      await tester.tap(shortTile);
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(TextField, '11:00'), findsOneWidget);
+      expect(find.widgetWithText(TextField, '11:01'), findsOneWidget);
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
       theme.showWallpaper();
       await tester.pump();
       expectButtonContrast('schedule-regenerate');
@@ -215,6 +252,24 @@ void main() {
       expect(find.text('跑步').hitTestable(), findsOneWidget);
       expect(find.byType(TideBackground), findsOneWidget);
       expect(find.byType(TideLiveGlass), findsWidgets);
+      final scroll = tester
+          .widget<SingleChildScrollView>(
+            find.byKey(const ValueKey('schedule-hour-grid')),
+          )
+          .controller!;
+      final initialOffset = scroll.offset;
+      scroll.jumpTo(scroll.position.maxScrollExtent);
+      await tester.pump();
+      final lastMinute = find.text('最后一分钟').hitTestable();
+      expect(lastMinute, findsOneWidget);
+      await tester.longPress(lastMinute);
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(TextField, '23:59'), findsOneWidget);
+      expect(find.widgetWithText(TextField, '00:00'), findsOneWidget);
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      scroll.jumpTo(initialOffset);
+      await tester.pump();
       final calendar = find.byKey(const ValueKey('schedule-open-month'));
       final historicalDate = find.byKey(
         ValueKey('schedule-date-$historicalDay'),

@@ -28,7 +28,6 @@ class _PluginWebPageState extends State<PluginWebPage> {
   PluginWebServer? _server;
   WebViewController? _controller;
   String? _error;
-  Color? _pageTopColor;
   int? _epoch;
   final _pending = <int>{};
   bool _ready = false;
@@ -72,7 +71,11 @@ class _PluginWebPageState extends State<PluginWebPage> {
                 ? NavigationDecision.navigate
                 : NavigationDecision.prevent;
           },
-          onPageFinished: (_) => unawaited(_pageFinished(controller)),
+          onPageFinished: (_) {
+            if (mounted && controller == _controller && !_ready) {
+              setState(() => _ready = true);
+            }
+          },
           onWebResourceError: (error) {
             if (mounted && error.isForMainFrame == true)
               setState(() => _error = error.description);
@@ -85,65 +88,6 @@ class _PluginWebPageState extends State<PluginWebPage> {
     } catch (error) {
       await _server?.close();
       if (mounted) setState(() => _error = error.toString());
-    }
-  }
-
-  // Approximate the first visible strip using CSS backgrounds only. Avoid
-  // capturing the platform view or its content; images keep the CSS fallback.
-  static const _samplePageTop = r'''
-(() => {
-  const c = document.createElement('canvas');
-  c.width = c.height = 1;
-  const pixel = c.getContext('2d');
-  const samples = [.2, .5, .8].map(fraction => {
-    pixel.clearRect(0, 0, 1, 1);
-    const node = document.elementFromPoint(Math.floor(innerWidth * fraction),
-      Math.floor(Math.min(14, (innerHeight - 1) / 2))) || document.body;
-    const layers = [];
-    for (let el = node; el; el = el.parentElement) layers.unshift(el);
-    for (const el of layers) {
-      if (el !== document.documentElement && el !== document.body &&
-          el.getBoundingClientRect().width < innerWidth / 2) continue;
-      pixel.fillStyle = getComputedStyle(el).backgroundColor;
-      pixel.fillRect(0, 0, 1, 1);
-    }
-    return Array.from(pixel.getImageData(0, 0, 1, 1).data);
-  });
-  const tone = ([r,g,b,a]) => a * (54*r + 183*g + 19*b);
-  samples.sort((a,b) => tone(a) - tone(b));
-  return JSON.stringify(samples[1]);
-})()
-''';
-
-  Future<void> _pageFinished(WebViewController controller) async {
-    if (!mounted || controller != _controller) return;
-    if (!_ready) setState(() => _ready = true);
-    try {
-      final result = await controller
-          .runJavaScriptReturningResult(_samplePageTop)
-          .timeout(const Duration(seconds: 1));
-      // Android may return a JSON-quoted JS string; other platforms may
-      // already have removed that outer encoding.
-      Object? channels = result;
-      for (var i = 0; i < 2 && channels is String; i++) {
-        channels = jsonDecode(channels);
-      }
-      if (!mounted ||
-          controller != _controller ||
-          channels is! List ||
-          channels.length != 4 ||
-          channels.any((v) => v is! int || v < 0 || v > 255)) {
-        return;
-      }
-      final color = Color.fromARGB(
-        channels[3] as int,
-        channels[0] as int,
-        channels[1] as int,
-        channels[2] as int,
-      );
-      if (_pageTopColor != color) setState(() => _pageTopColor = color);
-    } catch (_) {
-      // The toolbar can always use the app background without a sample.
     }
   }
 
@@ -198,7 +142,6 @@ class _PluginWebPageState extends State<PluginWebPage> {
   @override
   Widget build(BuildContext context) => PluginPageScaffold(
     title: widget.package.name,
-    pageTopColor: _pageTopColor,
     body: _error != null
         ? Center(
             child: Padding(

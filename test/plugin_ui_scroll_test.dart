@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:skytide/plugin_system.dart';
 import 'package:skytide/plugin_ui_page.dart';
 import 'package:skytide/theme.dart';
+import 'package:skytide/wallpaper_readability.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 // The platform interface supplies the test double for the native WebView.
 // ignore: depend_on_referenced_packages
@@ -53,9 +54,6 @@ class _Controller extends platform.PlatformWebViewController {
   Future<void> setBackgroundColor(Color color) async {}
   @override
   Future<void> loadRequest(platform.LoadRequestParams params) async {}
-  @override
-  Future<Object> runJavaScriptReturningResult(String javaScript) async =>
-      jsonEncode('[23,46,70,255]');
 }
 
 class _WebWidget extends platform.PlatformWebViewWidget {
@@ -88,6 +86,31 @@ class _Delegate extends platform.PlatformNavigationDelegate {
 }
 
 class _MessagingTheme extends TideTheme {
+  _MessagingTheme({this.dark = false});
+  final bool dark;
+
+  @override
+  bool get isDark => dark;
+
+  @override
+  bool get hasGlobalBackground => true;
+
+  @override
+  bool get isGlobalBackgroundReady => true;
+
+  @override
+  ImageProvider<Object> get globalBackgroundImage =>
+      const AssetImage('assets/images/logo.png');
+
+  @override
+  WallpaperPalette get wallpaperPalette => WallpaperPalette(
+    samples: [dark ? Colors.white : Colors.black],
+    scrim: Colors.transparent,
+    background: surface,
+    primary: textStrong,
+    secondary: textWeak,
+  );
+
   @override
   bool get usesMessagingLayout => true;
 }
@@ -156,8 +179,7 @@ void main() {
       tester.widget<AppBar>(header).systemOverlayStyle!.statusBarColor,
       Colors.transparent,
     );
-    expect(tester.getTopLeft(_gradient).dy, 0);
-    expect(_toolbarGradient(tester).colors.last.a, 0);
+    _expectSolidToolbar(tester, theme, Brightness.dark);
     final titleTop = tester.getTopLeft(title).dy;
     final backTop = tester.getTopLeft(back).dy;
     expect(
@@ -185,7 +207,7 @@ void main() {
   });
 
   testWidgets(
-    'web toolbar blends into the sampled page and preserves gestures',
+    'web toolbar uses normal dark theme colors and preserves gestures',
     (tester) async {
       final previous = platform.WebViewPlatform.instance;
       final platformDouble = _WebPlatform();
@@ -201,7 +223,7 @@ void main() {
         'ui': {'type': 'web', 'entry': 'index.html'},
       }, directory);
       final web = find.byType(WebViewWidget);
-      final theme = _MessagingTheme();
+      final theme = _MessagingTheme(dark: true);
       addTearDown(theme.dispose);
       await tester.pumpWidget(_app(theme, package));
       await tester.tap(find.text('打开插件'));
@@ -235,7 +257,7 @@ void main() {
         final initialStyle = tester.widget<AppBar>(header).systemOverlayStyle!;
         expect(initialStyle.statusBarColor, Colors.transparent);
         expect(initialStyle.systemStatusBarContrastEnforced, false);
-        expect(tester.getTopLeft(_gradient).dy, 0);
+        _expectSolidToolbar(tester, theme, Brightness.light);
         expect(
           tester.getTopLeft(find.byType(BackButton)).dy,
           greaterThanOrEqualTo(_statusBar),
@@ -249,20 +271,10 @@ void main() {
           webSurface.hitTestable(at: const Alignment(.9, -.95)),
           findsOneWidget,
         );
-        expect(_toolbarGradient(tester).colors.last.a, 0);
         platformDouble._delegates.single.finish('index.html');
-        await Future<void>.delayed(Duration.zero);
         await tester.pump();
-        final colors = _toolbarGradient(tester).colors;
-        expect(colors.last, const Color(0xff172e46));
-        expect(colors.first, isNot(colors.last));
-        expect(
-          tester
-              .widget<AppBar>(header)
-              .systemOverlayStyle!
-              .statusBarIconBrightness,
-          Brightness.light,
-        );
+        expect(find.byType(CircularProgressIndicator), findsNothing);
+        _expectSolidToolbar(tester, theme, Brightness.light);
       });
       await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
@@ -272,9 +284,21 @@ void main() {
   );
 }
 
-final _gradient = find.byKey(const ValueKey('plugin-toolbar-gradient'));
-
-LinearGradient _toolbarGradient(WidgetTester tester) =>
-    (tester.widget<DecoratedBox>(_gradient).decoration as BoxDecoration)
-            .gradient!
-        as LinearGradient;
+void _expectSolidToolbar(
+  WidgetTester tester,
+  TideTheme theme,
+  Brightness icons,
+) {
+  final appBar = tester.widget<AppBar>(find.byType(AppBar));
+  expect(appBar.flexibleSpace, isNull);
+  expect(appBar.backgroundColor, theme.surface);
+  expect(appBar.backgroundColor!.a, 1);
+  expect(appBar.foregroundColor, theme.textStrong);
+  expect(appBar.foregroundColor, isNot(theme.wallpaperPalette!.strong));
+  expect(appBar.titleTextStyle!.color, theme.textStrong);
+  expect(
+    wallpaperContrast(appBar.foregroundColor!, appBar.backgroundColor!),
+    greaterThan(4.5),
+  );
+  expect(appBar.systemOverlayStyle!.statusBarIconBrightness, icons);
+}
