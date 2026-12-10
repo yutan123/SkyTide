@@ -200,6 +200,7 @@ class TideTapGesture extends GestureDetector {
     super.onTap,
     super.onLongPress,
     super.onLongPressStart,
+    super.onLongPressMoveUpdate,
     super.onLongPressEnd,
     super.onLongPressCancel,
     super.behavior,

@@ -1,6 +1,5 @@
 import 'android_selection_menu.dart';
 import 'dart:math' as math;
-import 'dart:ui';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -9,6 +8,7 @@ import 'db.dart';
 import 'future_tasks_page.dart';
 import 'memory_retrieval_policy.dart';
 import 'theme.dart';
+import 'wallpaper_readability.dart';
 import 'tide_appearance_surface.dart';
 import 'tide_glass_island.dart';
 import 'ui_components.dart';
@@ -36,14 +36,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
   List<Map<String, dynamic>> _categories = [];
   bool _loading = true;
   final Set<String> _expanded = {};
-  static const _presetCategories = <String>[
-    '记忆',
-    '事件',
-    '日程',
-    '人物',
-    '规则',
-    '偏好',
-  ];
+  static const _presetCategories = <String>['记忆', '事件', '日程', '人物', '规则', '偏好'];
 
   static const _colorPool = <Color>[
     Color(0xFF5AC8FA), // 蓝色
@@ -204,7 +197,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
           child: TideDialogs.glassContent(
             context: dialogContext,
             children: [
-              Text(
+              WallpaperText(
                 '编辑角色档案',
                 style: TextStyle(
                   color: theme.textStrong,
@@ -222,7 +215,10 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                 decoration: InputDecoration(
                   labelText: '说话方式',
                   hintText: '描述角色的说话风格、语气、用词习惯等',
-                  hintStyle: TextStyle(color: theme.textFaint, fontSize: 13),
+                  hintStyle: TextStyle(
+                    color: theme.inputHintOnBackground,
+                    fontSize: 13,
+                  ),
                   filled: true,
                   fillColor: theme.surfaceVariant.withValues(alpha: .56),
                   border: OutlineInputBorder(
@@ -241,7 +237,10 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                 decoration: InputDecoration(
                   labelText: '人设概述',
                   hintText: '描述角色的性格、背景、特点等',
-                  hintStyle: TextStyle(color: theme.textFaint, fontSize: 13),
+                  hintStyle: TextStyle(
+                    color: theme.inputHintOnBackground,
+                    fontSize: 13,
+                  ),
                   filled: true,
                   fillColor: theme.surfaceVariant.withValues(alpha: .56),
                   border: OutlineInputBorder(
@@ -298,7 +297,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
           child: TideDialogs.glassContent(
             context: dialogContext,
             children: [
-              Text(
+              WallpaperText(
                 '删除类别',
                 style: TextStyle(
                   color: theme.textStrong,
@@ -308,7 +307,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                 ),
               ),
               const SizedBox(height: 10),
-              Text(
+              WallpaperText(
                 '确定要删除"$category"类别吗？该类别下的所有条目将变为"记忆"类别。',
                 style: TextStyle(
                   color: theme.textWeak,
@@ -316,6 +315,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                   fontSize: 13,
                   height: 1.5,
                 ),
+                secondary: true,
               ),
               const SizedBox(height: 20),
               Row(
@@ -346,8 +346,11 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
 
     if (confirmed == true) {
       final db = await _db.database;
-      await db.delete('kv_store',
-          where: 'key = ?', whereArgs: ['wb_category_$category']);
+      await db.delete(
+        'kv_store',
+        where: 'key = ?',
+        whereArgs: ['wb_category_$category'],
+      );
       // 将该类别下的所有条目改为"记忆"
       for (final entry in _entries) {
         if (_category(entry) == category) {
@@ -374,7 +377,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
           child: TideDialogs.glassContent(
             context: dialogContext,
             children: [
-              Text(
+              WallpaperText(
                 title,
                 style: TextStyle(
                   color: theme.textStrong,
@@ -392,7 +395,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                 decoration: InputDecoration(
                   hintText: hint,
                   hintStyle: TextStyle(
-                    color: theme.textFaint,
+                    color: theme.inputHintOnBackground,
                     fontSize: 13,
                   ),
                   filled: true,
@@ -485,8 +488,9 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
     );
     var category = row == null ? '记忆' : _category(row);
     var importance = memoryImportance(row ?? {});
-    final keywords =
-        TextEditingController(text: memoryKeys(row?['keys_json']).join('、'));
+    final keywords = TextEditingController(
+      text: memoryKeys(row?['keys_json']).join('、'),
+    );
     final saved = await showTideDialog<bool>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
@@ -496,7 +500,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
             child: TideDialogs.glassContent(
               context: dialogContext,
               children: [
-                Text(
+                WallpaperText(
                   row == null ? '添加世界书条目' : '编辑世界书条目',
                   style: TextStyle(
                     color: theme.textStrong,
@@ -513,7 +517,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                   hint: '例如：喜欢的食物、重要约定',
                 ),
                 const SizedBox(height: 16),
-                Text(
+                WallpaperText(
                   '类别',
                   style: TextStyle(
                     color: theme.textStrong,
@@ -558,20 +562,30 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                   maxLines: 10,
                 ),
                 const SizedBox(height: 16),
-                _sheetField(theme,
-                    controller: keywords,
-                    label: '检索关键词',
-                    hint: '用顿号或逗号分隔；留空也会匹配正文'),
+                _sheetField(
+                  theme,
+                  controller: keywords,
+                  label: '检索关键词',
+                  hint: '用顿号或逗号分隔；留空也会匹配正文',
+                ),
                 const SizedBox(height: 16),
-                Text('优先级（1低 · 3普通 · 5重要）',
-                    style: TextStyle(color: theme.textStrong, fontSize: 13)),
+                WallpaperText(
+                  '优先级（1低 · 3普通 · 5重要）',
+                  style: TextStyle(color: theme.textStrong, fontSize: 13),
+                ),
                 const SizedBox(height: 10),
-                Wrap(spacing: 8, children: [
-                  for (var level = 1; level <= 5; level++)
-                    _categoryChoice(theme, '$level',
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    for (var level = 1; level <= 5; level++)
+                      _categoryChoice(
+                        theme,
+                        '$level',
                         selected: importance == level,
-                        onTap: () => setDialogState(() => importance = level)),
-                ]),
+                        onTap: () => setDialogState(() => importance = level),
+                      ),
+                  ],
+                ),
                 const SizedBox(height: 20),
                 Row(
                   children: [
@@ -612,12 +626,14 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
         'content': content.text.trim(),
         'category': category,
         'importance': importance,
-        'keys_json': jsonEncode(keywords.text
-            .split(RegExp(r'[、,，;；\n]+'))
-            .map((v) => v.trim())
-            .where((v) => v.isNotEmpty)
-            .toSet()
-            .toList()),
+        'keys_json': jsonEncode(
+          keywords.text
+              .split(RegExp(r'[、,，;；\n]+'))
+              .map((v) => v.trim())
+              .where((v) => v.isNotEmpty)
+              .toSet()
+              .toList(),
+        ),
         'timestamp': row?['timestamp'] ?? now,
         'updated_at': now,
       };
@@ -648,7 +664,8 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
       (item) => item['name']?.toString() == category,
       orElse: () => const <String, dynamic>{},
     );
-    final canDelete = categoryData['preset'] != true &&
+    final canDelete =
+        categoryData['preset'] != true &&
         !category.startsWith('+') &&
         category != '记忆';
 
@@ -674,8 +691,10 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                 Container(
                   width: 8,
                   height: 8,
-                  decoration:
-                      BoxDecoration(color: color, shape: BoxShape.circle),
+                  decoration: BoxDecoration(
+                    color: color,
+                    shape: BoxShape.circle,
+                  ),
                 ),
               if (!category.startsWith('+')) const SizedBox(width: 7),
               Text(
@@ -703,7 +722,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
           child: TideDialogs.glassContent(
             context: dialogContext,
             children: [
-              Text(
+              WallpaperText(
                 '删除这条世界书？',
                 style: TextStyle(
                   color: theme.textStrong,
@@ -713,7 +732,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                 ),
               ),
               const SizedBox(height: 10),
-              Text(
+              WallpaperText(
                 _text(row, 'title').isEmpty
                     ? '删除后无法恢复。'
                     : '“${_text(row, 'title')}”删除后无法恢复。',
@@ -723,6 +742,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                   fontSize: 13,
                   height: 1.5,
                 ),
+                secondary: true,
               ),
               const SizedBox(height: 20),
               Row(
@@ -769,7 +789,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
             child: TideDialogs.glassContent(
               context: dialogContext,
               children: [
-                Text(
+                WallpaperText(
                   '添加类别',
                   style: TextStyle(
                     color: theme.textStrong,
@@ -782,12 +802,13 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                 TextField(
                   contextMenuBuilder: androidTextContextMenu,
                   controller: nameCtrl,
-                  decoration: _fieldDecoration(theme, '类别名称').copyWith(
-                    hintText: '例如：兴趣爱好、工作技能',
-                  ),
+                  decoration: _fieldDecoration(
+                    theme,
+                    '类别名称',
+                  ).copyWith(hintText: '例如：兴趣爱好、工作技能'),
                 ),
                 const SizedBox(height: 16),
-                Text(
+                WallpaperText(
                   '选择颜色',
                   style: TextStyle(
                     color: theme.textStrong,
@@ -801,12 +822,14 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                   spacing: 12,
                   runSpacing: 12,
                   children: _colorPool.map((color) {
-                    final colorValue = ((color.a * 255).toInt() << 24) |
+                    final colorValue =
+                        ((color.a * 255).toInt() << 24) |
                         ((color.r * 255).toInt() << 16) |
                         ((color.g * 255).toInt() << 8) |
                         (color.b * 255).toInt();
-                    final isUsed =
-                        _categories.any((c) => c['color'] == colorValue);
+                    final isUsed = _categories.any(
+                      (c) => c['color'] == colorValue,
+                    );
                     final selected = selectedColor == color;
                     return BouncyTap(
                       onTap: isUsed
@@ -827,7 +850,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                                   BoxShadow(
                                     color: color.withValues(alpha: .4),
                                     blurRadius: 12,
-                                  )
+                                  ),
                                 ]
                               : null,
                         ),
@@ -876,7 +899,8 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
     );
 
     if (result != null && result.isNotEmpty) {
-      final colorValue = ((selectedColor.a * 255).toInt() << 24) |
+      final colorValue =
+          ((selectedColor.a * 255).toInt() << 24) |
           ((selectedColor.r * 255).toInt() << 16) |
           ((selectedColor.g * 255).toInt() << 8) |
           (selectedColor.b * 255).toInt();
@@ -895,10 +919,11 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
       labelText: label,
       floatingLabelBehavior: FloatingLabelBehavior.never,
       labelStyle: TextStyle(color: theme.textWeak, fontSize: 14),
-      hintStyle: TextStyle(color: theme.textFaint, fontSize: 13),
+      hintStyle: TextStyle(color: theme.inputHintOnBackground, fontSize: 13),
       filled: true,
-      fillColor:
-          theme.surfaceVariant.withValues(alpha: theme.isDark ? .72 : .62),
+      fillColor: theme.surfaceVariant.withValues(
+        alpha: theme.isDark ? .72 : .62,
+      ),
       border: shape,
       enabledBorder: shape,
       focusedBorder: shape,
@@ -920,11 +945,15 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
       children: [
         Padding(
           padding: const EdgeInsets.only(left: 4, bottom: 8),
-          child: Text(label,
-              style: TextStyle(
-                  color: theme.textWeak,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600)),
+          child: WallpaperText(
+            label,
+            style: TextStyle(
+              color: theme.textWeak,
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+            ),
+            secondary: true,
+          ),
         ),
         TextField(
           contextMenuBuilder: androidTextContextMenu,
@@ -1059,8 +1088,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                       right: 0,
                       child: TideGlassIslandHeader(
                         title: '世界书',
-                        subtitle:
-                            _loading ? null : '${_entries.length} 条记忆与设定',
+                        subtitle: _loading ? null : '${_entries.length} 条记忆与设定',
                         onBack: () => Navigator.pop(context),
                         scrollController: _scrollController,
                         pinTrailing: true,
@@ -1090,10 +1118,14 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.schedule_rounded, color: theme.textStrong, size: 17),
+          Icon(
+            Icons.schedule_rounded,
+            color: theme.onBackgroundStrong,
+            size: 17,
+          ),
           const SizedBox(width: 5),
           Flexible(
-            child: Text(
+            child: WallpaperText(
               '未来任务',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -1128,7 +1160,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
               ),
               child: Icon(
                 Icons.arrow_back_ios_new_rounded,
-                color: theme.textStrong,
+                color: theme.onBackgroundStrong,
                 size: 18,
               ),
             ),
@@ -1138,7 +1170,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
+                WallpaperText(
                   '世界书',
                   style: TextStyle(
                     color: theme.textStrong,
@@ -1147,13 +1179,14 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                     fontWeight: FontWeight.w700,
                   ),
                 ),
-                Text(
+                WallpaperText(
                   '${_entries.length} 条记忆与设定',
                   style: TextStyle(
-                    color: theme.textFaint,
+                    color: theme.textWeak,
                     fontFamily: 'TideFont',
                     fontSize: 11,
                   ),
+                  secondary: true,
                 ),
               ],
             ),
@@ -1164,7 +1197,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
             icon: const Icon(Icons.schedule_rounded, size: 17),
             label: const Text('未来任务'),
             style: TextButton.styleFrom(
-              foregroundColor: theme.textStrong,
+              foregroundColor: theme.onBackgroundStrong,
               backgroundColor: theme.primary.withValues(alpha: .10),
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               shape: RoundedRectangleBorder(
@@ -1199,7 +1232,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                   Row(
                     children: [
                       Flexible(
-                        child: Text(
+                        child: WallpaperText(
                           _botName,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -1234,7 +1267,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                     ],
                   ),
                   const SizedBox(height: 6),
-                  Text(
+                  WallpaperText(
                     _profileSummary(),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
@@ -1244,15 +1277,12 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                       fontSize: 12,
                       height: 1.4,
                     ),
+                    secondary: true,
                   ),
                 ],
               ),
             ),
-            Icon(
-              Icons.edit_outlined,
-              color: theme.textFaint,
-              size: 18,
-            ),
+            Icon(Icons.edit_outlined, color: theme.onGlassFaint, size: 18),
           ],
         ),
       ),
@@ -1275,8 +1305,9 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                   category: '角色眼中的你',
                   title: '角色眼中的你',
                   hint: '角色如何看待你？你的特点、习惯、偏好是什么？',
-                  existingContent:
-                      botView == null ? null : _text(botView, 'content'),
+                  existingContent: botView == null
+                      ? null
+                      : _text(botView, 'content'),
                   existingId: botView?['id']?.toString(),
                 ),
                 scaleAmount: .015,
@@ -1285,8 +1316,9 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                   icon: Icons.visibility_outlined,
                   color: const Color(0xFF34C759),
                   title: '角色眼中的你',
-                  content:
-                      botView == null ? '还没有记录' : _text(botView, 'content'),
+                  content: botView == null
+                      ? '还没有记录'
+                      : _text(botView, 'content'),
                 ),
               ),
             ),
@@ -1297,8 +1329,9 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                   category: '角色的自我认知',
                   title: '角色的自我认知',
                   hint: '角色如何看待自己？角色的性格、习惯、偏好是什么？',
-                  existingContent:
-                      userView == null ? null : _text(userView, 'content'),
+                  existingContent: userView == null
+                      ? null
+                      : _text(userView, 'content'),
                   existingId: userView?['id']?.toString(),
                 ),
                 scaleAmount: .015,
@@ -1307,8 +1340,9 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                   icon: Icons.person_outline_rounded,
                   color: const Color(0xFF5AC8FA),
                   title: '角色的自我认知',
-                  content:
-                      userView == null ? '还没有记录' : _text(userView, 'content'),
+                  content: userView == null
+                      ? '还没有记录'
+                      : _text(userView, 'content'),
                 ),
               ),
             ),
@@ -1320,8 +1354,9 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
             category: '关系',
             title: '关系状态',
             hint: '你们之间的关系如何？有什么特殊的约定或故事？',
-            existingContent:
-                relationship == null ? null : _text(relationship, 'content'),
+            existingContent: relationship == null
+                ? null
+                : _text(relationship, 'content'),
             existingId: relationship?['id']?.toString(),
           ),
           scaleAmount: .015,
@@ -1348,7 +1383,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
+                      WallpaperText(
                         '关系',
                         style: TextStyle(
                           color: theme.textStrong,
@@ -1358,7 +1393,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                         ),
                       ),
                       const SizedBox(height: 3),
-                      Text(
+                      WallpaperText(
                         relationship == null
                             ? '还没有记录'
                             : _text(relationship, 'content'),
@@ -1370,15 +1405,12 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                           fontSize: 11,
                           height: 1.4,
                         ),
+                        secondary: true,
                       ),
                     ],
                   ),
                 ),
-                Icon(
-                  Icons.edit_outlined,
-                  color: theme.textFaint,
-                  size: 16,
-                ),
+                Icon(Icons.edit_outlined, color: theme.onGlassFaint, size: 16),
               ],
             ),
           ),
@@ -1412,15 +1444,11 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                 child: Icon(icon, color: color, size: 16),
               ),
               const Spacer(),
-              Icon(
-                Icons.edit_outlined,
-                color: theme.textFaint,
-                size: 16,
-              ),
+              Icon(Icons.edit_outlined, color: theme.onGlassFaint, size: 16),
             ],
           ),
           const SizedBox(height: 10),
-          Text(
+          WallpaperText(
             title,
             style: TextStyle(
               color: theme.textStrong,
@@ -1430,7 +1458,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
             ),
           ),
           const SizedBox(height: 5),
-          Text(
+          WallpaperText(
             content,
             maxLines: 3,
             overflow: TextOverflow.ellipsis,
@@ -1440,6 +1468,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
               fontSize: 10,
               height: 1.4,
             ),
+            secondary: true,
           ),
         ],
       ),
@@ -1454,7 +1483,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
+              WallpaperText(
                 '世界书条目',
                 style: TextStyle(
                   color: theme.textStrong,
@@ -1464,13 +1493,14 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                 ),
               ),
               const SizedBox(height: 2),
-              Text(
+              WallpaperText(
                 '点击条目展开完整内容',
                 style: TextStyle(
-                  color: theme.textFaint,
+                  color: theme.textWeak,
                   fontFamily: 'TideFont',
                   fontSize: 11,
                 ),
+                secondary: true,
               ),
             ],
           ),
@@ -1510,16 +1540,18 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
         onChanged: (_) => setState(() {}),
         textInputAction: TextInputAction.search,
         textAlignVertical: TextAlignVertical.center,
-        style: TextStyle(
-          color: theme.textStrong,
-          fontSize: 13,
-        ),
+        style: TextStyle(color: theme.onGlassStrong, fontSize: 13),
         decoration: InputDecoration(
           hintText: '搜索标题、内容或类别',
-          hintStyle: TextStyle(color: theme.textFaint, fontSize: 13),
+          hintStyle: TextStyle(
+            color: theme.useLiquidGlass
+                ? theme.onGlassWeak
+                : theme.inputHintOnBackground,
+            fontSize: 13,
+          ),
           prefixIcon: Icon(
             Icons.search_rounded,
-            color: theme.textFaint,
+            color: theme.onGlassFaint,
             size: 20,
           ),
           suffixIcon: _search.text.isEmpty
@@ -1542,7 +1574,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                       ),
                       child: Icon(
                         Icons.close_rounded,
-                        color: theme.textFaint,
+                        color: theme.onGlassFaint,
                         size: 16,
                       ),
                     ),
@@ -1558,8 +1590,9 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
   String _entryModifiedTime(Map<String, dynamic> row) {
     final updatedAt = (row['updated_at'] as num?)?.toInt();
     final createdAt = (row['timestamp'] as num?)?.toInt();
-    final timestamp =
-        updatedAt != null && updatedAt > 0 ? updatedAt : createdAt;
+    final timestamp = updatedAt != null && updatedAt > 0
+        ? updatedAt
+        : createdAt;
     if (timestamp == null || timestamp <= 0) return '最新修改：未记录';
     final time = DateTime.fromMillisecondsSinceEpoch(timestamp).toLocal();
     String two(int value) => value.toString().padLeft(2, '0');
@@ -1612,7 +1645,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                     Row(
                       children: [
                         Expanded(
-                          child: Text(
+                          child: WallpaperText(
                             title,
                             style: TextStyle(
                               color: theme.textStrong,
@@ -1648,7 +1681,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                       duration: const Duration(milliseconds: 220),
                       curve: Curves.easeOutCubic,
                       alignment: Alignment.topCenter,
-                      child: Text(
+                      child: WallpaperText(
                         expanded
                             ? (content.isEmpty ? '无内容' : content)
                             : (content.isEmpty ? '无内容' : _summary(content)),
@@ -1660,17 +1693,19 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                           fontSize: 12,
                           height: 1.5,
                         ),
+                        secondary: true,
                       ),
                     ),
                     const SizedBox(height: 8),
-                    Text(
+                    WallpaperText(
                       _entryModifiedTime(row),
                       style: TextStyle(
-                        color: theme.textFaint,
+                        color: theme.textWeak,
                         fontFamily: 'TideFont',
                         fontSize: 10,
                         height: 1.4,
                       ),
+                      secondary: true,
                     ),
                     if (expanded) ...[
                       const SizedBox(height: 11),
@@ -1737,10 +1772,10 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                                   Icon(
                                     Icons.delete_outline_rounded,
                                     size: 16,
-                                    color: theme.textWeak,
+                                    color: theme.onGlassWeak,
                                   ),
                                   const SizedBox(width: 5),
-                                  Text(
+                                  WallpaperText(
                                     '删除',
                                     style: TextStyle(
                                       color: theme.textWeak,
@@ -1748,6 +1783,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                                       fontSize: 12,
                                       fontWeight: FontWeight.w700,
                                     ),
+                                    secondary: true,
                                   ),
                                 ],
                               ),
@@ -1771,7 +1807,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
                     turns: expanded ? .5 : 0,
                     child: Icon(
                       Icons.keyboard_arrow_down_rounded,
-                      color: theme.textFaint,
+                      color: theme.onGlassFaint,
                     ),
                   ),
                 ),
@@ -1804,7 +1840,7 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
             ),
           ),
           const SizedBox(height: 14),
-          Text(
+          WallpaperText(
             searching ? '没有找到相关条目' : '世界书还是空的',
             style: TextStyle(
               color: theme.textStrong,
@@ -1815,14 +1851,15 @@ class _WorldBookDetailPageState extends State<WorldBookDetailPage> {
           ),
           if (!searching) ...[
             const SizedBox(height: 5),
-            Text(
+            WallpaperText(
               '点击右下角添加第一条记忆或设定',
               textAlign: TextAlign.center,
               style: TextStyle(
-                color: theme.textFaint,
+                color: theme.textWeak,
                 fontFamily: 'TideFont',
                 fontSize: 12,
               ),
+              secondary: true,
             ),
           ],
         ],
@@ -1845,39 +1882,21 @@ class _GlassPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
-    final glass = theme.useLiquidGlass;
-    final content = tideAppearanceSurface(context, 'card', Container(
+    return TideDecoratedCard(
+      target: 'card',
       padding: padding,
       decoration: BoxDecoration(
-        color: glass
-            ? theme.glass.withValues(alpha: theme.isDark ? .35 : .48)
-            : theme.surface,
+        color: theme.surface,
         borderRadius: BorderRadius.circular(radius),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(
-              alpha: theme.isDark ? .14 : .055,
-            ),
+            color: Colors.black.withValues(alpha: theme.isDark ? .14 : .055),
             blurRadius: 24,
             offset: const Offset(0, 9),
           ),
-          if (glass)
-            BoxShadow(
-              color: Colors.white.withValues(alpha: theme.isDark ? .035 : .18),
-              blurRadius: 2,
-              offset: const Offset(0, 1),
-            ),
         ],
       ),
       child: child,
-    ), material: glass ? 'frosted' : 'normal');
-    if (!glass) return content;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(radius),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
-        child: content,
-      ),
     );
   }
 }

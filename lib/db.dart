@@ -1,5 +1,6 @@
 import 'bot_state.dart';
 import 'chat_look.dart';
+import 'tide_glass_tuning.dart';
 import 'reply_display_metadata.dart';
 import 'plugin_backup_data.dart';
 import 'plugin_failure_store.dart';
@@ -1345,14 +1346,14 @@ class DBManager {
     bool enabled, {
     String? manifestJson,
   }) async => (await database).update(
-        'plugins',
-        {
-          'enabled': enabled ? 1 : 0,
-          if (manifestJson != null) 'manifest_json': manifestJson,
-        },
-        where: 'id = ?',
-        whereArgs: [id],
-      );
+    'plugins',
+    {
+      'enabled': enabled ? 1 : 0,
+      if (manifestJson != null) 'manifest_json': manifestJson,
+    },
+    where: 'id = ?',
+    whereArgs: [id],
+  );
   Future<void> deletePlugin(String id) async =>
       (await database).delete('plugins', where: 'id = ?', whereArgs: [id]);
   Future<void> savePluginConfig(String id, String config) async =>
@@ -1463,10 +1464,12 @@ class DBManager {
         whereArgs: [serverId],
         limit: 1,
       )).firstOrNull;
-      if (server == null || (expectedUrl != null && server['url'] != expectedUrl)) {
+      if (server == null ||
+          (expectedUrl != null && server['url'] != expectedUrl)) {
         throw StateError('MCP server changed');
       }
-      final safeDefault = requireApproval || server['require_tool_approval'] == 1 ? 0 : 1;
+      final safeDefault =
+          requireApproval || server['require_tool_approval'] == 1 ? 0 : 1;
       final previous = <String, int>{
         for (final row in await txn.query(
           'mcp_tools',
@@ -1498,7 +1501,9 @@ class DBManager {
       await txn.update(
         'mcp_servers',
         {
-          'status': 'connected', 'error': null, 'updated_at': now,
+          'status': 'connected',
+          'error': null,
+          'updated_at': now,
           if (requireApproval) 'require_tool_approval': 1,
         },
         where: 'id = ?',
@@ -1689,6 +1694,113 @@ class DBManager {
     );
   }
 
+  static String _lifeScheduleControlKey(String botId, String day) =>
+      'life_schedule_user:$botId:$day';
+
+  Future<String?> getLifeScheduleControl(String botId, String day) =>
+      getKV(_lifeScheduleControlKey(botId, day));
+
+  Future<Set<String>> lifeScheduleDates(
+    String botId,
+    String first,
+    String nextMonth,
+  ) async {
+    final db = await database;
+    final rows = await db.query(
+      'bot_life_schedules',
+      columns: ['date_key'],
+      where:
+          "bot_id = ? AND date_key >= ? AND date_key < ? AND timeline_json != '[]'",
+      whereArgs: [botId, first, nextMonth],
+    );
+    return rows.map((row) => row['date_key'] as String).toSet();
+  }
+
+  Future<bool> saveUserLifeSchedule(
+    String botId,
+    String day, {
+    required Map<String, dynamic>? previous,
+    required Map<String, dynamic>? replacement,
+  }) async {
+    final db = await database;
+    return db.transaction((txn) async {
+      final rows = await txn.query(
+        'bot_life_schedules',
+        where: 'bot_id = ? AND date_key = ?',
+        whereArgs: [botId, day],
+      );
+      if (!_sameLifeSchedule(rows.firstOrNull, previous)) return false;
+      if (replacement == null) {
+        await txn.delete(
+          'bot_life_schedules',
+          where: 'bot_id = ? AND date_key = ?',
+          whereArgs: [botId, day],
+        );
+      } else if (previous == null) {
+        await txn.insert('bot_life_schedules', replacement);
+      } else {
+        await txn.update(
+          'bot_life_schedules',
+          replacement,
+          where: 'bot_id = ? AND date_key = ?',
+          whereArgs: [botId, day],
+        );
+      }
+      await txn.insert('kv_store', {
+        'key': _lifeScheduleControlKey(botId, day),
+        'value': replacement == null ? 'deleted' : 'edited',
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+      return true;
+    });
+  }
+
+  static bool _sameLifeSchedule(
+    Map<String, Object?>? current,
+    Map<String, dynamic>? previous,
+  ) => current == null || previous == null
+      ? current == previous
+      : current.length == previous.length &&
+            previous.entries.every((e) => current[e.key] == e.value);
+
+  /// A generation request can outlive a simultaneous tool edit (or run in
+  /// another isolate). Never replace a schedule newer than the merge input.
+  Future<bool> replaceLifeScheduleIfUnchanged(
+    Map<String, dynamic> schedule, {
+    required Map<String, dynamic>? previous,
+    bool automated = false,
+  }) async {
+    final db = await database;
+    return db.transaction((txn) async {
+      final rows = await txn.query(
+        'bot_life_schedules',
+        where: 'bot_id = ? AND date_key = ?',
+        whereArgs: [schedule['bot_id'], schedule['date_key']],
+        limit: 1,
+      );
+      if (!_sameLifeSchedule(rows.firstOrNull, previous)) return false;
+      final controlKey = _lifeScheduleControlKey(
+        schedule['bot_id'] as String,
+        schedule['date_key'] as String,
+      );
+      final control = await txn.query(
+        'kv_store',
+        columns: ['value'],
+        where: 'key = ?',
+        whereArgs: [controlKey],
+      );
+      if (automated && control.isNotEmpty) return false;
+      await txn.insert(
+        'bot_life_schedules',
+        schedule,
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+      if (control.firstOrNull?['value'] == 'deleted') {
+        await txn.delete('kv_store', where: 'key = ?', whereArgs: [controlKey]);
+      }
+      return true;
+    });
+  }
+
   // ================= Bots CRUD =================
   Future<List<Map<String, dynamic>>> getAllBots({
     bool throwOnError = false,
@@ -1762,7 +1874,8 @@ class DBManager {
     String messageId,
   ) async {
     final db = await database;
-    final rows = await db.rawQuery('''
+    final rows = await db.rawQuery(
+      '''
       SELECT tail.reply_display_json
       FROM chat_history target JOIN chat_history tail
       ON tail.bot_id = target.bot_id AND
@@ -1770,7 +1883,9 @@ class DBManager {
       WHERE target.bot_id = ? AND target.id = ? AND target.role = 'assistant'
         AND tail.role = 'assistant' AND tail.reply_display_json IS NOT NULL
       ORDER BY tail.timestamp DESC LIMIT 1
-    ''', [botId, messageId]);
+    ''',
+      [botId, messageId],
+    );
     if (rows.isEmpty) return null;
     final usage = ReplyDisplayMetadata.decode(
       rows.first[ReplyDisplayMetadata.column],
@@ -2345,7 +2460,31 @@ class DBManager {
         globalBackgroundSafetyKey,
         'global_background_opacity',
         'enable_liquid_glass',
+        TideGlassTuning.storageKey,
       ]);
+
+  Future<void> saveGlobalBackgroundAppearance({
+    required String path,
+    required double opacity,
+    required bool enableLiquidGlass,
+    required TideGlassTuning tuning,
+  }) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      for (final entry in {
+        'global_background_image': path,
+        globalBackgroundSafetyKey: path.isEmpty ? '' : 'true',
+        'global_background_opacity': opacity.toStringAsFixed(2),
+        'enable_liquid_glass': enableLiquidGlass.toString(),
+        TideGlassTuning.storageKey: tuning.encode(),
+      }.entries) {
+        await txn.insert('kv_store', {
+          'key': entry.key,
+          'value': entry.value,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+    });
+  }
 
   Future<void> applySkyTideChatLook(ChatLook look) async {
     final db = await database;
@@ -2364,13 +2503,28 @@ class DBManager {
     });
   }
 
-  Future<bool> saveDailyQuote(String botId, String date, String text, {required String lease}) async {
+  Future<bool> saveDailyQuote(
+    String botId,
+    String date,
+    String text, {
+    required String lease,
+  }) async {
     final db = await database;
     return db.transaction((txn) async {
-      if (!await _canPublishGeneration(txn, 'quote_$botId:$date', lease,
-          'daily_quote_generation_enabled', botId)) return false;
-      final previous = await txn.query('kv_store',
-          columns: ['value'], where: 'key = ?', whereArgs: ['quote_date_$botId']);
+      if (!await _canPublishGeneration(
+        txn,
+        'quote_$botId:$date',
+        lease,
+        'daily_quote_generation_enabled',
+        botId,
+      ))
+        return false;
+      final previous = await txn.query(
+        'kv_store',
+        columns: ['value'],
+        where: 'key = ?',
+        whereArgs: ['quote_date_$botId'],
+      );
       final parts = previous.firstOrNull?['value']?.toString().split('-');
       if (parts != null && parts.length == 3) {
         final normalized = parts.map((part) => part.padLeft(2, '0')).join('-');
@@ -2753,7 +2907,8 @@ class DBManager {
       }
     }
     if ((format != 'skytide.memory' && format != 'tidebot.memory') ||
-        version != 1 || sections.length != 2) {
+        version != 1 ||
+        sections.length != 2) {
       throw const FormatException('仅支持 SkyTide 导出的世界书文件');
     }
     final sourceBotId = bot['id']?.toString() ?? '';
@@ -3179,9 +3334,7 @@ class DBManager {
   }) async {
     final db = await database;
     final now = DateTime.now().millisecondsSinceEpoch;
-    final whereParts = <String>[
-      'bot_id = ?', 'COALESCE(is_deleted, 0) = 0',
-    ];
+    final whereParts = <String>['bot_id = ?', 'COALESCE(is_deleted, 0) = 0'];
     final whereArgs = <dynamic>[botId];
     if (type != null) {
       whereParts.add('type = ?');
@@ -3312,8 +3465,14 @@ class DBManager {
   }) async {
     final db = await database;
     return db.transaction((txn) async {
-      if (!await _canPublishGeneration(txn, 'diary_${botId}_$dateKey', lease,
-          'diary_generation_enabled', botId)) return false;
+      if (!await _canPublishGeneration(
+        txn,
+        'diary_${botId}_$dateKey',
+        lease,
+        'diary_generation_enabled',
+        botId,
+      ))
+        return false;
       final now = DateTime.now().millisecondsSinceEpoch;
       // Automatic backfill must not overwrite a diary written meanwhile.
       await txn.insert('bot_diaries', {
@@ -3454,17 +3613,29 @@ class DBManager {
   }
 
   Future<bool> _canPublishGeneration(
-    Transaction txn, String key, String token, String enabledKey, String botId,
+    Transaction txn,
+    String key,
+    String token,
+    String enabledKey,
+    String botId,
   ) async {
-    final rows = await txn.query('kv_store',
-        where: 'key IN (?, ?)', whereArgs: ['job_lease_$key', enabledKey]);
+    final rows = await txn.query(
+      'kv_store',
+      where: 'key IN (?, ?)',
+      whereArgs: ['job_lease_$key', enabledKey],
+    );
     final values = {for (final row in rows) row['key']: row['value']};
     final until = int.tryParse(token.split(':').first) ?? 0;
     if (values['job_lease_$key'] != token ||
         until <= DateTime.now().millisecondsSinceEpoch ||
-        values[enabledKey] == 'false') return false;
-    final bots = await txn.query('bots', columns: ['is_disabled'],
-        where: 'id = ?', whereArgs: [botId]);
+        values[enabledKey] == 'false')
+      return false;
+    final bots = await txn.query(
+      'bots',
+      columns: ['is_disabled'],
+      where: 'id = ?',
+      whereArgs: [botId],
+    );
     return bots.isNotEmpty && !isBotDisabled(bots.first['is_disabled']);
   }
 
@@ -3484,7 +3655,8 @@ class DBManager {
           ? 0
           : int.tryParse(rows.first['value'].toString().split(':').first) ?? 0;
       if (until > now) return null;
-      final token = '${now + lease.inMilliseconds}:$now:${Random.secure().nextInt(1 << 32)}';
+      final token =
+          '${now + lease.inMilliseconds}:$now:${Random.secure().nextInt(1 << 32)}';
       await txn.insert('kv_store', {
         'key': 'job_lease_$key',
         'value': token,
@@ -3501,7 +3673,11 @@ class DBManager {
     final db = await database;
     await db.update(
       'kv_store',
-      {'value': cooldown == null ? '0' : '${DateTime.now().add(cooldown).millisecondsSinceEpoch}'},
+      {
+        'value': cooldown == null
+            ? '0'
+            : '${DateTime.now().add(cooldown).millisecondsSinceEpoch}',
+      },
       where: 'key = ? AND value = ?',
       whereArgs: ['job_lease_$key', token],
     );

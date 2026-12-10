@@ -129,13 +129,55 @@ void main() {
     expect(timeline(result), [('text', '只有正文。')]);
   });
 
+  test(
+    'mixed thought tags still display the thought before the body',
+    () async {
+      final result = await send([
+        '正文开头',
+        '[inner_',
+        'thought]此刻很开心',
+        '</inner_',
+        'thought>和后半句。',
+      ]);
+      expect(previews, isEmpty);
+      expect(timeline(result), [
+        ('inner_thought', '此刻很开心'),
+        ('text', '正文开头和后半句。'),
+      ]);
+    },
+  );
+
   test('disabled thoughts still allow live body previews', () async {
     await db.setKV('inner_thought_enabled', 'false');
-    final result = await send(['第一段', '<inner_thought>隐藏</inner_thought>。']);
+    final result = await send([
+      '第一段',
+      '[inner_',
+      'thought]隐藏',
+      '[/inner_thought]。',
+    ]);
     expect(previews.first, '第一段');
     expect(previews.join(), '第一段。');
     expect(timeline(result), [('text', '第一段。')]);
   });
+
+  test(
+    'leaked tool and media labels never preview or persist as bubbles',
+    () async {
+      await db.setKV('inner_thought_enabled', 'false');
+      final result = await send([
+        '第一句。',
+        '[tool_',
+        'code>隐藏参数',
+        '</tool_code]',
+        '[发消息]',
+        '第二句。',
+        '[图片]（插件发送，',
+        '仅供查看）',
+      ]);
+      expect(previews.join(), '第一句。第二句。');
+      expect(timeline(result), [('text', '第一句。'), ('text', '第二句。')]);
+    },
+  );
 
   test(
     'tool rounds keep SSE and only display the final thought and body',

@@ -7,15 +7,15 @@ import 'dart:ui' as ui;
 import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 import 'db.dart';
+import 'tide_glass_tuning.dart';
+import 'wallpaper_readability.dart';
 
 // Keep route transitions transparent so the app-wide background remains
 // visible while pages fade or move. Material's default surface scrim would
 // otherwise briefly cover it on both push and pop.
 const tidePageTransitionsTheme = PageTransitionsTheme(
   builders: {
-    TargetPlatform.android: PredictiveBackPageTransitionsBuilder(
-      fallbackColor: Colors.transparent,
-    ),
+    TargetPlatform.android: _TideAndroidPageTransitions(),
     TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
     TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
     TargetPlatform.windows: ZoomPageTransitionsBuilder(
@@ -29,6 +29,52 @@ const tidePageTransitionsTheme = PageTransitionsTheme(
     ),
   },
 );
+
+class _TideAndroidPageTransitions extends PredictiveBackPageTransitionsBuilder {
+  const _TideAndroidPageTransitions()
+    : super(fallbackColor: Colors.transparent);
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    final theme = TideTheme.of(context);
+    // Transparent scaffolds also need a route-local wallpaper. The backdrop
+    // must be inside the same transform/opacity as the route, not shared
+    // through the navigator or drawn only during an intermediate fade.
+    if (route.opaque) {
+      // Keep the foreground's element tree stable when the user toggles glass.
+      child = Stack(
+        fit: StackFit.passthrough,
+        children: [
+          if (theme.useLiquidGlass)
+            const Positioned.fill(
+              child: IgnorePointer(
+                child: ExcludeSemantics(
+                  child: TideBackground(
+                    key: ValueKey('tide-route-wallpaper'),
+                    child: SizedBox.expand(),
+                  ),
+                ),
+              ),
+            ),
+          child,
+        ],
+      );
+    }
+    return super.buildTransitions(
+      route,
+      context,
+      animation,
+      secondaryAnimation,
+      child,
+    );
+  }
+}
 
 // ================= 全局主题系统 =================
 // 每个主题含日/夜两套主色，夜间更沉静、更护眼。
@@ -52,8 +98,6 @@ class TideBackground extends StatefulWidget {
 
 class _TideBackgroundState extends State<TideBackground> {
   static final Map<String, ImageProvider> _imageCache = {};
-  static String _lastGlobalPath = '';
-  static ImageProvider? _lastGlobalImage;
 
   @override
   Widget build(BuildContext context) {
@@ -75,24 +119,16 @@ class _TideBackgroundState extends State<TideBackground> {
         _imageCache[cachePath] = image;
       }
     } else if (useGlobalBackground) {
-      // 全局背景使用主题提供的 ImageProvider，避免重复创建
-      if (theme.globalBackground == _lastGlobalPath &&
-          _lastGlobalImage != null) {
-        image = _lastGlobalImage;
-      } else {
-        image = theme.globalBackgroundImage;
-        _lastGlobalPath = theme.globalBackground;
-        _lastGlobalImage = image;
-      }
+      // The theme already owns and caches this provider.
+      image = theme.globalBackgroundImage;
     }
 
     final hasImage =
         image != null &&
         theme.isGlobalBackgroundReady &&
         (path.isEmpty || File(path).existsSync());
-
     final scrimOpacity = widget.opacity ?? theme.effectiveBackgroundOpacity;
-    final scrim = theme.isWechat
+    final scrim = theme.isWechat && !theme.useLiquidGlass
         ? theme.pageBackground.withValues(
             alpha: (.65 + scrimOpacity * .45).clamp(.70, .97),
           )
@@ -100,31 +136,39 @@ class _TideBackgroundState extends State<TideBackground> {
 
     // Use a single RepaintBoundary for the background stack to ensure
     // BackdropFilter in child widgets can reference it correctly during animations
-    return Stack(
-      fit: StackFit.passthrough,
-      children: [
-        Positioned.fill(
-          child: hasImage
-              ? RepaintBoundary(
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      Image(
-                        image: image,
-                        fit: BoxFit.cover,
-                        gaplessPlayback: true,
-                        errorBuilder: (_, __, ___) =>
-                            ColoredBox(color: theme.pageBackground),
-                      ),
-                      IgnorePointer(child: ColoredBox(color: scrim)),
-                    ],
-                  ),
-                )
-              : ColoredBox(color: theme.pageBackground),
-        ),
-        // Keep the foreground mounted while the background is restored.
-        widget.child,
-      ],
+    return WallpaperSampleSurface(
+      image: hasImage && widget.backgroundPath != null ? image : null,
+      palette: hasImage && widget.backgroundPath == null
+          ? theme.wallpaperPalette
+          : null,
+      scrim: scrim,
+      background: theme.pageBackground,
+      child: Stack(
+        fit: StackFit.passthrough,
+        children: [
+          Positioned.fill(
+            child: hasImage
+                ? RepaintBoundary(
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        ColoredBox(color: theme.pageBackground),
+                        Image(
+                          image: image,
+                          fit: BoxFit.cover,
+                          gaplessPlayback: true,
+                          errorBuilder: (_, __, ___) =>
+                              ColoredBox(color: theme.pageBackground),
+                        ),
+                        IgnorePointer(child: ColoredBox(color: scrim)),
+                      ],
+                    ),
+                  )
+                : ColoredBox(color: theme.pageBackground),
+          ),
+          widget.child,
+        ],
+      ),
     );
   }
 }
@@ -230,11 +274,15 @@ class TideTheme extends ChangeNotifier {
   static const _globalBackgroundSafetyKey = DBManager.globalBackgroundSafetyKey;
   double _globalBackgroundOpacity = 0.38;
   bool _enableLiquidGlass = true;
+  TideGlassTuning _glassTuning = TideGlassTuning.defaults;
   Future<bool>? _backgroundPreparation;
   String _backgroundPreparationPath = '';
   Size _backgroundPreparationSize = Size.zero;
   double _backgroundPreparationDpr = 0;
-  final Map<_BackgroundRegion, bool> _backgroundLightness = {};
+  List<Color> _backgroundSamples = const [];
+  WallpaperPalette? _wallpaperPalette;
+  (Color, Color, Color, Color)? _wallpaperPaletteKey;
+  final _wallpaperTints = <(Color, Color, Color, bool, double), Color>{};
 
   Color get primary =>
       appearanceColor('primary') ??
@@ -267,11 +315,11 @@ class TideTheme extends ChangeNotifier {
   double get globalBackgroundOpacity => _globalBackgroundOpacity;
   bool get hasGlobalBackground => _globalBackground.isNotEmpty;
   bool get enableLiquidGlass => _enableLiquidGlass;
-  bool get useLiquidGlass =>
-      hasGlobalBackground && enableLiquidGlass && !usesMessagingLayout;
+  TideGlassTuning get glassTuning => _glassTuning;
+  bool get useLiquidGlass => hasGlobalBackground && enableLiquidGlass;
 
-  /// Dock refraction does not require a wallpaper, but honors the global switch.
-  bool get useDockLiquidGlass => enableLiquidGlass && !usesMessagingLayout;
+  /// The dock has its own glass, independent of the wallpaper switch.
+  bool get useDockLiquidGlass => !usesMessagingLayout;
 
   void _setGlobalBackgroundImage(String path) {
     _configuredBackgroundPath = '';
@@ -281,7 +329,9 @@ class TideTheme extends ChangeNotifier {
     _backgroundPreparationPath = '';
     _backgroundPreparationSize = Size.zero;
     _backgroundPreparationDpr = 0;
-    _backgroundLightness.clear();
+    _backgroundSamples = const [];
+    _wallpaperTints.clear();
+    _wallpaperPalette = null;
     if (path.isEmpty) {
       _globalBackgroundImage = null;
       _globalBackgroundReady = true;
@@ -299,8 +349,10 @@ class TideTheme extends ChangeNotifier {
     required String path,
     required double opacity,
     required bool enableLiquidGlass,
+    TideGlassTuning? glassTuning,
     bool notify = true,
   }) {
+    _glassTuning = glassTuning ?? source.glassTuning;
     _interfaceTheme = source._interfaceTheme;
     _name = source._name;
     _mode = source._mode;
@@ -311,7 +363,7 @@ class TideTheme extends ChangeNotifier {
       _globalBackground = path;
       _setGlobalBackgroundImage(path);
       if (path == source.globalBackground) {
-        _backgroundLightness.addAll(source._backgroundLightness);
+        _backgroundSamples = source._backgroundSamples;
       }
     }
     _globalBackgroundOpacity = opacity.clamp(.18, .70);
@@ -354,7 +406,6 @@ class TideTheme extends ChangeNotifier {
   Future<void> _clearPersistedBackground(DBManager db) async {
     _globalBackground = '';
     _setGlobalBackgroundImage('');
-    _backgroundLightness.clear();
     await db.insertKV('global_background_image', '');
     await db.insertKV(_globalBackgroundSafetyKey, '');
   }
@@ -411,12 +462,16 @@ class TideTheme extends ChangeNotifier {
     try {
       await precacheImage(image, context, size: size);
       final stream = image.resolve(_imageConfiguration(context));
-      final ready = Completer<ui.Image>();
+      final ready = Completer<ImageInfo>();
       late final ImageStreamListener listener;
       listener = ImageStreamListener(
         (info, _) {
           stream.removeListener(listener);
-          if (!ready.isCompleted) ready.complete(info.image);
+          if (!ready.isCompleted) {
+            ready.complete(info);
+          } else {
+            info.dispose();
+          }
         },
         onError: (_, __) {
           stream.removeListener(listener);
@@ -426,8 +481,21 @@ class TideTheme extends ChangeNotifier {
         },
       );
       stream.addListener(listener);
-      await _sampleBackgroundLightness(await ready.future);
-      if (path != _globalBackground) return false;
+      final frame = await ready.future;
+      final List<Color> samples;
+      if (_backgroundSamples.isEmpty) {
+        samples = await _sampleBackground(frame);
+      } else {
+        frame.dispose();
+        samples = _backgroundSamples;
+      }
+      if (path != _globalBackground ||
+          !identical(image, _globalBackgroundImage) ||
+          _backgroundPreparationSize != size ||
+          _backgroundPreparationDpr != dpr) {
+        return false;
+      }
+      _applyWallpaperSamples(samples);
       _configuredBackgroundPath = path;
       _configuredDevicePixelRatio = dpr;
       _configuredSize = size;
@@ -440,86 +508,74 @@ class TideTheme extends ChangeNotifier {
     }
   }
 
-  Future<void> _sampleBackgroundLightness(ui.Image image) async {
-    // Read a small rendered thumbnail rather than allocating a full RGBA copy of
-    // a potentially multi-megapixel camera image on the UI image pipeline.
-    const sampleSize = 48;
-    final recorder = ui.PictureRecorder();
-    final canvas = Canvas(recorder);
-    final paint = Paint()..filterQuality = FilterQuality.low;
-    canvas.drawImageRect(
-      image,
-      Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
-      const Rect.fromLTWH(0, 0, 48, 48),
-      paint,
-    );
-    final thumbnail = await recorder.endRecording().toImage(
-      sampleSize,
-      sampleSize,
-    );
+  Future<List<Color>> _sampleBackground(ImageInfo frame) async {
     try {
-      final bytes = await thumbnail.toByteData(
-        format: ui.ImageByteFormat.rawRgba,
-      );
-      if (bytes == null) return;
-      final samples = <_BackgroundRegion, Rect>{
-        _BackgroundRegion.header: const Rect.fromLTWH(.15, 0, .7, .18),
-        _BackgroundRegion.content: const Rect.fromLTWH(.1, .25, .8, .5),
-        _BackgroundRegion.footer: const Rect.fromLTWH(.15, .78, .7, .2),
-      };
-      for (final entry in samples.entries) {
-        var total = 0.0;
-        var count = 0;
-        for (var y = 0; y < 3; y++) {
-          for (var x = 0; x < 3; x++) {
-            final px =
-                ((entry.value.left + entry.value.width * (x / 2)) *
-                        (sampleSize - 1))
-                    .round()
-                    .clamp(0, sampleSize - 1)
-                    .toInt();
-            final py =
-                ((entry.value.top + entry.value.height * (y / 2)) *
-                        (sampleSize - 1))
-                    .round()
-                    .clamp(0, sampleSize - 1)
-                    .toInt();
-            final offset = (py * sampleSize + px) * 4;
-            final r = bytes.getUint8(offset) / 255;
-            final g = bytes.getUint8(offset + 1) / 255;
-            final b = bytes.getUint8(offset + 2) / 255;
-            total += .2126 * r + .7152 * g + .0722 * b;
-            count++;
-          }
-        }
-        _backgroundLightness[entry.key] = total / count > .55;
-      }
+      return await sampleWholeWallpaper(frame.image);
     } finally {
-      thumbnail.dispose();
+      frame.dispose();
     }
   }
 
-  bool _isBackgroundLight(_BackgroundRegion region) =>
-      _backgroundLightness[region] ?? !isDark;
-
-  Color _onBackgroundFor(_BackgroundRegion region, {bool weak = false}) {
-    final override = appearanceColor(weak ? 'textWeak' : 'textStrong');
-    if (override != null) return override;
-    if (!useLiquidGlass) {
-      return weak
-          ? (isDark ? const Color(0xFF8A8F98) : const Color(0xFF636366))
-          : (isDark ? const Color(0xFFECEDF0) : const Color(0xFF1C1C1E));
-    }
-    final onLightImage = _isBackgroundLight(region);
-    if (weak) {
-      return onLightImage ? const Color(0xDD14171C) : const Color(0xFFF3F5F7);
-    }
-    return onLightImage ? const Color(0xFF101216) : Colors.white;
+  void _applyWallpaperSamples(List<Color> samples) {
+    if (identical(_backgroundSamples, samples)) return;
+    _wallpaperTints.clear();
+    _wallpaperPalette = null;
+    _backgroundSamples = samples;
   }
 
-  Color get onBackgroundStrong => _onBackgroundFor(_BackgroundRegion.content);
-  Color get onBackgroundWeak =>
-      _onBackgroundFor(_BackgroundRegion.content, weak: true);
+  Color get wallpaperScrim => isWechat && !useLiquidGlass
+      ? pageBackground.withValues(
+          alpha: (.65 + effectiveBackgroundOpacity * .45).clamp(.70, .97),
+        )
+      : Colors.black.withValues(alpha: effectiveBackgroundOpacity);
+
+  WallpaperPalette? get wallpaperPalette {
+    if (!hasGlobalBackground || _backgroundSamples.isEmpty) return null;
+    final key = (wallpaperScrim, pageBackground, textStrong, textWeak);
+    if (_wallpaperPalette == null || key != _wallpaperPaletteKey) {
+      _wallpaperPaletteKey = key;
+      _wallpaperPalette = WallpaperPalette(
+        samples: _backgroundSamples,
+        scrim: wallpaperScrim,
+        background: pageBackground,
+        primary: textStrong,
+        secondary: textWeak,
+      );
+    }
+    return _wallpaperPalette;
+  }
+
+  Color readableWallpaperTint(
+    Color foreground, {
+    Color fill = Colors.transparent,
+    bool localWallpaper = false,
+    double target = 4.5,
+  }) {
+    if (fill.a >= 1 || (!hasGlobalBackground && !localWallpaper)) {
+      return Colors.transparent;
+    }
+    final scrim = wallpaperScrim;
+    final key = (foreground, fill, scrim, localWallpaper, target);
+    if (_wallpaperTints.length >= 128) _wallpaperTints.clear();
+    return _wallpaperTints.putIfAbsent(key, () {
+      final samples = localWallpaper
+          ? wallpaperUnknownBackdrop
+          : (wallpaperPalette?.backgrounds ?? wallpaperUnknownBackdrop);
+      return wallpaperLocalTint(
+        foreground,
+        samples.map((color) => Color.alphaBlend(fill, color)).toList(),
+        target: target,
+      );
+    });
+  }
+
+  Color get onBackgroundStrong => wallpaperPalette?.strong ?? textStrong;
+  Color get onBackgroundWeak => wallpaperPalette?.weak ?? textWeak;
+  Color get onBackgroundFaint =>
+      wallpaperPalette == null ? textFaint : onBackgroundWeak;
+  Color get onGlassStrong => useLiquidGlass ? onBackgroundStrong : textStrong;
+  Color get onGlassWeak => useLiquidGlass ? onBackgroundWeak : textWeak;
+  Color get onGlassFaint => useLiquidGlass ? onBackgroundFaint : textFaint;
   Color get onBackgroundIcon => onBackgroundStrong;
   Color get backgroundScrim =>
       Colors.black.withValues(alpha: effectiveBackgroundOpacity);
@@ -580,10 +636,12 @@ class TideTheme extends ChangeNotifier {
   Color get textWeak =>
       appearanceColor('textWeak') ??
       (isDark ? const Color(0xFF8A8F98) : const Color(0xFF636366));
+
   // 更弱的文字/图标色
   Color get textFaint =>
       appearanceColor('textFaint') ??
       (isDark ? const Color(0xFF5A5F68) : const Color(0xFFC7C7CC));
+  Color get inputHintOnBackground => hasGlobalBackground ? textWeak : textFaint;
   // 分割线
   Color get divider =>
       appearanceColor('divider') ??
@@ -683,7 +741,9 @@ class TideTheme extends ChangeNotifier {
       final style = settings['interface_theme'];
       _appliedChatLook = ChatLook.decode(settings[ChatLook.storageKey]);
       final draft = settings[ChatLook.draftStorageKey];
-      _savedChatLook = draft == null ? _appliedChatLook : ChatLook.decode(draft);
+      _savedChatLook = draft == null
+          ? _appliedChatLook
+          : ChatLook.decode(draft);
       _interfaceTheme = const {'wechat', 'qq', 'telegram'}.contains(style)
           ? style!
           : 'default';
@@ -728,6 +788,9 @@ class TideTheme extends ChangeNotifier {
               .clamp(0.18, 0.70);
       final enableLiquidGlass = settings['enable_liquid_glass'];
       _enableLiquidGlass = enableLiquidGlass != 'false';
+      _glassTuning = TideGlassTuning.decode(
+        settings[TideGlassTuning.storageKey],
+      );
     } catch (error) {
       debugPrint('[theme] using defaults after database load failure: $error');
     }
@@ -786,25 +849,28 @@ class TideTheme extends ChangeNotifier {
     required BuildContext context,
     double? opacity,
     bool? enableLiquidGlass,
+    TideGlassTuning? glassTuning,
   }) async {
     final nextOpacity = opacity == null
         ? _globalBackgroundOpacity
         : opacity.clamp(0.18, 0.70);
     final nextEnableLiquidGlass = enableLiquidGlass ?? _enableLiquidGlass;
+    final nextGlassTuning = (glassTuning ?? _glassTuning).copyWith();
 
-    if (path.isEmpty) {
-      await DBManager().insertKV('global_background_image', '');
-      await DBManager().insertKV(_globalBackgroundSafetyKey, '');
-      await DBManager().insertKV(
-        'global_background_opacity',
-        nextOpacity.toStringAsFixed(2),
-      );
-      await DBManager().insertKV(
-        'enable_liquid_glass',
-        nextEnableLiquidGlass.toString(),
+    Future<void> persistAppearance() async {
+      await DBManager().saveGlobalBackgroundAppearance(
+        path: path,
+        opacity: nextOpacity,
+        enableLiquidGlass: nextEnableLiquidGlass,
+        tuning: nextGlassTuning,
       );
       _globalBackgroundOpacity = nextOpacity;
       _enableLiquidGlass = nextEnableLiquidGlass;
+      _glassTuning = nextGlassTuning;
+    }
+
+    if (path.isEmpty) {
+      await persistAppearance();
       _globalBackground = '';
       _setGlobalBackgroundImage('');
       notifyListeners();
@@ -818,18 +884,19 @@ class TideTheme extends ChangeNotifier {
     try {
       // Decode before making the selection live. This keeps a bad image from
       // causing every rebuilt screen to retry its decoder.
-      await precacheImage(
-        candidate,
-        context,
-        size: MediaQuery.maybeOf(context)?.size,
-      );
+      final viewport = MediaQuery.maybeSizeOf(context);
+      await precacheImage(candidate, context, size: viewport);
       final stream = candidate.resolve(_imageConfiguration(context));
-      final ready = Completer<ui.Image>();
+      final ready = Completer<ImageInfo>();
       late final ImageStreamListener listener;
       listener = ImageStreamListener(
         (info, __) {
           stream.removeListener(listener);
-          if (!ready.isCompleted) ready.complete(info.image);
+          if (!ready.isCompleted) {
+            ready.complete(info);
+          } else {
+            info.dispose();
+          }
         },
         onError: (_, __) {
           stream.removeListener(listener);
@@ -839,24 +906,20 @@ class TideTheme extends ChangeNotifier {
         },
       );
       stream.addListener(listener);
-      final image = await ready.future.timeout(const Duration(seconds: 12));
-      await _sampleBackgroundLightness(image);
+      final frame = await ready.future.timeout(
+        const Duration(seconds: 12),
+        onTimeout: () {
+          stream.removeListener(listener);
+          throw TimeoutException('背景图片解码超时');
+        },
+      );
+      final samples = await _sampleBackground(frame);
 
-      await DBManager().insertKV('global_background_image', path);
-      await DBManager().insertKV(_globalBackgroundSafetyKey, 'true');
-      await DBManager().insertKV(
-        'global_background_opacity',
-        nextOpacity.toStringAsFixed(2),
-      );
-      await DBManager().insertKV(
-        'enable_liquid_glass',
-        nextEnableLiquidGlass.toString(),
-      );
-      _globalBackgroundOpacity = nextOpacity;
-      _enableLiquidGlass = nextEnableLiquidGlass;
+      await persistAppearance();
       _globalBackground = path;
       _setGlobalBackgroundImage(path);
       _globalBackgroundImage = candidate;
+      _applyWallpaperSamples(samples);
       notifyListeners();
       unawaited(precacheGlobalBackground(context));
     } catch (_) {
@@ -874,13 +937,16 @@ class TideTheme extends ChangeNotifier {
     _setGlobalBackgroundImage('');
     _globalBackgroundOpacity = 0.38;
     _enableLiquidGlass = true;
+    _glassTuning = TideGlassTuning.defaults;
     _applyColors();
     await DBManager().insertKV('theme_color', _name);
     await DBManager().insertKV('theme_mode', 'system');
-    await DBManager().insertKV('global_background_image', '');
-    await DBManager().insertKV(_globalBackgroundSafetyKey, '');
-    await DBManager().insertKV('global_background_opacity', '0.38');
-    await DBManager().insertKV('enable_liquid_glass', 'true');
+    await DBManager().saveGlobalBackgroundAppearance(
+      path: '',
+      opacity: _globalBackgroundOpacity,
+      enableLiquidGlass: _enableLiquidGlass,
+      tuning: _glassTuning,
+    );
     notifyListeners();
   }
 
@@ -893,8 +959,6 @@ class TideTheme extends ChangeNotifier {
               TideTheme());
   }
 }
-
-enum _BackgroundRegion { header, content, footer }
 
 class _TideThemeWidget extends InheritedNotifier<TideTheme> {
   const _TideThemeWidget({

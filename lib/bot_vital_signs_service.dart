@@ -235,7 +235,7 @@ class BotVitalSignsService {
 
   Future<void> applySchedule(
           String id, String date, List<Map<String, dynamic>> timeline,
-          {Map<String, dynamic>? initial}) =>
+          {Map<String, dynamic>? initial, bool replacePendingSleep = false}) =>
       _serial(id, () async {
         final s = await _read(id), plans = vitalList(s['plans']);
         plans.removeWhere((p) => p['day'] == date);
@@ -258,6 +258,11 @@ class BotVitalSignsService {
         }
         final entries =
             timeline.where((e) => '${e['activity']}'.contains('睡')).toList();
+        if (replacePendingSleep) {
+          s['sleep_plans'] = vitalList(s['sleep_plans'])
+              .where((p) => p['day'] != date || p['done'] == true)
+              .toList();
+        }
         if (entries.isNotEmpty) {
           final e = entries.last,
               start = vitalTime(date, '${entries.last['time']}');

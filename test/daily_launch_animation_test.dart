@@ -123,7 +123,7 @@ void main() {
   });
 
   testWidgets(
-    'tuning mode plays on same-day fresh launches but not on resume',
+    'plays once on a fresh launch after the saved day, not on resume or relaunch',
     (tester) async {
       final binding = tester.binding;
       binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
@@ -131,14 +131,16 @@ void main() {
         () => binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed),
       );
       final today = DateTime.now();
+      final yesterday = DateTime(today.year, today.month, today.day - 1);
+      var lastPlayed = '${yesterday.year}-${yesterday.month}-${yesterday.day}';
       var saved = 0;
       Widget launch() => MaterialApp(
         home: DailyLaunchAnimation(
-          lastPlayedDate: '${today.year}-${today.month}-${today.day}',
-          savePlayedDate: (_) async {
+          lastPlayedDate: lastPlayed,
+          savePlayedDate: (date) async {
             saved++;
+            lastPlayed = date;
           },
-          playEveryLaunch: true,
           child: const Center(child: Text('首页')),
         ),
       );
@@ -158,7 +160,8 @@ void main() {
       await tester.pump();
       expect(overlay, findsNothing);
       expect(tester.element(find.text('首页')), same(home));
-      expect(saved, 0);
+      expect(saved, 1);
+      expect(lastPlayed, '${today.year}-${today.month}-${today.day}');
 
       binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
@@ -167,13 +170,13 @@ void main() {
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpWidget(launch());
-      expect(overlay, findsOneWidget);
+      expect(overlay, findsNothing);
       expect(tester.element(find.text('首页')), isNot(same(home)));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 1450));
       await tester.pump();
       expect(overlay, findsNothing);
-      expect(saved, 0);
+      expect(saved, 1);
     },
   );
 
@@ -191,7 +194,6 @@ void main() {
         home: DailyLaunchAnimation(
           lastPlayedDate: null,
           savePlayedDate: (_) async {},
-          playEveryLaunch: true,
           child: Builder(
             builder: (context) => Center(
               child: TextButton(

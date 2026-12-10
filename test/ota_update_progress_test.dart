@@ -21,6 +21,8 @@ void main() {
       String? browser;
       messenger.setMockMethodCallHandler(channel, (call) async {
         switch (call.method) {
+          case 'otaSupportedAbis':
+            return ['arm64-v8a', 'armeabi-v7a'];
           case 'otaDownloadStart':
             starts++;
             record = (call.arguments as Map)['record'] as String;
@@ -54,9 +56,11 @@ void main() {
         buildSignature: '',
       );
       var checks = 0;
+      const name = 'SkyTide-armeabi-v7a.apk';
       final routes = [
-        for (var i = 1; i <= 4; i++) 'https://route$i.example/app.apk',
+        for (var i = 1; i <= 4; i++) 'https://route$i.example/$name',
       ];
+      const arm64 = 'https://other.example/SkyTide-arm64-v8a.apk';
       await tester.pumpWidget(
         MaterialApp(
           home: Builder(
@@ -71,9 +75,22 @@ void main() {
                         jsonEncode({
                           'versionCode': 2,
                           'versionName': '2.0.0',
-                          'downloadUrl': routes.first,
-                          'downloadUrls': routes,
+                          'downloadUrl': 'https://other.example/SkyTide.apk',
                           'releaseNotes': 'New',
+                          'packages': [
+                            {
+                              'fileName': 'SkyTide-arm64-v8a.apk',
+                              'abi': 'arm64-v8a',
+                              'downloadUrl': arm64,
+                            },
+                            {
+                              'fileName': name,
+                              'abi': 'armeabi-v7a',
+                              'versionCode': 3,
+                              'downloadUrl': routes.first,
+                              'downloadUrls': routes,
+                            },
+                          ],
                         }),
                         200,
                       );
@@ -94,8 +111,22 @@ void main() {
       }
 
       await tap('Check');
+      expect(find.widgetWithText(OutlinedButton, '推荐'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.widgetWithText(OutlinedButton, 'SkyTide-arm64-v8a.apk'),
+          matching: find.text('推荐'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('去下载').hitTestable(), findsNothing);
+      expect(starts, 0);
+      await tap(name);
       await tap('去下载');
       expect(find.text('正在下载 · 25%'), findsOneWidget);
+      expect(find.text('安装包：$name'), findsOneWidget);
+      expect(jsonDecode(record!)['downloadUrls'], routes);
+      expect(jsonDecode(record!)['versionCode'], 3);
       expect(starts, 1);
       await tester.tapAt(const Offset(5, 5));
       await tester.pumpAndSettle();
@@ -103,6 +134,7 @@ void main() {
       expect(find.text('发现新版本 2.0.0'), findsNothing);
       await tap('Check');
       expect(checks, 1);
+      expect(find.text('安装包：$name'), findsOneWidget);
       expect(find.text('正在下载 · 25%'), findsOneWidget);
       await tester.tap(find.byTooltip('更换线路'));
       await tester.pumpAndSettle();
@@ -115,6 +147,7 @@ void main() {
       expect(cancels, 1);
 
       await tap('Check');
+      await tap(name);
       await tap('去下载');
       await tester.tap(find.byTooltip('取消下载'));
       await tester.pumpAndSettle();

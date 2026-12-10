@@ -1,8 +1,10 @@
+import 'tide_appearance_surface.dart';
 import 'tide_glass_island.dart';
 import 'package:flutter/material.dart';
 
 import 'android_selection_menu.dart';
 import 'theme.dart';
+import 'wallpaper_readability.dart';
 import 'ui_components.dart';
 
 // Consent is deliberately page-local: every visit requires fresh acceptance.
@@ -119,10 +121,7 @@ class _SupportUsPageState extends State<SupportUsPage> {
     final enabled = _readToEnd && _agreed && !_showingCodes;
     return TideBackground(
       child: TideIslandScaffold(
-        header: tidePageHeader(
-          context,
-          title: '支持我们',
-        ),
+        header: tidePageHeader(context, title: '支持我们'),
         body: (topInset) => SafeArea(
           top: false,
           child: Scrollbar(
@@ -135,31 +134,40 @@ class _SupportUsPageState extends State<SupportUsPage> {
                 children: [
                   Icon(Icons.favorite_rounded, color: theme.primary, size: 36),
                   const SizedBox(height: 14),
-                  Text('让喜欢的事，继续生长',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                          fontFamily: 'TideFont',
-                          fontSize: 23,
-                          fontWeight: FontWeight.w700,
-                          color: theme.textStrong)),
+                  WallpaperText(
+                    '让喜欢的事，继续生长',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontFamily: 'TideFont',
+                      fontSize: 23,
+                      fontWeight: FontWeight.w700,
+                      color: theme.onBackgroundStrong,
+                    ),
+                  ),
                   const SizedBox(height: 10),
-                  Text('感谢你对 SkyTide 的支持。请量力而行，阅读完整协议后再决定。',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                          fontFamily: 'TideFont',
-                          height: 1.6,
-                          color: theme.textWeak)),
+                  WallpaperText(
+                    '感谢你对 SkyTide 的支持。请量力而行，阅读完整协议后再决定。',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontFamily: 'TideFont',
+                      height: 1.6,
+                      color: theme.onBackgroundWeak,
+                    ),
+                    secondary: true,
+                  ),
                   const SizedBox(height: 24),
                   FrostCard(
                     padding: const EdgeInsets.all(18),
-                    child: Text(
-                        '自愿赠予与免责协议\n\n仅限年满 18 周岁且具有相应完全民事行为能力的本人参与。\n无偿支持不换取功能或服务；一般不退款，法定权利与责任除外。',
-                        style: TextStyle(
-                            fontFamily: 'TideFont',
-                            fontSize: 15,
-                            height: 1.7,
-                            fontWeight: FontWeight.w600,
-                            color: theme.textStrong)),
+                    child: WallpaperText(
+                      '自愿赠予与免责协议\n\n仅限年满 18 周岁且具有相应完全民事行为能力的本人参与。\n无偿支持不换取功能或服务；一般不退款，法定权利与责任除外。',
+                      style: TextStyle(
+                        fontFamily: 'TideFont',
+                        fontSize: 15,
+                        height: 1.7,
+                        fontWeight: FontWeight.w600,
+                        color: theme.onGlassStrong,
+                      ),
+                    ),
                   ),
                   const SizedBox(height: 22),
                   SelectionArea(
@@ -168,20 +176,26 @@ class _SupportUsPageState extends State<SupportUsPage> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         for (final section in supportAgreementSections) ...[
-                          Text(section.title,
-                              style: TextStyle(
-                                  fontFamily: 'TideFont',
-                                  fontSize: 17,
-                                  height: 1.6,
-                                  fontWeight: FontWeight.w700,
-                                  color: theme.textStrong)),
+                          WallpaperText(
+                            section.title,
+                            style: TextStyle(
+                              fontFamily: 'TideFont',
+                              fontSize: 17,
+                              height: 1.6,
+                              fontWeight: FontWeight.w700,
+                              color: theme.onBackgroundStrong,
+                            ),
+                          ),
                           const SizedBox(height: 10),
-                          Text(section.body,
-                              style: TextStyle(
-                                  fontFamily: 'TideFont',
-                                  fontSize: 15,
-                                  height: 1.85,
-                                  color: theme.textStrong)),
+                          WallpaperText(
+                            section.body,
+                            style: TextStyle(
+                              fontFamily: 'TideFont',
+                              fontSize: 15,
+                              height: 1.85,
+                              color: theme.onBackgroundStrong,
+                            ),
+                          ),
                           const SizedBox(height: 26),
                         ],
                       ],
@@ -198,23 +212,29 @@ class _SupportUsPageState extends State<SupportUsPage> {
                     onChanged: _readToEnd && !_showingCodes
                         ? (value) => setState(() => _agreed = value ?? false)
                         : null,
-                    title: Text('我已年满18周岁，同意以上全部条款',
-                        style: TextStyle(
-                            fontFamily: 'TideFont',
-                            fontSize: 14,
-                            height: 1.6,
-                            color: theme.textStrong)),
+                    title: WallpaperText(
+                      '我已年满18周岁，同意以上全部条款',
+                      style: TextStyle(
+                        fontFamily: 'TideFont',
+                        fontSize: 14,
+                        height: 1.6,
+                        color: theme.onBackgroundStrong,
+                      ),
+                    ),
                   ),
                   const SizedBox(height: 8),
-                  Text(
-                      _readToEnd
-                          ? '点击确定后展示收款码，是否付款仍由你自行决定。'
-                          : '请滑动到底部，阅读完成后方可勾选。',
-                      style: TextStyle(
-                          fontFamily: 'TideFont',
-                          fontSize: 12,
-                          height: 1.6,
-                          color: theme.textWeak)),
+                  WallpaperText(
+                    _readToEnd
+                        ? '点击确定后展示收款码，是否付款仍由你自行决定。'
+                        : '请滑动到底部，阅读完成后方可勾选。',
+                    style: TextStyle(
+                      fontFamily: 'TideFont',
+                      fontSize: 12,
+                      height: 1.6,
+                      color: theme.onBackgroundWeak,
+                    ),
+                    secondary: true,
+                  ),
                   const SizedBox(height: 16),
                   Semantics(
                     button: true,
@@ -257,13 +277,14 @@ class _SupportPaymentDialogState extends State<_SupportPaymentDialog> {
   @override
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
-    final availableHeight = MediaQuery.sizeOf(context).height -
+    final availableHeight =
+        MediaQuery.sizeOf(context).height -
         MediaQuery.paddingOf(context).vertical -
         48;
     return TideDialogSurface(
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: 460, maxHeight: availableHeight),
-        child: Container(
+        child: TideDecoratedCard(
           padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
             color: theme.surface,
@@ -271,46 +292,53 @@ class _SupportPaymentDialogState extends State<_SupportPaymentDialog> {
             border: Border.all(color: theme.border, width: 0.5),
             boxShadow: [
               BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.16),
-                  blurRadius: 28,
-                  offset: const Offset(0, 12))
+                color: Colors.black.withValues(alpha: 0.16),
+                blurRadius: 28,
+                offset: const Offset(0, 12),
+              ),
             ],
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('感谢你的自愿支持',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                      fontFamily: 'TideFont',
-                      fontSize: 19,
-                      fontWeight: FontWeight.w700,
-                      color: theme.textStrong)),
+              WallpaperText(
+                '感谢你的自愿支持',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontFamily: 'TideFont',
+                  fontSize: 19,
+                  fontWeight: FontWeight.w700,
+                  color: theme.textStrong,
+                ),
+              ),
               const SizedBox(height: 14),
-              Row(children: [
-                for (var index = 0; index < 2; index++) ...[
-                  if (index > 0) const SizedBox(width: 10),
-                  Expanded(
-                    child: Semantics(
-                      selected: _method == index,
-                      button: true,
-                      child: TideDialogs.glassButton(
-                        index == 0 ? '微信支付' : '支付宝',
-                        color: _method == index
-                            ? theme.primary
-                            : theme.primary.withValues(alpha: 0.1),
-                        textColor:
-                            _method == index ? Colors.white : theme.textStrong,
-                        onTap: () {
-                          _zoom.value = Matrix4.identity();
-                          setState(() => _method = index);
-                        },
+              Row(
+                children: [
+                  for (var index = 0; index < 2; index++) ...[
+                    if (index > 0) const SizedBox(width: 10),
+                    Expanded(
+                      child: Semantics(
+                        selected: _method == index,
+                        button: true,
+                        child: TideDialogs.glassButton(
+                          index == 0 ? '微信支付' : '支付宝',
+                          color: _method == index
+                              ? theme.primary
+                              : theme.primary.withValues(alpha: 0.1),
+                          textColor: _method == index
+                              ? Colors.white
+                              : theme.textStrong,
+                          onTap: () {
+                            _zoom.value = Matrix4.identity();
+                            setState(() => _method = index);
+                          },
+                        ),
                       ),
                     ),
-                  ),
+                  ],
                 ],
-              ]),
+              ),
               const SizedBox(height: 14),
               Flexible(
                 child: ClipRRect(
@@ -326,12 +354,15 @@ class _SupportPaymentDialogState extends State<_SupportPaymentDialog> {
                             ? 'assets/images/support_wechat.png'
                             : 'assets/images/support_alipay.jpg',
                         fit: BoxFit.contain,
-                        semanticLabel:
-                            _method == 0 ? '微信自愿支持收款码' : '支付宝自愿支持收款码',
+                        semanticLabel: _method == 0
+                            ? '微信自愿支持收款码'
+                            : '支付宝自愿支持收款码',
                         errorBuilder: (_, error, stack) => const Padding(
                           padding: EdgeInsets.all(24),
-                          child: Text('收款码暂时无法显示，请退出后重试。',
-                              style: TextStyle(color: Colors.black87)),
+                          child: Text(
+                            '收款码暂时无法显示，请退出后重试。',
+                            style: TextStyle(color: Colors.black87),
+                          ),
                         ),
                       ),
                     ),
@@ -339,16 +370,22 @@ class _SupportPaymentDialogState extends State<_SupportPaymentDialog> {
                 ),
               ),
               const SizedBox(height: 12),
-              Text('可切换支付方式。付款前请核对收款人及金额，无需付款也可退出。',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                      fontFamily: 'TideFont',
-                      fontSize: 12,
-                      height: 1.6,
-                      color: theme.textWeak)),
+              WallpaperText(
+                '可切换支付方式。付款前请核对收款人及金额，无需付款也可退出。',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontFamily: 'TideFont',
+                  fontSize: 12,
+                  height: 1.6,
+                  color: theme.textWeak,
+                ),
+                secondary: true,
+              ),
               const SizedBox(height: 14),
-              TideDialogs.glassButton('确定',
-                  onTap: () => Navigator.of(context).pop(true)),
+              TideDialogs.glassButton(
+                '确定',
+                onTap: () => Navigator.of(context).pop(true),
+              ),
             ],
           ),
         ),

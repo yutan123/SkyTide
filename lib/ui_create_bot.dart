@@ -253,6 +253,6 @@ class _CreateBotPageState extends State<CreateBotPage> {
       style: TextStyle(
           fontSize: 13,
           fontWeight: FontWeight.w600,
-          color: TideTheme.of(context).textWeak,
+          color: TideTheme.of(context).onBackgroundWeak,
           fontFamily: 'TideFont'));
 }

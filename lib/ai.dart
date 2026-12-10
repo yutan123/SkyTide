@@ -1324,10 +1324,7 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
           ? buildDiarySystemPrompt(bot)
           : quoteTask
           ? '你正在执行内部今日一言任务，不是在聊天。角色：${bot['name']}；语气参考：${bot['prompt']}。只生成一条全天通用的短句，只输出单行的一个句子。禁止第二句、备选、编号、标题、解释、分析、标签、Markdown和工具调用。人设中的聊天输出格式不适用于此任务。'
-          : buildChatSystemPrompt(bot, activeGame, features) +
-                (innerThoughtEnabled
-                    ? '\n\n【内心独白机制】\n内心独白功能已开启。每轮面向对方的文字回复必须先输出一段非空的内心独白，格式为 <inner_thought>独白内容</inner_thought>，闭合标签后再输出聊天正文，不得省略独白或输出空标签。独白用你的第一人称简短描述此刻的情绪、感受或愿望，与本轮对话相关；这是你的感受表达，不是模型推理过程，不要写分析步骤、系统规则、工具调用计划或声称尚未完成的操作已完成。reasoning_content 不算内心独白，独白必须写在 content 中。需要调用工具时先实际执行工具，在工具完成后的最终文字回复中输出独白和正文；单独的工具调用消息无需附带独白。'
-                    : '');
+          : buildChatSystemPrompt(bot, activeGame, features);
 
       // Static instructions must precede the growing transcript. Otherwise a
       // new history message breaks the prefix before all of these large blocks.
@@ -6565,15 +6562,14 @@ intent说明：confirm_care试探是否记得/在意；vent需倾听接住情绪
       final label = file?.label ?? '[视频编号：$videoId]';
       return [label, if (content.trim().isNotEmpty) content].join('\n');
     }
+    // Don't teach later turns to repeat markers from older assistant rows.
+    if (type == 'text' && role == 'assistant') return cleanChatContent(content);
     if (type == 'image') {
       if (role != 'user' && !isPluginChatMessage(msg)) return content;
       final path = msg['file_path']?.toString().trim() ?? '';
       final number = imageNumberByPath[path];
       if (number == null) return content.trim().isEmpty ? null : content;
-      final placeholder = formatImagePlaceholder(number, caption: content);
-      return isPluginChatMessage(msg)
-          ? '$placeholder\n（插件发送，仅供查看）'
-          : placeholder;
+      return formatImagePlaceholder(number, caption: content);
     }
     if (type == 'sticker') {
       final emotion = content.trim();

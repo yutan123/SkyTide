@@ -144,7 +144,7 @@ class _LegalAgreementPageState extends State<LegalAgreementPage> {
                           fontFamily: 'TideFont',
                           fontSize: 15,
                           height: 1.65,
-                          color: theme.textStrong,
+                          color: theme.onBackgroundStrong,
                         ),
                       ),
                     ),
@@ -158,7 +158,7 @@ class _LegalAgreementPageState extends State<LegalAgreementPage> {
                         if (!_readToEnd)
                           Text(
                             '请滑动至底部，阅读全部条款',
-                            style: TextStyle(color: theme.textWeak),
+                            style: TextStyle(color: theme.onBackgroundWeak),
                           ),
                         CheckboxListTile(
                           activeColor: theme.primary,
@@ -177,7 +177,7 @@ class _LegalAgreementPageState extends State<LegalAgreementPage> {
                             Expanded(
                               child: OutlinedButton(
                                 style: OutlinedButton.styleFrom(
-                                  foregroundColor: theme.textStrong,
+                                  foregroundColor: theme.onBackgroundStrong,
                                   padding: const EdgeInsets.symmetric(
                                     vertical: 16,
                                   ),
@@ -258,7 +258,7 @@ class SkyTideAboutPage extends StatelessWidget {
                           fontFamily: 'TideFont',
                           fontWeight: FontWeight.w800,
                           fontSize: 28,
-                          color: theme.textStrong,
+                          color: theme.onBackgroundStrong,
                         ),
                       ),
                       const SizedBox(height: 14),
@@ -267,7 +267,7 @@ class SkyTideAboutPage extends StatelessWidget {
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           fontFamily: 'TideFont',
-                          color: theme.textWeak,
+                          color: theme.onBackgroundWeak,
                         ),
                       ),
                       const SizedBox(height: 32),
@@ -279,7 +279,7 @@ class SkyTideAboutPage extends StatelessWidget {
                             fontFamily: 'TideFont',
                             fontSize: 17,
                             fontWeight: FontWeight.w700,
-                            color: theme.textStrong,
+                            color: theme.onBackgroundStrong,
                           ),
                         ),
                       ),
@@ -331,7 +331,7 @@ class SkyTideAboutPage extends StatelessWidget {
                       style: TextStyle(
                         fontFamily: 'TideFont',
                         fontSize: 12,
-                        color: theme.textWeak,
+                        color: theme.onBackgroundWeak,
                       ),
                     ),
                   ],
@@ -364,7 +364,7 @@ class SkyTideAboutPage extends StatelessWidget {
               style: TextStyle(
                 fontFamily: 'TideFont',
                 fontSize: 14,
-                color: theme.textStrong,
+                color: theme.onBackgroundStrong,
               ),
             ),
           ),

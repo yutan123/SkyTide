@@ -1,3 +1,5 @@
+import 'assistant_markup.dart';
+
 /// Immutable public text snapshot, deliberately excluding thought text,
 /// provider data, user history and local media paths.
 class PluginReplyDraft {
@@ -79,7 +81,7 @@ class PluginReplyDraft {
         total += item.length;
       }
       if (total > 64000) throw const FormatException('替换回复总长超过 64000 字符');
-      next = List.unmodifiable(raw.cast<String>().map((s) => s.trim()));
+      next = List.unmodifiable(sanitizeAssistantSegments(raw.cast<String>()));
     }
     return PluginReplyDraft._(
       botId,

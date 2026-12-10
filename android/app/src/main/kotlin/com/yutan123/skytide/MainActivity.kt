@@ -469,6 +469,7 @@ class MainActivity: FlutterActivity() {
                     startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
                     result.success(null)
                 }
+                "otaSupportedAbis" -> result.success(android.os.Build.SUPPORTED_ABIS.toList())
                 "otaDownloadStatus" -> backgroundResult(result, "OTA_DOWNLOAD_FAILED") {
                     otaDownloads.status()
                 }

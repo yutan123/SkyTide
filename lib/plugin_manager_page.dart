@@ -1,3 +1,4 @@
+import 'tide_appearance_surface.dart';
 import 'plugin_market.dart';
 import 'dart:async';
 import 'dart:io';
@@ -33,6 +34,7 @@ import 'transfer_progress.dart';
 import 'plugin_system.dart';
 import 'plugin_ui_page.dart';
 import 'theme.dart';
+import 'wallpaper_readability.dart';
 import 'tide_glass_island.dart';
 import 'ui_components.dart';
 
@@ -386,7 +388,11 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                 actions: [
                   TextButton(
                     onPressed: () => Navigator.pop(ctx, false),
-                    child: Text('取消', style: TextStyle(color: theme.textWeak)),
+                    child: WallpaperText(
+                      '取消',
+                      style: TextStyle(color: theme.textWeak),
+                      secondary: true,
+                    ),
                   ),
                   FilledButton(
                     style: FilledButton.styleFrom(
@@ -705,7 +711,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: Text(
+                  child: WallpaperText(
                     '删除插件',
                     style: TextStyle(
                       color: theme.textStrong,
@@ -718,7 +724,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
               ],
             ),
             const SizedBox(height: 14),
-            Text(
+            WallpaperText(
               '确定卸载“${row['name']}”？其文件、配置和私有数据都会被删除。',
               style: TextStyle(
                 color: theme.textWeak,
@@ -726,6 +732,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                 fontSize: 13,
                 fontFamily: 'TideFont',
               ),
+              secondary: true,
             ),
             const SizedBox(height: 20),
             Row(
@@ -733,7 +740,11 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
               children: [
                 TextButton(
                   onPressed: () => Navigator.pop(dialogContext, false),
-                  child: Text('取消', style: TextStyle(color: theme.textWeak)),
+                  child: WallpaperText(
+                    '取消',
+                    style: TextStyle(color: theme.textWeak),
+                    secondary: true,
+                  ),
                 ),
                 const SizedBox(width: 8),
                 FilledButton(
@@ -988,7 +999,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
+                  WallpaperText(
                     row['name']?.toString() ?? row['id'].toString(),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
@@ -999,11 +1010,12 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                     ),
                   ),
                   const SizedBox(height: 5),
-                  Text(
+                  WallpaperText(
                     '${_author(row)} · v${row['version']}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 12, color: theme.textWeak),
+                    secondary: true,
                   ),
                 ],
               ),
@@ -1020,13 +1032,14 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               if ((row['description']?.toString().trim() ?? '').isNotEmpty) ...[
-                Text(
+                WallpaperText(
                   '插件介绍',
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
                     color: theme.textWeak,
                   ),
+                  secondary: true,
                 ),
                 const SizedBox(height: 9),
                 SelectableText(
@@ -1044,20 +1057,22 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                 style: TextStyle(fontSize: 12, color: theme.textWeak),
               ),
               const SizedBox(height: 8),
-              Text(
+              WallpaperText(
                 pack == null
                     ? '插件文件不可用'
                     : row['enabled'] == 1
                     ? '已启用'
                     : '未启用',
                 style: TextStyle(fontSize: 12, color: theme.textWeak),
+                secondary: true,
               ),
               if (pack != null &&
                   !PluginContract.isBuiltIn(row['id'] as String)) ...[
                 const SizedBox(height: 8),
-                Text(
+                WallpaperText(
                   '工具 ${(pack.manifest['tools'] as List? ?? []).length} 个',
                   style: TextStyle(fontSize: 12, color: theme.textWeak),
+                  secondary: true,
                 ),
                 for (final entry in {
                   '网络域名': 'networkOrigins',
@@ -1267,7 +1282,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
     final enabled = row['enabled'] == 1;
     final error = PluginService.instance.errors[id];
     final description = row['description']?.toString().trim() ?? '';
-    return Container(
+    return TideDecoratedCard(
       key: ValueKey(id),
       decoration: BoxDecoration(
         color: _pluginCardSurface(theme),
@@ -1311,7 +1326,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                           mainAxisAlignment: MainAxisAlignment.center,
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
+                            WallpaperText(
                               row['name']?.toString() ?? id,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -1323,7 +1338,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                             ),
                             if (description.isNotEmpty) ...[
                               const SizedBox(height: 5),
-                              Text(
+                              WallpaperText(
                                 description,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -1332,6 +1347,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                                   height: 1.4,
                                   color: theme.textWeak,
                                 ),
+                                secondary: true,
                               ),
                             ],
                           ],
@@ -1472,7 +1488,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                             ),
                             style: TextStyle(
                               fontSize: 11,
-                              color: theme.textWeak,
+                              color: theme.onGlassWeak,
                             ),
                           ),
                         ],
@@ -1531,7 +1547,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                     ),
                     const SizedBox(width: 6),
                     Expanded(
-                      child: Text(
+                      child: WallpaperText(
                         error != null
                             ? '运行异常'
                             : pack == null
@@ -1539,7 +1555,11 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                             : enabled
                             ? '已启用'
                             : '未启用',
-                        style: TextStyle(fontSize: 10, color: theme.textWeak),
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: theme.textWeak,
+                        ),
+                        secondary: true,
                       ),
                     ),
                     if (_readmes.containsKey(id))
@@ -1637,49 +1657,59 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
 
   Widget _marketSearch(TideTheme theme, PluginMarket market) {
     final expanded = TideGlassIsland(
-      child: Row(
-        children: [
-          Icon(Icons.search_rounded, size: 21, color: theme.textWeak),
-          const SizedBox(width: 10),
-          Expanded(
-            child: TextField(
-              key: const ValueKey('plugin-market-search'),
-              controller: _marketSearchController,
-              focusNode: _marketSearchFocus,
-              textInputAction: TextInputAction.search,
-              style: TextStyle(fontSize: 14, color: theme.textStrong),
-              onChanged: (value) => setState(() {
-                _query = value;
-                _resetMarketPages();
-              }),
-              decoration: InputDecoration(
-                hintText: '搜索插件、作者',
-                hintStyle: TextStyle(color: theme.textWeak),
-                isDense: true,
-                filled: false,
-                contentPadding: const EdgeInsets.symmetric(vertical: 8),
-                border: InputBorder.none,
-                enabledBorder: InputBorder.none,
-                focusedBorder: InputBorder.none,
+      child: Builder(
+        builder: (context) {
+          final ink = wallpaperRoleColor(context, theme.textStrong);
+          final hint = wallpaperRoleColor(
+            context,
+            theme.textWeak,
+            secondary: true,
+          );
+          return Row(
+            children: [
+              Icon(Icons.search_rounded, size: 21, color: hint),
+              const SizedBox(width: 10),
+              Expanded(
+                child: TextField(
+                  key: const ValueKey('plugin-market-search'),
+                  controller: _marketSearchController,
+                  focusNode: _marketSearchFocus,
+                  textInputAction: TextInputAction.search,
+                  style: TextStyle(fontSize: 14, color: ink),
+                  onChanged: (value) => setState(() {
+                    _query = value;
+                    _resetMarketPages();
+                  }),
+                  decoration: InputDecoration(
+                    hintText: '搜索插件、作者',
+                    hintStyle: TextStyle(color: hint),
+                    isDense: true,
+                    filled: false,
+                    contentPadding: const EdgeInsets.symmetric(vertical: 8),
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                  ),
+                ),
               ),
-            ),
-          ),
-          if (_query.isNotEmpty)
-            IconButton(
-              tooltip: '清空搜索',
-              onPressed: () => setState(() {
-                _marketSearchController.clear();
-                _query = '';
-                _resetMarketPages();
-              }),
-              icon: const Icon(Icons.close_rounded, size: 18),
-            ),
-          IconButton(
-            tooltip: '刷新插件市场',
-            onPressed: market.loading ? null : _refreshAll,
-            icon: const Icon(Icons.refresh_rounded, size: 20),
-          ),
-        ],
+              if (_query.isNotEmpty)
+                IconButton(
+                  tooltip: '清空搜索',
+                  onPressed: () => setState(() {
+                    _marketSearchController.clear();
+                    _query = '';
+                    _resetMarketPages();
+                  }),
+                  icon: const Icon(Icons.close_rounded, size: 18),
+                ),
+              IconButton(
+                tooltip: '刷新插件市场',
+                onPressed: market.loading ? null : _refreshAll,
+                icon: const Icon(Icons.refresh_rounded, size: 20),
+              ),
+            ],
+          );
+        },
       ),
     );
     final compact = TideGlassIsland(
@@ -1875,7 +1905,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                             color: theme.textFaint,
                           ),
                           const SizedBox(height: 14),
-                          Text(
+                          WallpaperText(
                             market.loading && !market.hasIndex
                                 ? '正在加载插件市场…'
                                 : market.error != null && !market.hasIndex
@@ -1884,6 +1914,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                                 ? '没有找到匹配的插件'
                                 : '暂无上架插件',
                             style: TextStyle(color: theme.textWeak),
+                            secondary: true,
                           ),
                           if (!market.loading &&
                               market.error != null &&
@@ -1916,117 +1947,128 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                     .where((r) => r['id'] == plugin.id)
                     .firstOrNull;
                 final downloading = _downloadingId == plugin.id;
-                return Material(
-                  color: _pluginCardSurface(theme),
-                  borderRadius: BorderRadius.circular(18),
+                return TideDecoratedCard(
+                  decoration: BoxDecoration(
+                    color: _pluginCardSurface(theme),
+                    borderRadius: BorderRadius.circular(18),
+                  ),
                   clipBehavior: Clip.antiAlias,
-                  child: TideInkButton(
-                    scaleAmount: TidePressScale.card,
-                    onTap: () => _marketDetails(plugin),
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Container(
-                                width: 38,
-                                height: 38,
-                                decoration: BoxDecoration(
-                                  color: theme.primary.withValues(alpha: .10),
-                                  borderRadius: BorderRadius.circular(11),
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: TideInkButton(
+                      scaleAmount: TidePressScale.card,
+                      onTap: () => _marketDetails(plugin),
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Container(
+                                  width: 38,
+                                  height: 38,
+                                  decoration: BoxDecoration(
+                                    color: theme.primary.withValues(alpha: .10),
+                                    borderRadius: BorderRadius.circular(11),
+                                  ),
+                                  child: _marketIcon(plugin, theme.primary),
                                 ),
-                                child: _marketIcon(plugin, theme.primary),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      plugin.name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 15,
-                                        fontWeight: FontWeight.w700,
-                                        color: theme.textStrong,
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      WallpaperText(
+                                        plugin.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w700,
+                                          color: theme.textStrong,
+                                        ),
                                       ),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      '${plugin.author} · 版本:${plugin.version}',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        color: theme.textWeak,
+                                      const SizedBox(height: 4),
+                                      WallpaperText(
+                                        '${plugin.author} · 版本:${plugin.version}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          color: theme.textWeak,
+                                        ),
+                                        secondary: true,
                                       ),
-                                    ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
+                              ],
+                            ),
+                            if (plugin.description.trim().isNotEmpty) ...[
+                              const SizedBox(height: 8),
+                              WallpaperText(
+                                plugin.description.trim(),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  height: 1.45,
+                                  color: theme.textWeak,
+                                ),
+                                secondary: true,
                               ),
                             ],
-                          ),
-                          if (plugin.description.trim().isNotEmpty) ...[
-                            const SizedBox(height: 8),
-                            Text(
-                              plugin.description.trim(),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 12,
-                                height: 1.45,
-                                color: theme.textWeak,
+                            const SizedBox(height: 14),
+                            if (downloading)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 10),
+                                child: LinearProgressIndicator(
+                                  value: _downloadTotal > 0
+                                      ? (_downloaded / _downloadTotal)
+                                            .clamp(0, 1)
+                                            .toDouble()
+                                      : null,
+                                  color: theme.primary,
+                                ),
+                              ),
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: FilledButton.icon(
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: theme.primary,
+                                  foregroundColor: Colors.white,
+                                  minimumSize: const Size(76, 34),
+                                  visualDensity: VisualDensity.standard,
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 6,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(11),
+                                  ),
+                                  textStyle: const TextStyle(fontSize: 12),
+                                ),
+                                onPressed: _busy || installed != null
+                                    ? null
+                                    : () => _downloadMarket(
+                                        plugin,
+                                        update: false,
+                                      ),
+                                icon: Icon(
+                                  installed == null
+                                      ? Icons.download_rounded
+                                      : Icons.check_rounded,
+                                  size: 16,
+                                ),
+                                label: Text(installed == null ? '下载' : '已安装'),
                               ),
                             ),
                           ],
-                          const SizedBox(height: 14),
-                          if (downloading)
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 10),
-                              child: LinearProgressIndicator(
-                                value: _downloadTotal > 0
-                                    ? (_downloaded / _downloadTotal)
-                                          .clamp(0, 1)
-                                          .toDouble()
-                                    : null,
-                                color: theme.primary,
-                              ),
-                            ),
-                          Align(
-                            alignment: Alignment.centerRight,
-                            child: FilledButton.icon(
-                              style: FilledButton.styleFrom(
-                                backgroundColor: theme.primary,
-                                foregroundColor: Colors.white,
-                                minimumSize: const Size(76, 34),
-                                visualDensity: VisualDensity.standard,
-                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 6,
-                                ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(11),
-                                ),
-                                textStyle: const TextStyle(fontSize: 12),
-                              ),
-                              onPressed: _busy || installed != null
-                                  ? null
-                                  : () =>
-                                        _downloadMarket(plugin, update: false),
-                              icon: Icon(
-                                installed == null
-                                    ? Icons.download_rounded
-                                    : Icons.check_rounded,
-                                size: 16,
-                              ),
-                              label: Text(installed == null ? '下载' : '已安装'),
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
                     ),
                   ),
@@ -2045,109 +2087,124 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
     final updateCount = _plugins
         .where((row) => _marketUpdate(row) != null)
         .length;
+    final trackFill = theme.surfaceVariant.withValues(alpha: .65);
+    final thumbFill = theme.surface.withValues(alpha: 1);
     return Container(
       height: 48,
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: theme.surfaceVariant.withValues(alpha: .65),
+        color: trackFill,
         borderRadius: BorderRadius.circular(17),
       ),
       child: LayoutBuilder(
-        builder: (_, constraints) => Stack(
-          children: [
-            AnimatedAlign(
-              duration: const Duration(milliseconds: 240),
-              curve: Curves.easeOutCubic,
-              alignment: _tab == 0
-                  ? Alignment.centerLeft
-                  : Alignment.centerRight,
-              child: Container(
-                width: constraints.maxWidth / 2,
-                decoration: BoxDecoration(
-                  color: theme.surface,
-                  borderRadius: BorderRadius.circular(13),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: .06),
-                      blurRadius: 8,
-                      offset: const Offset(0, 2),
+        builder: (context, constraints) {
+          final palette = WallpaperPalette.maybeOf(context);
+          final trackInk =
+              palette?.onFill(trackFill).weak ??
+              wallpaperForeground(
+                theme.textWeak,
+                Color.alphaBlend(trackFill, theme.pageBackground),
+              );
+          final thumbInk = wallpaperForeground(theme.textStrong, thumbFill);
+          final thumbIcon = wallpaperForeground(theme.primary, thumbFill);
+          return TweenAnimationBuilder<double>(
+            tween: Tween(end: _tab.toDouble()),
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 240),
+            curve: Curves.easeOutCubic,
+            builder: (context, position, _) => Stack(
+              children: [
+                Align(
+                  alignment: Alignment(position * 2 - 1, 0),
+                  child: Container(
+                    width: constraints.maxWidth / 2,
+                    decoration: BoxDecoration(
+                      color: thumbFill,
+                      borderRadius: BorderRadius.circular(13),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: .06),
+                          blurRadius: 8,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
-              ),
-            ),
-            Row(
-              children: List.generate(2, (index) {
-                final selected = _tab == index;
-                return Expanded(
-                  child: Semantics(
-                    selected: selected,
-                    button: true,
-                    child: Material(
-                      color: Colors.transparent,
-                      child: TideInkButton(
-                        borderRadius: BorderRadius.circular(13),
-                        scaleAmount: TidePressScale.row,
-                        onTap: () => _selectTab(index),
-                        child: Center(
-                          child: AnimatedDefaultTextStyle(
-                            duration: const Duration(milliseconds: 180),
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: selected
-                                  ? FontWeight.w700
-                                  : FontWeight.w500,
-                              color: selected
-                                  ? theme.textStrong
-                                  : theme.textWeak,
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  index == 0
-                                      ? Icons.widgets_outlined
-                                      : Icons.storefront_outlined,
-                                  size: 17,
-                                  color: selected
-                                      ? theme.primary
-                                      : theme.textWeak,
+                Row(
+                  children: List.generate(2, (index) {
+                    final selected = _tab == index;
+                    // Use the ink for the moving thumb only while it covers this label.
+                    final onThumb = (position - index).abs() < .5;
+                    return Expanded(
+                      child: Semantics(
+                        selected: selected,
+                        button: true,
+                        child: Material(
+                          color: Colors.transparent,
+                          child: TideInkButton(
+                            borderRadius: BorderRadius.circular(13),
+                            scaleAmount: TidePressScale.row,
+                            onTap: () => _selectTab(index),
+                            child: Center(
+                              child: DefaultTextStyle(
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: selected
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                  color: onThumb ? thumbInk : trackInk,
                                 ),
-                                const SizedBox(width: 8),
-                                Text(index == 0 ? '插件列表' : '插件市场'),
-                                if (index == 0 && updateCount > 0) ...[
-                                  const SizedBox(width: 5),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 5,
-                                      vertical: 1,
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      index == 0
+                                          ? Icons.widgets_outlined
+                                          : Icons.storefront_outlined,
+                                      size: 17,
+                                      color: onThumb ? thumbIcon : trackInk,
                                     ),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFFFFD76A),
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: Text(
-                                      '$updateCount',
-                                      style: const TextStyle(
-                                        fontSize: 10,
-                                        color: Color(0xFF624400),
-                                        fontWeight: FontWeight.w700,
+                                    const SizedBox(width: 8),
+                                    Text(index == 0 ? '插件列表' : '插件市场'),
+                                    if (index == 0 && updateCount > 0) ...[
+                                      const SizedBox(width: 5),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 5,
+                                          vertical: 1,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFFFD76A),
+                                          borderRadius: BorderRadius.circular(
+                                            8,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          '$updateCount',
+                                          style: const TextStyle(
+                                            fontSize: 10,
+                                            color: Color(0xFF624400),
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
                                       ),
-                                    ),
-                                  ),
-                                ],
-                              ],
+                                    ],
+                                  ],
+                                ),
+                              ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                  ),
-                );
-              }),
+                    );
+                  }),
+                ),
+              ],
             ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }

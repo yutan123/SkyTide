@@ -6,11 +6,10 @@ import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'plugin_coordinator.dart';
 import 'plugin_package_files.dart';
+import 'plugin_page_scaffold.dart';
 import 'plugin_service.dart';
 import 'plugin_system.dart';
 import 'plugin_web_server.dart';
-import 'theme.dart';
-import 'tide_glass_island.dart';
 
 class PluginWebPage extends StatefulWidget {
   const PluginWebPage({super.key, required this.package});
@@ -73,7 +72,9 @@ class _PluginWebPageState extends State<PluginWebPage> {
                 : NavigationDecision.prevent;
           },
           onPageFinished: (_) {
-            if (mounted) setState(() => _ready = true);
+            if (mounted && controller == _controller && !_ready) {
+              setState(() => _ready = true);
+            }
           },
           onWebResourceError: (error) {
             if (mounted && error.isForMainFrame == true)
@@ -139,35 +140,28 @@ class _PluginWebPageState extends State<PluginWebPage> {
   }
 
   @override
-  Widget build(BuildContext context) => TideBackground(
-    child: TideIslandScaffold(
-      header: tidePageHeader(context, title: widget.package.name),
-      // Keep the native viewport below the islands. The web document owns
-      // its scrolling and shouldn't have to reserve any Flutter insets.
-      body: (topInset) => Padding(
-        padding: EdgeInsets.only(top: topInset),
-        child: _error != null
-            ? Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Text(_error!),
+  Widget build(BuildContext context) => PluginPageScaffold(
+    title: widget.package.name,
+    body: _error != null
+        ? Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(_error!),
+            ),
+          )
+        : Stack(
+            fit: StackFit.expand,
+            children: [
+              if (_controller != null)
+                WebViewWidget(
+                  controller: _controller!,
+                  gestureRecognizers: _webGestures,
                 ),
-              )
-            : Stack(
-                fit: StackFit.expand,
-                children: [
-                  if (_controller != null)
-                    WebViewWidget(
-                      controller: _controller!,
-                      gestureRecognizers: _webGestures,
-                    ),
-                  if (!_ready)
-                    const IgnorePointer(
-                      child: Center(child: CircularProgressIndicator()),
-                    ),
-                ],
-              ),
-      ),
-    ),
+              if (!_ready)
+                const IgnorePointer(
+                  child: Center(child: CircularProgressIndicator()),
+                ),
+            ],
+          ),
   );
 }

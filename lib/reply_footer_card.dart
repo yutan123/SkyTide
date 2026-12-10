@@ -14,6 +14,8 @@ import 'plugin_system.dart';
 import 'plugin_web_server.dart';
 import 'reply_display_metadata.dart';
 import 'theme.dart';
+import 'tide_appearance_surface.dart';
+import 'wallpaper_readability.dart';
 
 Color replyFooterColor(String? hex, Color fallback) => hex == null
     ? fallback
@@ -68,44 +70,49 @@ class _NativeReplyFooterCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
     final color = replyFooterColor(card.color, theme.textStrong);
-    final body = Text(
+    final fill = card.transparent
+        ? Colors.transparent
+        : theme.textWeak.withValues(alpha: .10);
+    final body = WallpaperText(
       card.text,
+      enabled: card.color == null,
+      secondary: true,
       maxLines: fixedHeight ? 2 : 12,
       overflow: TextOverflow.ellipsis,
       style: TextStyle(color: color, fontSize: 12, fontFamily: 'TideFont'),
     );
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: card.transparent
-            ? Colors.transparent
-            : theme.textWeak.withValues(alpha: .10),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (card.title case final String title)
-              Flexible(
-                child: Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: color,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    fontFamily: 'TideFont',
-                  ),
+    final decoration = BoxDecoration(
+      color: fill,
+      borderRadius: BorderRadius.circular(12),
+    );
+    final content = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (card.title case final String title)
+            Flexible(
+              child: WallpaperText(
+                title,
+                enabled: card.color == null,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: color,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  fontFamily: 'TideFont',
                 ),
               ),
-            if (card.text.isNotEmpty) Flexible(child: body),
-          ],
-        ),
+            ),
+          if (card.text.isNotEmpty) Flexible(child: body),
+        ],
       ),
     );
+    return card.transparent
+        ? DecoratedBox(decoration: decoration, child: content)
+        : TideDecoratedCard(decoration: decoration, child: content);
   }
 }
 

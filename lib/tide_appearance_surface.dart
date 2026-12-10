@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 
 import 'theme.dart';
+import 'wallpaper_readability.dart';
+import 'tide_liquid_glass.dart';
 
 class _AppearanceImage extends FileImage {
   const _AppearanceImage(super.file, this.revision);
@@ -17,6 +19,114 @@ class _AppearanceImage extends FileImage {
 
   @override
   int get hashCode => Object.hash(file.path, revision);
+}
+
+/// The shared lens for page cards. Descendant cards reuse the outer lens
+/// instead of refracting an already-refracted backdrop.
+class TideCardLens extends StatelessWidget {
+  const TideCardLens({super.key, required this.radius, required this.child});
+
+  final double radius;
+  final Widget child;
+
+  static bool enabledOf(BuildContext context) =>
+      TideTheme.of(context).useLiquidGlass && !isInsideOf(context);
+
+  static bool isInsideOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_InsideCardLens>() != null;
+
+  @override
+  Widget build(BuildContext context) => TideLiquidGlass(
+    radius: radius,
+    child: _InsideCardLens(child: child),
+  );
+}
+
+class _InsideCardLens extends InheritedWidget {
+  const _InsideCardLens({required super.child});
+
+  @override
+  bool updateShouldNotify(_InsideCardLens oldWidget) => false;
+}
+
+/// Host-owned decorated card with an unchanged normal-mode decoration.
+class TideDecoratedCard extends StatelessWidget {
+  const TideDecoratedCard({
+    super.key,
+    required this.decoration,
+    required this.child,
+    this.target,
+    this.margin,
+    this.padding,
+    this.width,
+    this.height,
+    this.alignment,
+    this.clipBehavior = Clip.none,
+    this.constraints,
+  });
+
+  final BoxDecoration decoration;
+  final Widget child;
+  final String? target;
+  final EdgeInsetsGeometry? margin;
+  final EdgeInsetsGeometry? padding;
+  final double? width;
+  final double? height;
+  final AlignmentGeometry? alignment;
+  final Clip clipBehavior;
+  final BoxConstraints? constraints;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = TideTheme.of(context);
+    final glass = TideCardLens.enabledOf(context);
+    final nested = theme.useLiquidGlass && TideCardLens.isInsideOf(context);
+    final radius =
+        decoration.borderRadius?.resolve(Directionality.of(context)) ??
+        BorderRadius.zero;
+    final BoxDecoration box;
+    if (glass || nested) {
+      box = BoxDecoration(
+        borderRadius: decoration.borderRadius,
+        border: decoration.border,
+        color: nested ? decoration.color?.withValues(alpha: .12) : null,
+      );
+    } else {
+      box = decoration;
+    }
+    Widget body = Container(
+      width: width,
+      height: height,
+      alignment: alignment,
+      constraints: constraints,
+      padding: padding,
+      decoration: box,
+      clipBehavior: clipBehavior,
+      child: wallpaperSurfaceText(
+        context,
+        child,
+        onWallpaper:
+            glass ||
+            nested ||
+            ((box.color?.a ?? 0) < 1 &&
+                box.gradient?.colors.every((color) => color.a >= 1) != true),
+        fill: box.color ?? Colors.transparent,
+      ),
+    );
+    if (target case final target?) {
+      body = tideAppearanceSurface(
+        context,
+        target,
+        body,
+        radius: radius,
+        material: glass || nested ? 'liquid' : 'normal',
+      );
+    }
+    if (glass) {
+      body = TideCardLens(radius: radius.topLeft.x, child: body);
+    }
+    return margin == null ? body : Padding(padding: margin!, child: body);
+  }
 }
 
 /// Renders a normal Material card while targeting only its painted area.
@@ -39,16 +149,27 @@ class TideMaterialCard extends StatelessWidget {
     final radius = shape is RoundedRectangleBorder
         ? shape.borderRadius
         : BorderRadius.circular(Theme.of(context).useMaterial3 ? 12 : 4);
+    final glass = TideCardLens.enabledOf(context);
+    final nested = TideCardLens.isInsideOf(context);
+    final resolvedRadius = radius.resolve(Directionality.of(context));
+    Widget body = tideAppearanceSurface(
+      context,
+      target,
+      wallpaperSurfaceText(context, child, onWallpaper: glass || nested),
+      material: glass || nested ? 'liquid' : 'normal',
+      paintFill: glass || nested,
+      radius: radius,
+    );
+    if (glass) {
+      body = TideCardLens(radius: resolvedRadius.topLeft.x, child: body);
+    }
     return Card(
-      color: fill ?? color,
-      surfaceTintColor: fill == null ? null : Colors.transparent,
-      child: tideAppearanceSurface(
-        context,
-        target,
-        child,
-        paintFill: false,
-        radius: radius,
-      ),
+      color: glass || nested ? Colors.transparent : fill ?? color,
+      elevation: glass || nested ? 0 : null,
+      surfaceTintColor: glass || nested || fill != null
+          ? Colors.transparent
+          : null,
+      child: body,
     );
   }
 }

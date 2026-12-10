@@ -7,6 +7,7 @@ import 'device_capability_service.dart';
 import 'global_notice.dart';
 import 'native_background_coordinator.dart';
 import 'theme.dart';
+import 'wallpaper_readability.dart';
 import 'ui_components.dart';
 
 class PermissionManagementPage extends StatefulWidget {
@@ -59,7 +60,7 @@ class _PermissionManagementPageState extends State<PermissionManagementPage>
         Permission.camera,
         Permission.photos,
         Permission.storage,
-        Permission.scheduleExactAlarm
+        Permission.scheduleExactAlarm,
       ]) {
         values[permission] = await permission.status;
       }
@@ -84,9 +85,10 @@ class _PermissionManagementPageState extends State<PermissionManagementPage>
       if (permission == Permission.ignoreBatteryOptimizations ||
           permission == Permission.scheduleExactAlarm) {
         await DeviceCapabilityService.instance.openPermissionSettings(
-            permission == Permission.ignoreBatteryOptimizations
-                ? 'battery'
-                : 'alarm');
+          permission == Permission.ignoreBatteryOptimizations
+              ? 'battery'
+              : 'alarm',
+        );
       } else if (status.isPermanentlyDenied ||
           status.isRestricted ||
           status.isLimited) {
@@ -99,11 +101,12 @@ class _PermissionManagementPageState extends State<PermissionManagementPage>
               permission == Permission.ignoreBatteryOptimizations ||
               permission == Permission.scheduleExactAlarm) {
             await DeviceCapabilityService.instance.openPermissionSettings(
-                permission == Permission.ignoreBatteryOptimizations
-                    ? 'battery'
-                    : permission == Permission.scheduleExactAlarm
-                        ? 'alarm'
-                        : 'app');
+              permission == Permission.ignoreBatteryOptimizations
+                  ? 'battery'
+                  : permission == Permission.scheduleExactAlarm
+                  ? 'alarm'
+                  : 'app',
+            );
           } else {
             GlobalNotice.show('尚未授权，可再次点击申请');
           }
@@ -120,11 +123,15 @@ class _PermissionManagementPageState extends State<PermissionManagementPage>
     }
   }
 
-  Widget _row(IconData icon, String title, String description,
-      {Permission? permission,
-      String? nativeKey,
-      String? actionLabel,
-      Future<void> Function()? open}) {
+  Widget _row(
+    IconData icon,
+    String title,
+    String description, {
+    Permission? permission,
+    String? nativeKey,
+    String? actionLabel,
+    Future<void> Function()? open,
+  }) {
     final theme = TideTheme.of(context);
     final status = _statuses[permission];
     final granted = nativeKey == null
@@ -138,41 +145,54 @@ class _PermissionManagementPageState extends State<PermissionManagementPage>
         leading: Container(
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
-              color: theme.primary.withValues(alpha: .10),
-              borderRadius: BorderRadius.circular(14)),
+            color: theme.primary.withValues(alpha: .10),
+            borderRadius: BorderRadius.circular(14),
+          ),
           child: Icon(icon, color: theme.primary, size: 23),
         ),
-        title: Text(title,
-            style: TextStyle(fontFamily: 'TideFont', color: theme.textStrong)),
-        subtitle: Text(description,
-            style: TextStyle(
-                fontFamily: 'TideFont',
-                fontSize: 12,
-                color: theme.textWeak,
-                height: 1.5)),
-        trailing: Column(mainAxisSize: MainAxisSize.min, children: [
-          Icon(
+        title: WallpaperText(
+          title,
+          style: TextStyle(fontFamily: 'TideFont', color: theme.onGlassStrong),
+        ),
+        subtitle: WallpaperText(
+          description,
+          style: TextStyle(
+            fontFamily: 'TideFont',
+            fontSize: 12,
+            color: theme.onGlassWeak,
+            height: 1.5,
+          ),
+          secondary: true,
+        ),
+        trailing: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
               granted
                   ? Icons.check_circle_rounded
                   : limited
-                      ? Icons.check_circle_outline_rounded
-                      : Icons.chevron_right_rounded,
-              color: granted || limited ? theme.primary : theme.textWeak),
-          const SizedBox(height: 4),
-          Text(
+                  ? Icons.check_circle_outline_rounded
+                  : Icons.chevron_right_rounded,
+              color: granted || limited ? theme.primary : theme.textWeak,
+            ),
+            const SizedBox(height: 4),
+            Text(
               _loading
                   ? '读取中'
                   : actionLabel ??
-                      (granted
-                          ? '已授权'
-                          : limited
-                              ? '部分授权'
-                              : '去授权'),
+                        (granted
+                            ? '已授权'
+                            : limited
+                            ? '部分授权'
+                            : '去授权'),
               style: TextStyle(
-                  fontFamily: 'TideFont',
-                  fontSize: 11,
-                  color: granted || limited ? theme.primary : theme.textWeak)),
-        ]),
+                fontFamily: 'TideFont',
+                fontSize: 11,
+                color: granted || limited ? theme.primary : theme.textWeak,
+              ),
+            ),
+          ],
+        ),
         onTap: _loading || _requesting || granted
             ? null
             : () async {
@@ -195,79 +215,133 @@ class _PermissionManagementPageState extends State<PermissionManagementPage>
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context);
     return TideBackground(
-        child: TideIslandScaffold(
-      header: tidePageHeader(
-        context,
-        title: '权限管理',
-        actions: [
+      child: TideIslandScaffold(
+        header: tidePageHeader(
+          context,
+          title: '权限管理',
+          actions: [
             IconButton(
-                tooltip: '刷新权限状态',
-                onPressed: _refresh,
-                icon: const Icon(Icons.refresh_rounded))
+              tooltip: '刷新权限状态',
+              onPressed: _refresh,
+              icon: const Icon(Icons.refresh_rounded),
+            ),
           ],
-      ),
-      body: (topInset) => ListView(
+        ),
+        body: (topInset) => ListView(
           padding: EdgeInsets.fromLTRB(12, topInset + 8, 12, 32),
           children: [
             Padding(
-                padding: const EdgeInsets.fromLTRB(8, 0, 8, 18),
-                child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('建议开启的权限',
-                          style: TextStyle(
-                              fontFamily: 'TideFont',
-                              fontWeight: FontWeight.w600,
-                              color: theme.textStrong)),
-                    ])),
-            FrostCard(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Column(children: [
-                  _row(Icons.notifications_outlined, '通知权限', '接收机器人未读消息和运行状态通知',
-                      permission: Permission.notification),
-                  _row(Icons.location_on_outlined, '定位权限',
-                      '为已开启的位置上下文提供当地信息，仅在使用时访问',
-                      permission: Permission.locationWhenInUse),
-                  _row(Icons.battery_saver_outlined, '忽略电池优化',
-                      '减少系统对后台陪伴与定时任务的限制',
-                      permission: Permission.ignoreBatteryOptimizations),
-                  _row(Icons.mic_none_rounded, '麦克风权限', '录制语音消息和进行语音通话',
-                      permission: Permission.microphone),
-                  _row(Icons.camera_alt_outlined, '摄像头权限', '进行视频通话和拍摄画面',
-                      permission: Permission.camera),
-                  _row(Icons.photo_library_outlined, '相册权限',
-                      '选择头像、聊天图片和背景；部分授权仅可访问选中的照片',
-                      permission: _photos),
-                ])),
-            Padding(
-                padding: const EdgeInsets.fromLTRB(8, 24, 8, 10),
-                child: Text('按需开启的特殊权限',
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  WallpaperText(
+                    '建议开启的权限',
                     style: TextStyle(
-                        fontFamily: 'TideFont',
-                        fontWeight: FontWeight.w600,
-                        color: theme.textStrong))),
+                      fontFamily: 'TideFont',
+                      fontWeight: FontWeight.w600,
+                      color: theme.onBackgroundStrong,
+                    ),
+                  ),
+                ],
+              ),
+            ),
             FrostCard(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Column(children: [
-                  _row(Icons.restart_alt_rounded, '自启动',
-                      '允许开机启动和后台恢复；请在系统中开启自启动、关联启动或后台运行',
-                      actionLabel: '去设置',
-                      open: () => DeviceCapabilityService.instance
-                          .openPermissionSettings('autostart')),
-                  _row(Icons.alarm_rounded, '精确闹钟', '让已设置的后台任务在指定时间唤醒',
-                      permission: Permission.scheduleExactAlarm),
-                  _row(Icons.query_stats_rounded, '使用情况访问',
-                      '仅用于高级设置中主动开启的应用使用时长上下文',
-                      nativeKey: 'usageAccess',
-                      open: DeviceCapabilityService
-                          .instance.openUsageAccessSettings),
-                  _row(Icons.mark_chat_unread_outlined, '通知使用权',
-                      '读取其他应用通知，用于主动开启的通知上下文与通知触发；与发送通知权限不同',
-                      nativeKey: 'notificationAccess',
-                      open: DeviceCapabilityService
-                          .instance.openNotificationListenerSettings),
-                ])),
-          ]),
-    ));
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Column(
+                children: [
+                  _row(
+                    Icons.notifications_outlined,
+                    '通知权限',
+                    '接收机器人未读消息和运行状态通知',
+                    permission: Permission.notification,
+                  ),
+                  _row(
+                    Icons.location_on_outlined,
+                    '定位权限',
+                    '为已开启的位置上下文提供当地信息，仅在使用时访问',
+                    permission: Permission.locationWhenInUse,
+                  ),
+                  _row(
+                    Icons.battery_saver_outlined,
+                    '忽略电池优化',
+                    '减少系统对后台陪伴与定时任务的限制',
+                    permission: Permission.ignoreBatteryOptimizations,
+                  ),
+                  _row(
+                    Icons.mic_none_rounded,
+                    '麦克风权限',
+                    '录制语音消息和进行语音通话',
+                    permission: Permission.microphone,
+                  ),
+                  _row(
+                    Icons.camera_alt_outlined,
+                    '摄像头权限',
+                    '进行视频通话和拍摄画面',
+                    permission: Permission.camera,
+                  ),
+                  _row(
+                    Icons.photo_library_outlined,
+                    '相册权限',
+                    '选择头像、聊天图片和背景；部分授权仅可访问选中的照片',
+                    permission: _photos,
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 24, 8, 10),
+              child: WallpaperText(
+                '按需开启的特殊权限',
+                style: TextStyle(
+                  fontFamily: 'TideFont',
+                  fontWeight: FontWeight.w600,
+                  color: theme.onBackgroundStrong,
+                ),
+              ),
+            ),
+            FrostCard(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Column(
+                children: [
+                  _row(
+                    Icons.restart_alt_rounded,
+                    '自启动',
+                    '允许开机启动和后台恢复；请在系统中开启自启动、关联启动或后台运行',
+                    actionLabel: '去设置',
+                    open: () => DeviceCapabilityService.instance
+                        .openPermissionSettings('autostart'),
+                  ),
+                  _row(
+                    Icons.alarm_rounded,
+                    '精确闹钟',
+                    '让已设置的后台任务在指定时间唤醒',
+                    permission: Permission.scheduleExactAlarm,
+                  ),
+                  _row(
+                    Icons.query_stats_rounded,
+                    '使用情况访问',
+                    '仅用于高级设置中主动开启的应用使用时长上下文',
+                    nativeKey: 'usageAccess',
+                    open: DeviceCapabilityService
+                        .instance
+                        .openUsageAccessSettings,
+                  ),
+                  _row(
+                    Icons.mark_chat_unread_outlined,
+                    '通知使用权',
+                    '读取其他应用通知，用于主动开启的通知上下文与通知触发；与发送通知权限不同',
+                    nativeKey: 'notificationAccess',
+                    open: DeviceCapabilityService
+                        .instance
+                        .openNotificationListenerSettings,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }

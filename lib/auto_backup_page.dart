@@ -168,18 +168,18 @@ class _AutoBackupPageState extends State<AutoBackupPage>
                               style: TextStyle(
                                 fontSize: 20,
                                 fontWeight: FontWeight.w700,
-                                color: theme.textStrong,
+                                color: theme.onGlassStrong,
                               ),
                             ),
                             const SizedBox(height: 10),
                             Text(
                               AutoBackupService.location,
-                              style: TextStyle(color: theme.textWeak),
+                              style: TextStyle(color: theme.onGlassWeak),
                             ),
                             const SizedBox(height: 8),
                             Text(
                               '仅统计自动备份，手动导出的备份不参与管理。',
-                              style: TextStyle(color: theme.textWeak),
+                              style: TextStyle(color: theme.onGlassWeak),
                             ),
                           ],
                         ),
@@ -289,7 +289,7 @@ class _AutoBackupPageState extends State<AutoBackupPage>
                         padding: const EdgeInsets.symmetric(vertical: 12),
                         child: Text(
                           _error ?? '上次自动备份失败：$_lastError',
-                          style: TextStyle(color: theme.textStrong),
+                          style: TextStyle(color: theme.onGlassStrong),
                         ),
                       ),
                     const Padding(

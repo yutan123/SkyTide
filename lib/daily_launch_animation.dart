@@ -8,10 +8,6 @@ import 'package:flutter/services.dart';
 /// Keeps the destination mounted behind a black curtain until the final reveal.
 class DailyLaunchAnimation extends StatefulWidget {
   final Widget child;
-  final bool force;
-
-  /// Ignores the daily limit on a fresh mount, not on foreground resumes.
-  final bool playEveryLaunch;
   final String? lastPlayedDate;
   final Future<void> Function(String) savePlayedDate;
 
@@ -20,8 +16,6 @@ class DailyLaunchAnimation extends StatefulWidget {
     required this.child,
     required this.lastPlayedDate,
     required this.savePlayedDate,
-    this.force = false,
-    this.playEveryLaunch = false,
   });
 
   static const background = Colors.black;
@@ -53,10 +47,7 @@ class _DailyLaunchAnimationState extends State<DailyLaunchAnimation>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _visible =
-        widget.playEveryLaunch ||
-        widget.force ||
-        widget.lastPlayedDate != _today;
+    _visible = widget.lastPlayedDate != _today;
     _controller =
         AnimationController(
           vsync: this,
@@ -74,6 +65,7 @@ class _DailyLaunchAnimationState extends State<DailyLaunchAnimation>
       _controller.duration = MediaQuery.disableAnimationsOf(context)
           ? const Duration(milliseconds: 220)
           : DailyLaunchAnimation.duration;
+      unawaited(_saveDate(_today));
       _controller.forward(from: 0);
     });
   }
@@ -82,8 +74,6 @@ class _DailyLaunchAnimationState extends State<DailyLaunchAnimation>
     if (!mounted || !_visible) return;
     _controller.stop();
     setState(() => _visible = false);
-    final date = _today;
-    if (date != widget.lastPlayedDate) unawaited(_saveDate(date));
   }
 
   Future<void> _saveDate(String date) async {

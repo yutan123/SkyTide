@@ -104,6 +104,38 @@ void main() {
     expect(b.add('呀'), '呀');
   });
 
+  test('bracket and mixed thought tags are private in all stream chunks', () {
+    for (final (open, close) in [
+      ('[inner_thought]', '[/inner_thought]'),
+      ('[inner_thought]', '</inner_thought>'),
+      ('<inner_thought>', '[/inner_thought]'),
+    ]) {
+      final raw = '先说$open不进正文$close晚安。';
+      expect(parseChatReply(raw).innerThought, '不进正文');
+      expect(cleanChatContent(raw), '先说晚安。');
+      expect(visibleToolProgress(raw), '先说晚安。');
+      for (final publicOnly in [false, true]) {
+        final stream = ChatReplyStream(publicOnly: publicOnly);
+        final visible = StringBuffer();
+        for (final rune in raw.runes) {
+          visible.write(stream.add(String.fromCharCode(rune)));
+          expect('先说晚安。'.startsWith(visible.toString()), isTrue);
+        }
+        visible.write(stream.finish());
+        expect(visible.toString(), '先说晚安。');
+        expect(stream.content.innerThought, '不进正文');
+      }
+      final unfinished = '先说$open不得显示';
+      expect(cleanChatContent(unfinished), '先说');
+      expect(visibleToolProgress(unfinished), '先说');
+    }
+    const planning =
+        'I need to follow the system instructions.\n'
+        '[inner_thought]好困。[/inner_thought]没呢。';
+    expect(parseChatReply(planning).innerThought, '好困。');
+    expect(cleanChatContent(planning), '没呢。');
+  });
+
   test('requires a final boundary and never falls back to analysis alone', () {
     expect(
         cleanChatContent(
@@ -130,6 +162,8 @@ void main() {
       '我需要休息一下，明天再聊。',
       '这段英文的意思是：Given the time, the appropriate response should be brief.',
       '```dart\nfinal tag = "<inner_thought>example</inner_thought>";\n```',
+      '```dart\nfinal tag = "[inner_thought]example[/inner_thought]";\n```',
+      '普通[括号]和未配对的[in',
       '{"entry":"a normal JSON example"}',
     ]) {
       expect(cleanChatContent(text), text);

@@ -7,6 +7,7 @@ import 'glass_motion_repaint.dart';
 import 'theme.dart';
 import 'tide_button_feedback.dart';
 import 'tide_liquid_glass.dart';
+import 'wallpaper_readability.dart';
 
 /// SkyTide 的独立玻璃浮岛。静态内容与可交互动作共享同一套表面。
 class TideGlassIsland extends StatelessWidget {
@@ -35,17 +36,18 @@ class TideGlassIsland extends StatelessWidget {
     final theme = TideTheme.of(context);
     final radius = BorderRadius.circular(size / 2);
     final tint = accent;
+    final fill = tint == null
+        ? (theme.useLiquidGlass
+              ? Colors.transparent
+              : theme.surface.withValues(alpha: theme.isDark ? .36 : .34))
+        : tint.withValues(alpha: theme.isDark ? .15 : .12);
     final content = Container(
       height: size,
       constraints: BoxConstraints(minWidth: circular ? size : capsuleMinWidth),
       width: circular ? size : null,
       padding: circular ? null : const EdgeInsets.symmetric(horizontal: 15),
       decoration: BoxDecoration(
-        color: tint == null
-            ? (theme.useLiquidGlass
-                  ? Colors.transparent
-                  : theme.surface.withValues(alpha: theme.isDark ? .36 : .34))
-            : tint.withValues(alpha: theme.isDark ? .15 : .12),
+        color: fill,
         borderRadius: radius,
         border: Border.all(
           color:
@@ -58,7 +60,16 @@ class TideGlassIsland extends StatelessWidget {
                     )),
         ),
       ),
-      child: Center(widthFactor: 1, heightFactor: 1, child: child),
+      child: Center(
+        widthFactor: 1,
+        heightFactor: 1,
+        child: wallpaperSurfaceText(
+          context,
+          child,
+          onWallpaper: true,
+          fill: fill,
+        ),
+      ),
     );
     final glass = theme.useLiquidGlass
         ? TideLiquidGlass(
@@ -154,7 +165,7 @@ class TideGlassIslandHeader extends StatelessWidget
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
+          WallpaperText(
             title,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -170,8 +181,9 @@ class TideGlassIslandHeader extends StatelessWidget
           ),
           if (caption != null &&
               MediaQuery.textScalerOf(context).scale(11) < 15)
-            Text(
+            WallpaperText(
               caption,
+              secondary: true,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
@@ -189,7 +201,7 @@ class TideGlassIslandHeader extends StatelessWidget
       onPressed: onBack,
       child: Icon(
         Icons.arrow_back_ios_new_rounded,
-        color: theme.textStrong,
+        color: WallpaperPalette.maybeOf(context)?.strong ?? theme.textStrong,
         size: 18,
       ),
     );
@@ -329,6 +341,9 @@ PreferredSizeWidget tidePageHeader(
 }) {
   final theme = TideTheme.of(context);
   if (theme.usesMessagingLayout) {
+    final foreground = legacyBackground.a >= 1 || !theme.hasGlobalBackground
+        ? theme.textStrong
+        : theme.onBackgroundStrong;
     return AppBar(
       title: Text(
         title,
@@ -337,7 +352,7 @@ PreferredSizeWidget tidePageHeader(
           fontWeight: FontWeight.w600,
         ),
       ),
-      foregroundColor: theme.onBackgroundStrong,
+      foregroundColor: foreground,
       backgroundColor: legacyBackground,
       surfaceTintColor: Colors.transparent,
       elevation: 0,

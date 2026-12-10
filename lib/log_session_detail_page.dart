@@ -43,7 +43,7 @@ class _LogSessionDetailPageState extends State<LogSessionDetailPage> {
                   '[${e.time.toLocal()}] ${e.level}\n${e.message}',
                   color: e.level.toUpperCase().contains('ERROR')
                       ? Colors.redAccent
-                      : theme.textStrong,
+                      : theme.onBackgroundStrong,
                 ),
               );
             },

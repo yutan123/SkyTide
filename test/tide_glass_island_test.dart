@@ -17,19 +17,24 @@ import 'package:skytide/tide_glass_island.dart';
 import 'package:skytide/tide_liquid_glass.dart';
 import 'package:skytide/tide_live_glass.dart';
 import 'package:skytide/tide_popover.dart';
+import 'package:skytide/tide_settings_group.dart';
 import 'package:skytide/ui_create_bot.dart';
 import 'package:skytide/ui_profile.dart';
 import 'package:skytide/ui_space_square.dart';
+import 'package:skytide/wallpaper_readability.dart';
 import 'package:skytide/world_book_detail_page.dart';
 
 import 'support/sqlite_bridge.dart';
 
 class _TestTheme extends TideTheme {
-  _TestTheme({this.background = false, this.messaging = false});
+  _TestTheme({this.background = false, this.messaging = false, this.palette});
 
   final bool background;
   final bool messaging;
+  final WallpaperPalette? palette;
 
+  @override
+  WallpaperPalette? get wallpaperPalette => palette ?? super.wallpaperPalette;
   @override
   bool get hasGlobalBackground => background;
   @override
@@ -39,7 +44,8 @@ class _TestTheme extends TideTheme {
 }
 
 class _ReferenceWallpaperTheme extends _TestTheme {
-  _ReferenceWallpaperTheme(this.file) : super(background: true);
+  _ReferenceWallpaperTheme(this.file, {super.palette})
+    : super(background: true);
 
   final File file;
 
@@ -142,6 +148,70 @@ void main() {
           ),
         );
         await _untilVisible(tester, tile);
+      }
+
+      if (page is GeneralSettingsPage || page is AdvancedSettingsPage) {
+        final general = page is GeneralSettingsPage;
+        final group = find.byType(TideSettingsGroup).first;
+        Finder inside(Finder matching) =>
+            find.descendant(of: group, matching: matching);
+        final first = inside(find.text(general ? '今日一言生成' : '自动压缩画质'));
+        final second = inside(find.text(general ? '世界书记录' : '音频自动压缩'));
+        final descriptions = inside(find.byType(TideSettingsDescription));
+        final lines = inside(find.byType(TideSettingsDivider));
+        expect(descriptions, findsNWidgets(3));
+        expect(lines, findsNWidgets(2));
+        expect(
+          tester.getBottomLeft(first).dy,
+          lessThanOrEqualTo(tester.getTopLeft(descriptions.first).dy),
+        );
+        expect(
+          tester.getBottomLeft(descriptions.first).dy,
+          lessThan(tester.getTopLeft(lines.first).dy),
+        );
+        expect(
+          tester.getBottomLeft(lines.first).dy,
+          lessThan(tester.getTopLeft(second).dy),
+        );
+        expect(find.byTooltip('说明'), findsNothing);
+        final list = tester.widget<ListView>(find.byType(ListView).first);
+        final sections = (list.childrenDelegate as SliverChildListDelegate)
+            .children
+            .whereType<TideSettingsSectionHeader>()
+            .map((header) => header.title);
+        if (general) {
+          expect(
+            sections,
+            containsAll([
+              '消息显示',
+              '对话感知',
+              '回复节奏',
+              '主动联系',
+              '联网搜索',
+              '图像生成',
+              '语音与通话',
+              '表情包',
+              '智能辅助',
+              '生活与动态',
+            ]),
+          );
+        } else {
+          expect(
+            sections,
+            containsAll(['媒体压缩', '交互反馈', '设备感知与主动联系', '局域网服务', '调试']),
+          );
+        }
+        final switchTheme = Theme.of(tester.element(first)).switchTheme;
+        expect(switchTheme.trackOutlineColor?.resolve({}), Colors.transparent);
+        expect(
+          switchTheme.thumbColor?.resolve({WidgetState.selected}),
+          Colors.white,
+        );
+        for (final description in tester.widgetList<TideSettingsDescription>(
+          descriptions,
+        )) {
+          expect(description.text.length, lessThanOrEqualTo(45));
+        }
       }
 
       final heading = find.text(title);
@@ -248,7 +318,7 @@ void main() {
     },
   );
 
-  testWidgets('wallpaper glass is applied to the Space vital shortcut only', (
+  testWidgets('wallpaper glass is applied to both Space and TA data cards', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -282,7 +352,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 550));
     expect(find.byType(VitalMetricCard), findsOneWidget);
-    expect(find.byType(TideLiquidGlass), findsNothing);
+    expect(find.byType(TideLiquidGlass), findsOneWidget);
   });
 
   testWidgets('bot creation hints increase contrast with a wallpaper', (
@@ -331,33 +401,34 @@ void main() {
     expect(tester.getSize(islands.first), const Size.square(48));
   });
 
-  testWidgets('theme picker changes only its toolbar in SkyTide', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      _app(_TestTheme(background: true), const InterfaceThemePage()),
-    );
-    await tester.tap(find.text('open'));
-    await tester.pumpAndSettle();
-    expect(find.byType(AppBar), findsNothing);
-    expect(islands, findsNWidgets(2));
-    expect(find.text('界面风格'), findsOneWidget);
-    expect(find.byType(TideLiquidGlass), findsNWidgets(2));
-    expect(
-      find.descendant(
-        of: find.byType(ListView),
-        matching: find.byType(TideLiquidGlass),
-      ),
-      findsNothing,
-    );
-    await tester.tap(find.text('Telegram').first);
-    await tester.pumpAndSettle();
-    expect(find.byType(ListView), findsOneWidget);
-    expect(islands, findsNWidgets(2));
-    await tester.tap(back);
-    await tester.pumpAndSettle();
-    expect(find.text('open'), findsOneWidget);
-  });
+  testWidgets(
+    'theme picker has glass cards and a floating toolbar in SkyTide',
+    (tester) async {
+      await tester.pumpWidget(
+        _app(_TestTheme(background: true), const InterfaceThemePage()),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AppBar), findsNothing);
+      expect(islands, findsNWidgets(2));
+      expect(find.text('界面风格'), findsOneWidget);
+      expect(find.byType(TideLiquidGlass), findsNWidgets(4));
+      expect(
+        find.descendant(
+          of: find.byType(ListView),
+          matching: find.byType(TideLiquidGlass),
+        ),
+        findsNWidgets(2),
+      );
+      await tester.tap(find.text('Telegram').first);
+      await tester.pumpAndSettle();
+      expect(find.byType(ListView), findsOneWidget);
+      expect(islands, findsNWidgets(2));
+      await tester.tap(back);
+      await tester.pumpAndSettle();
+      expect(find.text('open'), findsOneWidget);
+    },
+  );
 
   testWidgets('data dashboard and all six details use the floating header', (
     tester,
@@ -386,9 +457,14 @@ void main() {
     final updated = find.textContaining('最近更新');
     final explanation = find.textContaining('平均心率、心情、压力和步数每小时更新');
     final info = find.widgetWithIcon(IconButton, Icons.error_outline_rounded);
+    final schedule = find.text('日程日历');
     expect(
-      tester.getTopLeft(firstCard).dy - tester.getBottomLeft(updated).dy,
-      closeTo(10, 1),
+      tester.getCenter(schedule).dy,
+      closeTo(tester.getCenter(updated).dy, 1),
+    );
+    expect(
+      tester.getTopLeft(firstCard).dy - tester.getBottomLeft(schedule).dy,
+      closeTo(22, 2),
     );
     expect(
       tester.getTopLeft(info).dx,
@@ -425,6 +501,19 @@ void main() {
     expect(tester.getBottomLeft(find.text('TA的数据')).dy, lessThan(0));
     expect(tester.getRect(back), original);
     scroll.jumpTo(0);
+    await tester.pumpAndSettle();
+
+    await tester.runAsync(() async {
+      await tester.tap(schedule);
+      await tester.pump();
+    });
+    await _untilVisible(
+      tester,
+      find.byKey(const ValueKey('schedule-hour-grid')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('重新生成日程'), findsOneWidget);
+    await tester.tap(back);
     await tester.pumpAndSettle();
 
     for (var i = 0; i < vitalTitles.length; i++) {
@@ -539,8 +628,11 @@ void main() {
       expect(find.text('生图参考图'), findsOneWidget);
       expect(islands, findsNWidgets(2));
       expect(
-        find.byWidgetPredicate(
-          (widget) => widget is Image && widget.image == FileImage(wallpaper),
+        find.descendant(
+          of: find.byType(BotReferenceImagesPage),
+          matching: find.byWidgetPredicate(
+            (widget) => widget is Image && widget.image == FileImage(wallpaper),
+          ),
         ),
         findsOneWidget,
       );
@@ -777,12 +869,79 @@ void main() {
 
       await start();
       await tester.pump();
+      final dragged = tester.getRect(card);
       await gesture('commitBackGesture');
+      await tester.pump();
+      expect(tester.getRect(card), dragged);
       await tester.pumpAndSettle();
       expect(card, findsNothing);
       expect(find.text('open'), findsOneWidget);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
+    'world book and future task routes use one wallpaper ink palette',
+    (tester) async {
+      final sqlite = SqliteBridge();
+      final theme = _ReferenceWallpaperTheme(
+        File('assets/images/logo.png').absolute,
+        palette: WallpaperPalette(
+          samples: const [Colors.black],
+          scrim: Colors.transparent,
+          background: Colors.white,
+          primary: const Color(0xff1c1c1e),
+          secondary: const Color(0xff636366),
+        ),
+      );
+      addTearDown(theme.dispose);
+      await tester.runAsync(() async {
+        await sqlite.open();
+        addTearDown(sqlite.close);
+        await DBManager().insertBot({'id': 'ink', 'name': '壁纸机器人'});
+        await DBManager().insertMemory({
+          'id': 'ink-memory',
+          'bot_id': 'ink',
+          'type': 'long_term',
+          'category': '规则',
+          'title': '规则测试条目',
+          'content': '规则正文测试',
+          'timestamp': 1,
+        });
+        await tester.pumpWidget(
+          _app(
+            theme,
+            const WorldBookDetailPage(botId: 'ink', botName: '壁纸机器人'),
+          ),
+        );
+        await tester.tap(find.text('open'));
+        await tester.pump();
+      });
+      Color? color(String text) =>
+          tester.widget<Text>(find.text(text)).style?.color;
+      await _untilVisible(tester, find.text('规则测试条目'));
+      await tester.pumpAndSettle();
+      expect(theme.onBackgroundStrong, isNot(theme.textStrong));
+      expect(color('壁纸机器人'), theme.onBackgroundStrong);
+      expect(color('角色眼中的你'), theme.onBackgroundStrong);
+      expect(color('规则测试条目'), theme.onBackgroundStrong);
+      expect(color('规则正文测试'), theme.onBackgroundWeak);
+      final scroll = tester
+          .widget<CustomScrollView>(find.byType(CustomScrollView))
+          .controller!;
+      scroll.jumpTo(36);
+      await tester.pump();
+      expect(color('规则正文测试'), theme.onBackgroundWeak);
+      await tester.runAsync(() async {
+        await tester.tap(find.text('未来任务'));
+        await tester.pump();
+      });
+      await _untilVisible(tester, find.text('还没有未来任务'));
+      await tester.pumpAndSettle();
+      expect(color('壁纸机器人 的安排'), theme.onBackgroundStrong);
+      expect(color('还没有未来任务'), theme.onBackgroundStrong);
+      expect(color('也可以在聊天里让 TA 安排任务'), theme.onBackgroundWeak);
+    },
   );
 
   testWidgets(

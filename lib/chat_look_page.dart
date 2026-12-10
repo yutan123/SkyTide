@@ -17,7 +17,9 @@ import 'link_preview_models.dart';
 import 'theme.dart';
 import 'tide_appearance_surface.dart';
 import 'tide_glass_island.dart';
+import 'tide_glass_controls.dart';
 import 'ui_components.dart';
+import 'wallpaper_readability.dart';
 
 class ChatLookPage extends StatefulWidget {
   const ChatLookPage({super.key});
@@ -89,8 +91,10 @@ class _ChatLookPageState extends State<ChatLookPage> {
   Future<void> _chooseColor(ChatLook look, ChatLookColor field) async {
     final value = await showDialog<({Color? color})>(
       context: context,
-      builder: (_) =>
-          _ChatLookColorDialog(title: field.label, initial: look.color(field)),
+      builder: (context) => wallpaperOpaquePanel(
+        context,
+        _ChatLookColorDialog(title: field.label, initial: look.color(field)),
+      ),
     );
     if (mounted && value != null) _edit(look.withColor(field, value.color));
   }
@@ -203,7 +207,8 @@ class _ChatLookPageState extends State<ChatLookPage> {
                                               ),
                                             ),
                                           ),
-                                          if (look.affects(_part))
+                                          if (look.affects(_part) ||
+                                              look.glassTuning(_part) != null)
                                             TextButton(
                                               onPressed: () =>
                                                   _edit(look.resetPart(_part)),
@@ -294,6 +299,38 @@ class _ChatLookPageState extends State<ChatLookPage> {
                                               look.withMaterial(_part, v),
                                             ),
                                           ),
+                                        if (_part.supportsMaterial &&
+                                            look.material(_part) ==
+                                                ChatLookMaterial.liquid) ...[
+                                          TideGlassControls(
+                                            key: ValueKey(
+                                              '${_part.name}-glass',
+                                            ),
+                                            tuning:
+                                                look.glassTuning(_part) ??
+                                                theme.glassTuning,
+                                            onChanged: (value) => _edit(
+                                              look.withGlassTuning(
+                                                _part,
+                                                value,
+                                              ),
+                                            ),
+                                          ),
+                                          if (look.glassTuning(_part) != null)
+                                            Align(
+                                              alignment: AlignmentDirectional
+                                                  .centerEnd,
+                                              child: TextButton(
+                                                onPressed: () => _edit(
+                                                  look.withGlassTuning(
+                                                    _part,
+                                                    null,
+                                                  ),
+                                                ),
+                                                child: const Text('跟随全局玻璃效果'),
+                                              ),
+                                            ),
+                                        ],
                                         _Choices(
                                           title: '样式',
                                           values: _part.styles,

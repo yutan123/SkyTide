@@ -1,3 +1,4 @@
+import 'tide_appearance_surface.dart';
 import 'android_selection_menu.dart';
 import 'dart:async';
 import 'dart:math';
@@ -7,7 +8,9 @@ import 'tide_button_feedback.dart';
 import 'package:flutter/cupertino.dart';
 import 'bot_vital_model.dart';
 import 'bot_vital_signs_service.dart';
+import 'bot_today_schedule_page.dart';
 import 'theme.dart';
+import 'wallpaper_readability.dart';
 import 'tide_glass_island.dart';
 import 'tide_popover.dart';
 import 'sleep_timeline.dart';
@@ -20,7 +23,7 @@ const vitalIcons = [
   Icons.spa_rounded,
   Icons.favorite_rounded,
   Icons.directions_walk_rounded,
-  Icons.health_and_safety_rounded
+  Icons.health_and_safety_rounded,
 ];
 const vitalColors = [
   Color(0xff8974dc),
@@ -28,7 +31,7 @@ const vitalColors = [
   Color(0xff64b8ad),
   Color(0xffe77691),
   Color(0xff698cdb),
-  Color(0xff80b579)
+  Color(0xff80b579),
 ];
 String vitalClock(dynamic value) {
   final t = DateTime.fromMillisecondsSinceEpoch(vitalInt(value));
@@ -43,30 +46,30 @@ String vitalDate(dynamic value) {
 Color stressTrendColor(num value) => value < 3
     ? const Color(0xff39A873)
     : value < 5
-        ? const Color(0xffE6B34B)
-        : value < 7
-            ? const Color(0xffE68B4B)
-            : const Color(0xffD95F70);
+    ? const Color(0xffE6B34B)
+    : value < 7
+    ? const Color(0xffE68B4B)
+    : const Color(0xffD95F70);
 
 Color moodTrendColor(num value) => value < 35
     ? const Color(0xff6488D8)
     : value < 50
-        ? const Color(0xff8A83B8)
-        : value < 65
-            ? const Color(0xff4C93C8)
-            : value < 82
-                ? const Color(0xff39A873)
-                : const Color(0xffE6A84B);
+    ? const Color(0xff8A83B8)
+    : value < 65
+    ? const Color(0xff4C93C8)
+    : value < 82
+    ? const Color(0xff39A873)
+    : const Color(0xffE6A84B);
 
 IconData moodTrendIcon(num value) => value < 35
     ? Icons.sentiment_very_dissatisfied_rounded
     : value < 50
-        ? Icons.sentiment_dissatisfied_rounded
-        : value < 65
-            ? Icons.sentiment_neutral_rounded
-            : value < 82
-                ? Icons.sentiment_satisfied_alt_rounded
-                : Icons.sentiment_very_satisfied_rounded;
+    ? Icons.sentiment_dissatisfied_rounded
+    : value < 65
+    ? Icons.sentiment_neutral_rounded
+    : value < 82
+    ? Icons.sentiment_satisfied_alt_rounded
+    : Icons.sentiment_very_satisfied_rounded;
 
 String vitalDuration(int minutes) => '${minutes ~/ 60}小时${minutes % 60}分';
 Map<String, dynamic>? latestSleep(Map<String, dynamic> s) {
@@ -81,8 +84,8 @@ String metricValue(Map<String, dynamic> s, int index) {
       return s['sleep'] is Map
           ? '睡眠中'
           : sleep == null
-              ? '等待第一晚'
-              : '${(vitalInt(sleep['minutes']) / 60).toStringAsFixed(1)} 小时';
+          ? '等待第一晚'
+          : '${(vitalInt(sleep['minutes']) / 60).toStringAsFixed(1)} 小时';
     case 1:
       return BotVitalSignsService.instance.moodName(vitalDouble(s['mood'], 65));
     case 2:
@@ -118,70 +121,84 @@ String metricNote(Map<String, dynamic> s, int index) {
   }
 }
 
-List<Map<String, dynamic>> metricPoints(Map<String, dynamic> s, int index,
-    {String body = 'weight', int days = 7}) {
+List<Map<String, dynamic>> metricPoints(
+  Map<String, dynamic> s,
+  int index, {
+  String body = 'weight',
+  int days = 7,
+}) {
   final now = DateTime.now();
-  final since = (days == 1
-          ? DateTime(now.year, now.month, now.day)
-          : now.subtract(Duration(days: days)))
-      .millisecondsSinceEpoch;
+  final since =
+      (days == 1
+              ? DateTime(now.year, now.month, now.day)
+              : now.subtract(Duration(days: days)))
+          .millisecondsSinceEpoch;
   if (index == 0)
     return vitalList(s['sleep_history'])
         .where((e) => vitalInt(e['end']) >= since)
-        .map((e) => {
-              'time': e['end'],
-              'value': vitalInt(e['minutes']) / 60,
-              'note':
-                  '${vitalDuration(vitalInt(e['minutes']))} · 质量${e['quality']}'
-            })
+        .map(
+          (e) => {
+            'time': e['end'],
+            'value': vitalInt(e['minutes']) / 60,
+            'note':
+                '${vitalDuration(vitalInt(e['minutes']))} · 质量${e['quality']}',
+          },
+        )
         .toList();
-  final samples = vitalList(s['samples'])
-      .where((e) => vitalInt(e['time']) >= since)
-      .toList();
+  final samples = vitalList(
+    s['samples'],
+  ).where((e) => vitalInt(e['time']) >= since).toList();
   final key = index == 1
       ? 'mood'
       : index == 2
-          ? 'stress'
-          : index == 3
-              ? body
-              : index == 4
-                  ? 'steps'
-                  : 'recovery';
+      ? 'stress'
+      : index == 3
+      ? body
+      : index == 4
+      ? 'steps'
+      : 'recovery';
   if ((index == 3 && body != 'heart') || (index == 4 && days > 1)) {
     final daily = <String, Map<String, dynamic>>{};
     for (final e in samples) {
       daily['${e['day']}'] = e;
     }
     return daily.values
-        .map((e) => {
-              'time': e['time'],
-              'value': vitalDouble(
-                  e[key], key == 'height' ? vitalDouble(s['height']) : 0),
-              'note': index == 4 ? '${e['activity']}' : '${e['day']}'
-            })
+        .map(
+          (e) => {
+            'time': e['time'],
+            'value': vitalDouble(
+              e[key],
+              key == 'height' ? vitalDouble(s['height']) : 0,
+            ),
+            'note': index == 4 ? '${e['activity']}' : '${e['day']}',
+          },
+        )
         .toList();
   }
   return samples
-      .map((e) => {
-            'time': e['time'],
-            'value': vitalDouble(
-                e[key], key == 'height' ? vitalDouble(s['height']) : 0),
-            'note': index == 5
-                ? '${e['health']}'
-                : index == 2
-                    ? '${stressLevel(vitalDouble(e['stress']))} · ${e['activity']}'
-                    : '${e['activity']}'
-          })
+      .map(
+        (e) => {
+          'time': e['time'],
+          'value': vitalDouble(
+            e[key],
+            key == 'height' ? vitalDouble(s['height']) : 0,
+          ),
+          'note': index == 5
+              ? '${e['health']}'
+              : index == 2
+              ? '${stressLevel(vitalDouble(e['stress']))} · ${e['activity']}'
+              : '${e['activity']}',
+        },
+      )
       .toList();
 }
 
-/// Uses the regular card by default; only the Space shortcut opts in.
 class _VitalDataCard extends StatelessWidget {
   const _VitalDataCard({
     required this.child,
     this.appearanceTarget = 'card.metrics',
     this.padding = const EdgeInsets.all(16),
-    this.liquid = false,
+    this.liquid = true,
   });
 
   final Widget child;
@@ -205,7 +222,7 @@ class VitalMetricCard extends StatelessWidget {
     required this.data,
     required this.index,
     this.onTap,
-    this.liquid = false,
+    this.liquid = true,
     this.transitionId,
   });
   final Map<String, dynamic> data;
@@ -241,8 +258,9 @@ class VitalMetricCard extends StatelessWidget {
             ),
             const SizedBox(width: 7),
             Expanded(
-              child: Text(
+              child: WallpaperText(
                 vitalTitles[index],
+                enabled: liquid && theme.useLiquidGlass,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
@@ -256,8 +274,9 @@ class VitalMetricCard extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 9),
-        Text(
+        WallpaperText(
           metricValue(data, index),
+          enabled: liquid && theme.useLiquidGlass,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
@@ -278,8 +297,10 @@ class VitalMetricCard extends StatelessWidget {
             ),
           ),
         ),
-        Text(
+        WallpaperText(
           metricNote(data, index),
+          secondary: true,
+          enabled: liquid && theme.useLiquidGlass,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(fontSize: 10, height: 1.4, color: theme.textWeak),
@@ -320,14 +341,15 @@ class VitalMetricCard extends StatelessWidget {
 }
 
 class VitalChart extends StatefulWidget {
-  const VitalChart(
-      {super.key,
-      required this.points,
-      required this.color,
-      this.compact = false,
-      this.moodTrend = false,
-      this.stressTrend = false,
-      this.onSelected});
+  const VitalChart({
+    super.key,
+    required this.points,
+    required this.color,
+    this.compact = false,
+    this.moodTrend = false,
+    this.stressTrend = false,
+    this.onSelected,
+  });
   final List<Map<String, dynamic>> points;
   final Color color;
   final bool compact;
@@ -343,9 +365,10 @@ class _VitalChartState extends State<VitalChart> {
   void pick(Offset local, double width) {
     if (widget.points.isEmpty) return;
     if (width <= 0) return;
-    final i = (local.dx / width * (widget.points.length - 1))
-        .round()
-        .clamp(0, widget.points.length - 1);
+    final i = (local.dx / width * (widget.points.length - 1)).round().clamp(
+      0,
+      widget.points.length - 1,
+    );
     setState(() => selected = i);
     widget.onSelected?.call(widget.points[i]);
   }
@@ -355,30 +378,47 @@ class _VitalChartState extends State<VitalChart> {
     final theme = TideTheme.of(context);
     if (widget.points.isEmpty)
       return Center(
-          child: Text(widget.compact ? '记录积累中' : '第一条记录生成后，趋势会显示在这里',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                  color: theme.textFaint, fontSize: widget.compact ? 10 : 13)));
+        child: WallpaperText(
+          widget.compact ? '记录积累中' : '第一条记录生成后，趋势会显示在这里',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            color: theme.textWeak,
+            fontSize: widget.compact ? 10 : 13,
+          ),
+          secondary: true,
+        ),
+      );
     return LayoutBuilder(
-        builder: (context, c) => GestureDetector(
-            onTapDown: (d) => pick(d.localPosition, c.maxWidth),
-            onHorizontalDragUpdate: (d) => pick(d.localPosition, c.maxWidth),
-            child: CustomPaint(
-                size: Size(c.maxWidth, c.maxHeight),
-                painter: _VitalPainter(
-                    widget.points,
-                    widget.color,
-                    theme.textFaint,
-                    widget.compact,
-                    selected,
-                    widget.moodTrend,
-                    widget.stressTrend))));
+      builder: (context, c) => GestureDetector(
+        onTapDown: (d) => pick(d.localPosition, c.maxWidth),
+        onHorizontalDragUpdate: (d) => pick(d.localPosition, c.maxWidth),
+        child: CustomPaint(
+          size: Size(c.maxWidth, c.maxHeight),
+          painter: _VitalPainter(
+            widget.points,
+            widget.color,
+            theme.textFaint,
+            widget.compact,
+            selected,
+            widget.moodTrend,
+            widget.stressTrend,
+          ),
+        ),
+      ),
+    );
   }
 }
 
 class _VitalPainter extends CustomPainter {
-  _VitalPainter(this.points, this.color, this.ink, this.compact, this.selected,
-      this.moodTrend, this.stressTrend);
+  _VitalPainter(
+    this.points,
+    this.color,
+    this.ink,
+    this.compact,
+    this.selected,
+    this.moodTrend,
+    this.stressTrend,
+  );
   final List<Map<String, dynamic>> points;
   final Color color, ink;
   final bool compact, moodTrend, stressTrend;
@@ -387,8 +427,8 @@ class _VitalPainter extends CustomPainter {
   Color _colorAt(int index) => moodTrend
       ? moodTrendColor(vitalDouble(points[index]['value']))
       : stressTrend
-          ? stressTrendColor(vitalDouble(points[index]['value']))
-          : color;
+      ? stressTrendColor(vitalDouble(points[index]['value']))
+      : color;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -404,13 +444,12 @@ class _VitalPainter extends CustomPainter {
     low -= pad;
     high += pad;
     Offset p(int i) => Offset(
-          points.length == 1
-              ? size.width / 2
-              : i / (points.length - 1) * size.width,
-          top +
-              (1 - (values[i] - low) / (high - low)) *
-                  (size.height - top - bottom),
-        );
+      points.length == 1
+          ? size.width / 2
+          : i / (points.length - 1) * size.width,
+      top +
+          (1 - (values[i] - low) / (high - low)) * (size.height - top - bottom),
+    );
     final grid = Paint()
       ..color = ink.withValues(alpha: .15)
       ..strokeWidth = .7;
@@ -484,8 +523,10 @@ class _VitalPainter extends CustomPainter {
           ),
           textDirection: TextDirection.ltr,
         )..layout();
-        text.paint(canvas,
-            Offset(i == 0 ? 0 : size.width - text.width, size.height - 16));
+        text.paint(
+          canvas,
+          Offset(i == 0 ? 0 : size.width - text.width, size.height - 16),
+        );
       }
     }
   }
@@ -546,7 +587,7 @@ class _BotDataPageState extends State<BotDataPage> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
+                WallpaperText(
                   '数据说明',
                   style: TextStyle(
                     color: theme.textStrong,
@@ -555,7 +596,7 @@ class _BotDataPageState extends State<BotDataPage> {
                   ),
                 ),
                 const SizedBox(height: 6),
-                Text(
+                WallpaperText(
                   '点击或滑动曲线可以查看具体记录。\n\n'
                   '身高保持稳定，体重与体温每日更新，平均心率、心情、压力和步数每小时更新。',
                   style: TextStyle(
@@ -563,6 +604,7 @@ class _BotDataPageState extends State<BotDataPage> {
                     height: 1.5,
                     fontSize: 13,
                   ),
+                  secondary: true,
                 ),
               ],
             ),
@@ -595,7 +637,7 @@ class _BotDataPageState extends State<BotDataPage> {
                   Row(
                     children: [
                       Flexible(
-                        child: Text(
+                        child: WallpaperText(
                           '${widget.botName} 的生活轨迹',
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
@@ -615,7 +657,7 @@ class _BotDataPageState extends State<BotDataPage> {
                           },
                           icon: const Icon(Icons.error_outline_rounded),
                           iconSize: 20,
-                          color: theme.textWeak,
+                          color: theme.onGlassWeak,
                           constraints: const BoxConstraints(
                             minWidth: 44,
                             minHeight: 40,
@@ -625,10 +667,65 @@ class _BotDataPageState extends State<BotDataPage> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    '${data!['sleep'] is Map ? '正在休息' : '${data!['activity'] ?? '日常生活'}'} · 最近更新 ${vitalClock(vitalInt(data!['last_hour']) * 3600000)}',
-                    style: TextStyle(color: theme.textWeak, fontSize: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: WallpaperText(
+                          '${data!['sleep'] is Map ? '正在休息' : '${data!['activity'] ?? '日常生活'}'} · 最近更新 ${vitalClock(vitalInt(data!['last_hour']) * 3600000)}',
+                          style: TextStyle(
+                            color: theme.textWeak,
+                            fontSize: 12,
+                          ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          secondary: true,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      TideInkButton(
+                        haptic: true,
+                        borderRadius: BorderRadius.circular(20),
+                        onTap: () async {
+                          await Navigator.push<void>(
+                            context,
+                            MaterialPageRoute<void>(
+                              allowSnapshotting: false,
+                              builder: (_) => BotTodaySchedulePage(
+                                botId: widget.botId,
+                                botName: widget.botName,
+                              ),
+                            ),
+                          );
+                          if (mounted) await load();
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 12,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.today_rounded,
+                                size: 18,
+                                color: theme.onGlassStrong,
+                              ),
+                              const SizedBox(width: 7),
+                              WallpaperText(
+                                '日程日历',
+                                style: TextStyle(color: theme.textStrong),
+                              ),
+                              Icon(
+                                Icons.chevron_right_rounded,
+                                size: 18,
+                                color: theme.onGlassStrong,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 10),
                   GridView.builder(
@@ -732,11 +829,25 @@ class _VitalDetailPageState extends State<VitalDetailPage> {
     }
   }
 
-  Widget text(String value, {double size = 14, Color? color}) => Text(value,
+  Widget text(
+    String value, {
+    double size = 14,
+    Color? color,
+    bool secondary = false,
+  }) {
+    final theme = TideTheme.of(context);
+    return WallpaperText(
+      value,
+      enabled: color == null,
+      secondary: secondary,
       style: TextStyle(
-          fontSize: size,
-          color: color ?? TideTheme.of(context).textStrong,
-          height: 1.5));
+        fontSize: size,
+        color: color ?? (secondary ? theme.textWeak : theme.textStrong),
+        height: 1.5,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = TideTheme.of(context),
@@ -744,26 +855,28 @@ class _VitalDetailPageState extends State<VitalDetailPage> {
         color = i == 1
             ? moodTrendColor(vitalDouble(data?['mood'], 65))
             : i == 0
-                ? theme.primary
-                : i == 2
-                    ? stressTrendColor(vitalDouble(data?['stress'], 3))
-                    : vitalColors[i];
+            ? theme.primary
+            : i == 2
+            ? stressTrendColor(vitalDouble(data?['stress'], 3))
+            : vitalColors[i];
     if (data == null)
       return _VitalPage(
-              title: vitalTitles[i],
-              scroll: _scroll,
-              builder: (_) => Center(
-                  child: error == null
-                      ? const CircularProgressIndicator()
-                      : TextButton(
-                          onPressed: load, child: const Text('读取失败，点击重试'))));
+        title: vitalTitles[i],
+        scroll: _scroll,
+        builder: (_) => Center(
+          child: error == null
+              ? const CircularProgressIndicator()
+              : TextButton(onPressed: load, child: const Text('读取失败，点击重试')),
+        ),
+      );
     final points = metricPoints(data!, i, body: body, days: days);
     final samples = vitalList(data!['samples']);
     final clock = DateTime.now();
-    final since = (days == 1
-            ? DateTime(clock.year, clock.month, clock.day)
-            : clock.subtract(Duration(days: days)))
-        .millisecondsSinceEpoch;
+    final since =
+        (days == 1
+                ? DateTime(clock.year, clock.month, clock.day)
+                : clock.subtract(Duration(days: days)))
+            .millisecondsSinceEpoch;
     final recent = samples
         .where((e) => vitalInt(e['time']) >= since)
         .toList()
@@ -772,233 +885,289 @@ class _VitalDetailPageState extends State<VitalDetailPage> {
         .toList();
     final values = points.map((p) => vitalDouble(p['value'])).toList();
     return _VitalPage(
-            title: vitalTitles[i],
-            scroll: _scroll,
-            builder: (inset) => _VitalRefresh(
-                onRefresh: load,
-                controller: _scroll,
-                topInset: inset,
-                child: ListView(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 36),
+      title: vitalTitles[i],
+      scroll: _scroll,
+      builder: (inset) => _VitalRefresh(
+        onRefresh: load,
+        controller: _scroll,
+        topInset: inset,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 36),
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: .12),
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: Icon(
+                    i == 1
+                        ? moodTrendIcon(vitalDouble(data?['mood'], 65))
+                        : vitalIcons[i],
+                    color: color,
+                    size: 26,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(children: [
-                        Container(
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                                color: color.withValues(alpha: .12),
-                                borderRadius: BorderRadius.circular(18)),
-                            child: Icon(
-                                i == 1
-                                    ? moodTrendIcon(
-                                        vitalDouble(data?['mood'], 65))
-                                    : vitalIcons[i],
-                                color: color,
-                                size: 26)),
-                        const SizedBox(width: 12),
-                        Expanded(
-                            child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                              text('${widget.botName} · ${vitalTitles[i]}',
-                                  size: 12, color: theme.textWeak),
-                              text(metricValue(data!, i), size: 30)
-                            ]))
-                      ]),
-                      const SizedBox(height: 12),
-                      text(metricNote(data!, i),
-                          size: 13, color: theme.textWeak),
-                      const SizedBox(height: 18),
-                      Wrap(spacing: 8, runSpacing: 10, children: [
-                        for (final d in [1, 7, 30])
-                          _buildPeriodChip(
-                              theme, d == 1 ? '今天' : '近$d天', days == d, () {
-                            setState(() {
-                              days = d;
-                              selected = null;
-                            });
-                          })
-                      ]),
-                      if (i == 3)
-                        Padding(
-                            padding: const EdgeInsets.only(top: 14),
-                            child: Wrap(spacing: 8, runSpacing: 10, children: [
-                              for (final e in {
-                                'height': '身高',
-                                'weight': '体重',
-                                'temperature': '体温',
-                                'heart': '平均心率'
-                              }.entries)
-                                _buildPeriodChip(theme, e.value, body == e.key,
-                                    () {
-                                  setState(() {
-                                    body = e.key;
-                                    selected = null;
-                                  });
-                                })
-                            ])),
-                      const SizedBox(height: 14),
-                      _VitalDataCard(
-                          child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                            text('变化趋势', size: 16),
-                            if (i == 2) ...[
-                              const SizedBox(height: 10),
-                              Wrap(spacing: 12, runSpacing: 8, children: [
-                                for (final entry in stressRanges.entries)
-                                  Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(Icons.circle,
-                                            size: 8,
-                                            color: stressTrendColor(entry.key)),
-                                        const SizedBox(width: 4),
-                                        text(entry.value,
-                                            size: 11,
-                                            color: stressTrendColor(entry.key)),
-                                      ]),
-                              ]),
-                            ],
-                            if (i == 1) ...[
-                              const SizedBox(height: 10),
-                              Wrap(spacing: 12, runSpacing: 8, children: [
-                                for (final value in [20, 40, 55, 70, 90])
-                                  Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(moodTrendIcon(value),
-                                            size: 14,
-                                            color: moodTrendColor(value)),
-                                        const SizedBox(width: 4),
-                                        text(
-                                            BotVitalSignsService.instance
-                                                .moodName(value),
-                                            size: 11,
-                                            color: moodTrendColor(value)),
-                                      ]),
-                              ]),
-                            ],
-                            const SizedBox(height: 12),
-                            SizedBox(
-                                height: 190,
-                                child: VitalChart(
-                                    points: points,
-                                    color: color,
-                                    moodTrend: i == 1,
-                                    stressTrend: i == 2,
-                                    onSelected: (p) => setState(() {
-                                          selected = p;
-                                          if (i == 0) {
-                                            final matches = vitalList(
-                                                    data!['sleep_history'])
-                                                .where((e) =>
-                                                    e['end'] == p['time']);
-                                            if (matches.isNotEmpty)
-                                              sleep = matches.first;
-                                          }
-                                        }))),
-                            if (selected case final point?) ...[
-                              const SizedBox(height: 12),
+                      text(
+                        '${widget.botName} · ${vitalTitles[i]}',
+                        size: 12,
+                        secondary: true,
+                      ),
+                      text(metricValue(data!, i), size: 30),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            text(metricNote(data!, i), size: 13, secondary: true),
+            const SizedBox(height: 18),
+            Wrap(
+              spacing: 8,
+              runSpacing: 10,
+              children: [
+                for (final d in [1, 7, 30])
+                  _buildPeriodChip(
+                    theme,
+                    d == 1 ? '今天' : '近$d天',
+                    days == d,
+                    () {
+                      setState(() {
+                        days = d;
+                        selected = null;
+                      });
+                    },
+                  ),
+              ],
+            ),
+            if (i == 3)
+              Padding(
+                padding: const EdgeInsets.only(top: 14),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 10,
+                  children: [
+                    for (final e in {
+                      'height': '身高',
+                      'weight': '体重',
+                      'temperature': '体温',
+                      'heart': '平均心率',
+                    }.entries)
+                      _buildPeriodChip(theme, e.value, body == e.key, () {
+                        setState(() {
+                          body = e.key;
+                          selected = null;
+                        });
+                      }),
+                  ],
+                ),
+              ),
+            const SizedBox(height: 14),
+            _VitalDataCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  text('变化趋势', size: 16),
+                  if (i == 2) ...[
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 8,
+                      children: [
+                        for (final entry in stressRanges.entries)
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.circle,
+                                size: 8,
+                                color: stressTrendColor(entry.key),
+                              ),
+                              const SizedBox(width: 4),
                               text(
-                                  '${vitalDate(point['time'])} ${vitalClock(point['time'])} · ${vitalDouble(point['value']).toStringAsFixed(1)}\n${point['note'] ?? ''}',
-                                  size: 12,
-                                  color: theme.textWeak),
+                                entry.value,
+                                size: 11,
+                                color: stressTrendColor(entry.key),
+                              ),
                             ],
-                          ])),
-                      const SizedBox(height: 14),
-                      if (values.isNotEmpty)
-                        _VitalDataCard(
-                            child: Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceAround,
-                                children: [
-                              stat(
-                                  '平均',
-                                  (values.reduce((a, b) => a + b) /
-                                          values.length)
-                                      .toStringAsFixed(1)),
-                              stat('最高', values.reduce(max).toStringAsFixed(1)),
-                              stat('最低', values.reduce(min).toStringAsFixed(1))
-                            ])),
-                      if (i == 0) ...sleepContent(theme),
-                      if (i == 3) ...[
-                        const SizedBox(height: 16),
-                        _buildDisplayBodyCard(theme),
+                          ),
                       ],
-                      if (i == 5) ...[
-                        const SizedBox(height: 16),
-                        _VitalDataCard(
-                            child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                              text('当前状况', size: 16),
-                              const SizedBox(height: 8),
-                              text(data!['health'] == '健康'
-                                  ? '状态平稳，继续保持自己的生活节奏。'
-                                  : '${data!['illness']}，${data!['health']}。恢复进度 ${vitalDouble(data!['recovery']).round()}%。'),
-                              if (data!['health'] != '健康') ...[
-                                const SizedBox(height: 12),
-                                LinearProgressIndicator(
-                                    value: vitalDouble(data!['recovery']) / 100,
-                                    color: color)
-                              ]
-                            ]))
+                    ),
+                  ],
+                  if (i == 1) ...[
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 8,
+                      children: [
+                        for (final value in [20, 40, 55, 70, 90])
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                moodTrendIcon(value),
+                                size: 14,
+                                color: moodTrendColor(value),
+                              ),
+                              const SizedBox(width: 4),
+                              text(
+                                BotVitalSignsService.instance.moodName(value),
+                                size: 11,
+                                color: moodTrendColor(value),
+                              ),
+                            ],
+                          ),
                       ],
-                      if (i != 0) ...[
-                        const SizedBox(height: 22),
-                        text('记录明细', size: 18),
-                        const SizedBox(height: 10),
-                        if (recent.isEmpty)
-                          text('还没有历史记录。', color: theme.textWeak),
-                        for (final e in recent)
-                          Padding(
-                              padding: const EdgeInsets.only(bottom: 8),
-                              child: _VitalDataCard(
-                                  padding: const EdgeInsets.all(12),
-                                  child: Row(children: [
-                                    Expanded(
-                                        child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                          text(
-                                              '${vitalDate(e['time'])} ${vitalClock(e['time'])}',
-                                              size: 12),
-                                          text(
-                                              i == 2
-                                                  ? '${stressLevel(vitalDouble(e['stress']))} · ${e['activity'] ?? '日常生活'}'
-                                                  : '${e['activity'] ?? '日常生活'}',
-                                              size: 11,
-                                              color: i == 2
-                                                  ? stressTrendColor(
-                                                      vitalDouble(e['stress']))
-                                                  : theme.textWeak)
-                                        ])),
-                                    text(i == 1
-                                        ? '${BotVitalSignsService.instance.moodName(vitalDouble(e['mood']))} ${vitalDouble(e['mood']).round()}'
-                                        : i == 2
-                                            ? '${vitalDouble(e['stress']).toStringAsFixed(1)} / 10'
-                                            : i == 3
-                                                ? vitalDouble(e[body])
-                                                    .toStringAsFixed(1)
-                                                : i == 4
-                                                    ? '${e['steps']} 步'
-                                                    : '${e['health']}')
-                                  ])))
-                      ]
-                    ])));
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    height: 190,
+                    child: VitalChart(
+                      points: points,
+                      color: color,
+                      moodTrend: i == 1,
+                      stressTrend: i == 2,
+                      onSelected: (p) => setState(() {
+                        selected = p;
+                        if (i == 0) {
+                          final matches = vitalList(
+                            data!['sleep_history'],
+                          ).where((e) => e['end'] == p['time']);
+                          if (matches.isNotEmpty) sleep = matches.first;
+                        }
+                      }),
+                    ),
+                  ),
+                  if (selected case final point?) ...[
+                    const SizedBox(height: 12),
+                    text(
+                      '${vitalDate(point['time'])} ${vitalClock(point['time'])} · ${vitalDouble(point['value']).toStringAsFixed(1)}\n${point['note'] ?? ''}',
+                      size: 12,
+                      secondary: true,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            if (values.isNotEmpty)
+              _VitalDataCard(
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceAround,
+                  children: [
+                    stat(
+                      '平均',
+                      (values.reduce((a, b) => a + b) / values.length)
+                          .toStringAsFixed(1),
+                    ),
+                    stat('最高', values.reduce(max).toStringAsFixed(1)),
+                    stat('最低', values.reduce(min).toStringAsFixed(1)),
+                  ],
+                ),
+              ),
+            if (i == 0) ...sleepContent(theme),
+            if (i == 3) ...[
+              const SizedBox(height: 16),
+              _buildDisplayBodyCard(),
+            ],
+            if (i == 5) ...[
+              const SizedBox(height: 16),
+              _VitalDataCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    text('当前状况', size: 16),
+                    const SizedBox(height: 8),
+                    text(
+                      data!['health'] == '健康'
+                          ? '状态平稳，继续保持自己的生活节奏。'
+                          : '${data!['illness']}，${data!['health']}。恢复进度 ${vitalDouble(data!['recovery']).round()}%。',
+                    ),
+                    if (data!['health'] != '健康') ...[
+                      const SizedBox(height: 12),
+                      LinearProgressIndicator(
+                        value: vitalDouble(data!['recovery']) / 100,
+                        color: color,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+            if (i != 0) ...[
+              const SizedBox(height: 22),
+              text('记录明细', size: 18),
+              const SizedBox(height: 10),
+              if (recent.isEmpty) text('还没有历史记录。', secondary: true),
+              for (final e in recent)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: _VitalDataCard(
+                    padding: const EdgeInsets.all(12),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              text(
+                                '${vitalDate(e['time'])} ${vitalClock(e['time'])}',
+                                size: 12,
+                              ),
+                              text(
+                                i == 2
+                                    ? '${stressLevel(vitalDouble(e['stress']))} · ${e['activity'] ?? '日常生活'}'
+                                    : '${e['activity'] ?? '日常生活'}',
+                                size: 11,
+                                color: i == 2
+                                    ? stressTrendColor(vitalDouble(e['stress']))
+                                    : null,
+                              ),
+                            ],
+                          ),
+                        ),
+                        text(
+                          i == 1
+                              ? '${BotVitalSignsService.instance.moodName(vitalDouble(e['mood']))} ${vitalDouble(e['mood']).round()}'
+                              : i == 2
+                              ? '${vitalDouble(e['stress']).toStringAsFixed(1)} / 10'
+                              : i == 3
+                              ? vitalDouble(e[body]).toStringAsFixed(1)
+                              : i == 4
+                              ? '${e['steps']} 步'
+                              : '${e['health']}',
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ],
+        ),
+      ),
+    );
   }
 
-  Widget stat(String title, String value) => Column(children: [
-        text(value, size: 20),
-        text(title, size: 11, color: TideTheme.of(context).textWeak)
-      ]);
+  Widget stat(String title, String value) => Column(
+    children: [text(value, size: 20), text(title, size: 11, secondary: true)],
+  );
   Widget info(String name, String value) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Row(children: [
-        Expanded(child: text(name, color: TideTheme.of(context).textWeak)),
-        text(value)
-      ]));
+    padding: const EdgeInsets.symmetric(vertical: 8),
+    child: Row(
+      children: [
+        Expanded(child: text(name, secondary: true)),
+        text(value),
+      ],
+    ),
+  );
   List<Widget> sleepContent(TideTheme theme) {
     final sleeps = vitalList(data!['sleep_history']).reversed.toList();
     if (data!['sleep'] is Map)
@@ -1006,157 +1175,211 @@ class _VitalDetailPageState extends State<VitalDetailPage> {
     if (sleeps.isEmpty)
       return [
         const SizedBox(height: 18),
-        _VitalDataCard(child: text('今晚的睡眠结束后，会在这里展示睡眠时长、清醒时段与质量。'))
+        _VitalDataCard(child: text('今晚的睡眠结束后，会在这里展示睡眠时长、清醒时段与质量。')),
       ];
-    final current = sleeps.firstWhere((e) => e['start'] == sleep?['start'],
-        orElse: () => sleeps.first);
+    final current = sleeps.firstWhere(
+      (e) => e['start'] == sleep?['start'],
+      orElse: () => sleeps.first,
+    );
     final end = vitalInt(
-        current['end'],
-        min(DateTime.now().millisecondsSinceEpoch,
-            vitalInt(current['planned_end'])));
+      current['end'],
+      min(
+        DateTime.now().millisecondsSinceEpoch,
+        vitalInt(current['planned_end']),
+      ),
+    );
     final settled = settleSleep({...current, 'end': end});
     final segments = sleepSegments(current, until: end);
     return [
       const SizedBox(height: 18),
       text('睡眠时间线', size: 18),
       const SizedBox(height: 10),
-      Wrap(spacing: 8, runSpacing: 10, children: [
-        for (final e in sleeps.where((e) =>
-            vitalInt(e['end'], vitalInt(e['planned_end'])) >=
-            (days == 1
-                    ? DateTime(DateTime.now().year, DateTime.now().month,
-                        DateTime.now().day)
-                    : DateTime.now().subtract(Duration(days: days)))
-                .millisecondsSinceEpoch))
-          _buildPeriodChip(
-              theme, vitalDate(e['start']), current['start'] == e['start'], () {
-            setState(() => sleep = e);
-          })
-      ]),
+      Wrap(
+        spacing: 8,
+        runSpacing: 10,
+        children: [
+          for (final e in sleeps.where(
+            (e) =>
+                vitalInt(e['end'], vitalInt(e['planned_end'])) >=
+                (days == 1
+                        ? DateTime(
+                            DateTime.now().year,
+                            DateTime.now().month,
+                            DateTime.now().day,
+                          )
+                        : DateTime.now().subtract(Duration(days: days)))
+                    .millisecondsSinceEpoch,
+          ))
+            _buildPeriodChip(
+              theme,
+              vitalDate(e['start']),
+              current['start'] == e['start'],
+              () {
+                setState(() => sleep = e);
+              },
+            ),
+        ],
+      ),
       const SizedBox(height: 12),
       _VitalDataCard(
-          child: Column(children: [
-        info('入睡',
-            '${vitalDate(current['start'])} ${vitalClock(current['start'])}'),
-        info(current['end'] == null ? '预计起床' : '起床',
-            '${vitalDate(current['planned_end'])} ${vitalClock(current['planned_end'])}'),
-        info('实际睡眠', vitalDuration(vitalInt(settled['minutes']))),
-        info('清醒合计', vitalDuration(vitalInt(settled['awake_minutes']))),
-        info(current['end'] == null ? '质量' : '睡眠质量',
-            current['end'] == null ? '醒来后结算' : '${settled['quality']} / 100'),
-        const SizedBox(height: 10),
-        _buildSleepTimeline(theme, segments),
-        const SizedBox(height: 12),
-      ])),
+        child: Column(
+          children: [
+            info(
+              '入睡',
+              '${vitalDate(current['start'])} ${vitalClock(current['start'])}',
+            ),
+            info(
+              current['end'] == null ? '预计起床' : '起床',
+              '${vitalDate(current['planned_end'])} ${vitalClock(current['planned_end'])}',
+            ),
+            info('实际睡眠', vitalDuration(vitalInt(settled['minutes']))),
+            info('清醒合计', vitalDuration(vitalInt(settled['awake_minutes']))),
+            info(
+              current['end'] == null ? '质量' : '睡眠质量',
+              current['end'] == null ? '醒来后结算' : '${settled['quality']} / 100',
+            ),
+            const SizedBox(height: 10),
+            _buildSleepTimeline(theme, segments),
+            const SizedBox(height: 12),
+          ],
+        ),
+      ),
       const SizedBox(height: 16),
       for (final e in segments)
         Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: TideInkButton(
-                onTap: () => showSegment(e),
-                borderRadius: BorderRadius.circular(16),
-                child: _VitalDataCard(
-                    padding: const EdgeInsets.all(13),
-                    child: Row(children: [
-                      SleepStateMark(
-                          asleep: e['state'] == '睡眠',
-                          color: e['state'] == '睡眠'
-                              ? theme.primary
-                              : const Color(0xffc89e65)),
-                      const SizedBox(width: 10),
-                      Expanded(
-                          child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                            text(
-                                '${vitalClock(e['start'])} — ${vitalClock(e['end'])} · ${e['state']}',
-                                size: 13),
-                            text(
-                                '${e['reason']} · ${vitalDuration((vitalInt(e['end']) - vitalInt(e['start'])) ~/ 60000)}',
-                                size: 11,
-                                color: theme.textWeak)
-                          ])),
-                      Icon(Icons.chevron_right_rounded, color: theme.textFaint)
-                    ]))))
+          padding: const EdgeInsets.only(bottom: 8),
+          child: TideInkButton(
+            onTap: () => showSegment(e),
+            borderRadius: BorderRadius.circular(16),
+            child: _VitalDataCard(
+              padding: const EdgeInsets.all(13),
+              child: Row(
+                children: [
+                  SleepStateMark(
+                    asleep: e['state'] == '睡眠',
+                    color: e['state'] == '睡眠'
+                        ? theme.primary
+                        : const Color(0xffc89e65),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        text(
+                          '${vitalClock(e['start'])} — ${vitalClock(e['end'])} · ${e['state']}',
+                          size: 13,
+                        ),
+                        text(
+                          '${e['reason']} · ${vitalDuration((vitalInt(e['end']) - vitalInt(e['start'])) ~/ 60000)}',
+                          size: 11,
+                          secondary: true,
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(Icons.chevron_right_rounded, color: theme.onGlassFaint),
+                ],
+              ),
+            ),
+          ),
+        ),
     ];
   }
 
   Widget _buildPeriodChip(
-          TideTheme theme, String label, bool selected, VoidCallback onTap) =>
-      BouncyTap(
-          onTap: onTap,
-          child: AnimatedContainer(
-              duration: const Duration(milliseconds: 200),
-              curve: Curves.easeOut,
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(20),
-                color: selected
-                    ? theme.primary
-                    : theme.surface.withValues(alpha: 0.9),
-                boxShadow: selected
-                    ? [
-                        BoxShadow(
-                            color: theme.primary.withValues(alpha: 0.3),
-                            blurRadius: 12,
-                            offset: const Offset(0, 4))
-                      ]
-                    : [
-                        BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.08),
-                            blurRadius: 8,
-                            offset: const Offset(0, 2))
-                      ],
-              ),
-              child: Text(label,
-                  style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                      color: selected ? Colors.white : theme.textStrong))));
+    TideTheme theme,
+    String label,
+    bool selected,
+    VoidCallback onTap,
+  ) => BouncyTap(
+    onTap: onTap,
+    child: AnimatedContainer(
+      duration: const Duration(milliseconds: 200),
+      curve: Curves.easeOut,
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        color: selected ? theme.primary : theme.surface.withValues(alpha: 0.9),
+        boxShadow: selected
+            ? [
+                BoxShadow(
+                  color: theme.primary.withValues(alpha: 0.3),
+                  blurRadius: 12,
+                  offset: const Offset(0, 4),
+                ),
+              ]
+            : [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.08),
+                  blurRadius: 8,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 13,
+          fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+          color: selected ? Colors.white : theme.textStrong,
+        ),
+      ),
+    ),
+  );
 
-  Widget _bodyReadOnly(TideTheme theme) => _VitalDataCard(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
+  Widget _bodyReadOnly({bool bare = false}) {
+    final content = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
         info('身高', '${vitalDouble(data!['height']).toStringAsFixed(1)} cm'),
         info('体重', '${vitalDouble(data!['weight']).toStringAsFixed(1)} kg'),
         info(
-            '体温', '${vitalDouble(data!['temperature']).toStringAsFixed(1)} °C'),
+          '体温',
+          '${vitalDouble(data!['temperature']).toStringAsFixed(1)} °C',
+        ),
         info('平均心率', '${vitalInt(data!['heart'], 60)} 次/分'),
-      ]));
+      ],
+    );
+    return bare
+        ? Padding(padding: const EdgeInsets.all(16), child: content)
+        : _VitalDataCard(child: content);
+  }
 
-  Widget _buildDisplayBodyCard(TideTheme theme) => GestureDetector(
-      onLongPressDown: (_) => setState(() => _bodyLifted = true),
-      onLongPressCancel: () => setState(() => _bodyLifted = false),
-      onLongPress: _showBodyEditor,
-      child: AnimatedScale(
+  Widget _buildDisplayBodyCard() => GestureDetector(
+    onLongPressDown: (_) => setState(() => _bodyLifted = true),
+    onLongPressCancel: () => setState(() => _bodyLifted = false),
+    onLongPress: _showBodyEditor,
+    child: AnimatedScale(
+      duration: const Duration(milliseconds: 480),
+      curve: Curves.easeOutCubic,
+      scale: _bodyLifted ? 1.025 : 1,
+      child: AnimatedSlide(
         duration: const Duration(milliseconds: 480),
         curve: Curves.easeOutCubic,
-        scale: _bodyLifted ? 1.025 : 1,
-        child: AnimatedSlide(
-          duration: const Duration(milliseconds: 480),
-          curve: Curves.easeOutCubic,
-          offset: _bodyLifted ? const Offset(0, -.025) : Offset.zero,
-          child: Opacity(
-            opacity: _bodyEditing ? 0 : 1,
-            child: AnimatedContainer(
-              key: _bodyCardKey,
-              duration: const Duration(milliseconds: 480),
-              curve: Curves.easeOutCubic,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(24),
-                boxShadow: [
-                  BoxShadow(
-                    color:
-                        Colors.black.withValues(alpha: _bodyLifted ? .10 : 0),
-                    blurRadius: _bodyLifted ? 28 : 0,
-                    offset: Offset(0, _bodyLifted ? 14 : 0),
-                  )
-                ],
-              ),
-              child: _bodyReadOnly(theme),
+        offset: _bodyLifted ? const Offset(0, -.025) : Offset.zero,
+        child: Opacity(
+          opacity: _bodyEditing ? 0 : 1,
+          child: AnimatedContainer(
+            key: _bodyCardKey,
+            duration: const Duration(milliseconds: 480),
+            curve: Curves.easeOutCubic,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(24),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: _bodyLifted ? .10 : 0),
+                  blurRadius: _bodyLifted ? 28 : 0,
+                  offset: Offset(0, _bodyLifted ? 14 : 0),
+                ),
+              ],
             ),
+            child: _bodyReadOnly(),
           ),
         ),
-      ));
+      ),
+    ),
+  );
 
   Future<void> _showBodyEditor() async {
     if (_bodyEditing) return;
@@ -1165,10 +1388,12 @@ class _VitalDetailPageState extends State<VitalDetailPage> {
     final origin = box.localToGlobal(Offset.zero) & box.size;
     _heightCtrl.text = vitalDouble(data!['height']).toStringAsFixed(1);
     _weightCtrl.text = vitalDouble(data!['weight']).toStringAsFixed(1);
-    _temperatureCtrl.text =
-        vitalDouble(data!['temperature']).toStringAsFixed(1);
+    _temperatureCtrl.text = vitalDouble(
+      data!['temperature'],
+    ).toStringAsFixed(1);
     _heartCtrl.text = '${vitalInt(data!['heart'], 60)}';
-    final preview = _bodyReadOnly(TideTheme.of(context));
+    final glass = TideCardLens.enabledOf(context);
+    final preview = _bodyReadOnly(bare: glass);
     setState(() {
       _bodyEditing = true;
       _bodyLifted = false;
@@ -1184,42 +1409,61 @@ class _VitalDetailPageState extends State<VitalDetailPage> {
           builder: (dialogContext, refresh) => Material(
             color: Colors.transparent,
             child: _buildEditableBodyCard(
-                TideTheme.of(dialogContext), dialogContext, refresh),
+              TideTheme.of(dialogContext),
+              dialogContext,
+              refresh,
+            ),
           ),
         ),
         transitionBuilder: (dialogContext, animation, _, child) {
           final media = MediaQuery.of(dialogContext);
           final top = media.padding.top + 20;
           final available = max(
-              0.0,
-              media.size.height -
-                  top -
-                  max(media.viewInsets.bottom, media.padding.bottom) -
-                  20);
+            0.0,
+            media.size.height -
+                top -
+                max(media.viewInsets.bottom, media.padding.bottom) -
+                20,
+          );
           final height = min(390.0 * media.textScaler.scale(1), available);
           final width = min(media.size.width - 32, 440.0);
-          final target = Rect.fromLTWH((media.size.width - width) / 2,
-              top + (available - height) / 2, width, height);
-          final progress =
-              Curves.easeInOutCubicEmphasized.transform(animation.value);
+          final target = Rect.fromLTWH(
+            (media.size.width - width) / 2,
+            top + (available - height) / 2,
+            width,
+            height,
+          );
+          final progress = Curves.easeInOutCubicEmphasized.transform(
+            animation.value,
+          );
           final rect = Rect.lerp(origin, target, progress)!;
-          return Stack(children: [
-            Positioned.fromRect(
-              rect: rect,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(24),
-                child: SingleChildScrollView(
-                  child: Stack(children: [
-                    Opacity(opacity: 1 - progress, child: preview),
-                    Opacity(
-                        opacity: progress,
-                        child: IgnorePointer(
-                            ignoring: progress < .95, child: child)),
-                  ]),
+          return Stack(
+            children: [
+              Positioned.fromRect(
+                rect: rect,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(24),
+                  child: _bodyEditorTransition(
+                    glass,
+                    SingleChildScrollView(
+                      child: Stack(
+                        children: [
+                          Opacity(opacity: 1 - progress, child: preview),
+                          Opacity(
+                            opacity: progress,
+                            child: IgnorePointer(
+                              ignoring: progress < .95,
+                              child: child,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
               ),
-            ),
-          ]);
+            ],
+          );
         },
       );
     } finally {
@@ -1230,6 +1474,9 @@ class _VitalDetailPageState extends State<VitalDetailPage> {
         });
     }
   }
+
+  Widget _bodyEditorTransition(bool glass, Widget child) =>
+      glass ? TideCardLens(radius: 24, child: child) : child;
 
   Widget _buildEditableBodyCard(
     TideTheme theme,
@@ -1244,95 +1491,115 @@ class _VitalDetailPageState extends State<VitalDetailPage> {
           children: [
             Expanded(child: text('身体指标', size: 18)),
             IconButton(
-                tooltip: '取消',
-                onPressed:
-                    _savingBody ? null : () => Navigator.pop(dialogContext),
-                icon:
-                    Icon(Icons.close_rounded, size: 20, color: theme.textWeak)),
-          ]),
-          _editField('身高', _heightCtrl, 'cm'),
-          _editField('体重', _weightCtrl, 'kg'),
-          _editField('体温', _temperatureCtrl, '°C'),
-          _editField('平均心率', _heartCtrl, '次/分'),
-          const SizedBox(height: 12),
-          SizedBox(
-              width: double.infinity,
-              child: TideDialogs.glassButton(_savingBody ? '保存中…' : '保存',
-                  color: theme.primary, onTap: () async {
-                if (_savingBody) return;
-                final h = double.tryParse(_heightCtrl.text);
-                final w = double.tryParse(_weightCtrl.text);
-                final t = double.tryParse(_temperatureCtrl.text);
-                final hr = int.tryParse(_heartCtrl.text);
-                if (h == null ||
-                    !h.isFinite ||
-                    h <= 0 ||
-                    w == null ||
-                    !w.isFinite ||
-                    w <= 0 ||
-                    t == null ||
-                    !t.isFinite ||
-                    t < 30 ||
-                    t > 45 ||
-                    hr == null ||
-                    hr < 40 ||
-                    hr > 135) {
-                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                      content:
-                          Text('请输入有效的身体指标，平均心率范围为 40–135，低于50时会在三小时内回升')));
-                  return;
-                }
-                refresh(() => _savingBody = true);
-                try {
-                  await BotVitalSignsService.instance.updateBodyMetrics(
-                      widget.botId,
-                      height: h,
-                      weight: w,
-                      temperature: t,
-                      heart: hr);
-                  await load();
-                  if (dialogContext.mounted) Navigator.pop(dialogContext);
-                } catch (_) {
-                  if (dialogContext.mounted) refresh(() => _savingBody = false);
-                  if (mounted)
-                    ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('保存失败，请稍后重试')));
-                }
-              })),
-        ]),
-      );
+              tooltip: '取消',
+              onPressed: _savingBody
+                  ? null
+                  : () => Navigator.pop(dialogContext),
+              icon: Icon(Icons.close_rounded, size: 20, color: theme.textWeak),
+            ),
+          ],
+        ),
+        _editField('身高', _heightCtrl, 'cm'),
+        _editField('体重', _weightCtrl, 'kg'),
+        _editField('体温', _temperatureCtrl, '°C'),
+        _editField('平均心率', _heartCtrl, '次/分'),
+        const SizedBox(height: 12),
+        SizedBox(
+          width: double.infinity,
+          child: TideDialogs.glassButton(
+            _savingBody ? '保存中…' : '保存',
+            color: theme.primary,
+            onTap: () async {
+              if (_savingBody) return;
+              final h = double.tryParse(_heightCtrl.text);
+              final w = double.tryParse(_weightCtrl.text);
+              final t = double.tryParse(_temperatureCtrl.text);
+              final hr = int.tryParse(_heartCtrl.text);
+              if (h == null ||
+                  !h.isFinite ||
+                  h <= 0 ||
+                  w == null ||
+                  !w.isFinite ||
+                  w <= 0 ||
+                  t == null ||
+                  !t.isFinite ||
+                  t < 30 ||
+                  t > 45 ||
+                  hr == null ||
+                  hr < 40 ||
+                  hr > 135) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('请输入有效的身体指标，平均心率范围为 40–135，低于50时会在三小时内回升'),
+                  ),
+                );
+                return;
+              }
+              refresh(() => _savingBody = true);
+              try {
+                await BotVitalSignsService.instance.updateBodyMetrics(
+                  widget.botId,
+                  height: h,
+                  weight: w,
+                  temperature: t,
+                  heart: hr,
+                );
+                await load();
+                if (dialogContext.mounted) Navigator.pop(dialogContext);
+              } catch (_) {
+                if (dialogContext.mounted) refresh(() => _savingBody = false);
+                if (mounted)
+                  ScaffoldMessenger.of(
+                    context,
+                  ).showSnackBar(const SnackBar(content: Text('保存失败，请稍后重试')));
+              }
+            },
+          ),
+        ),
+      ],
+    ),
+  );
   Widget _editField(String label, TextEditingController ctrl, String unit) {
     final theme = TideTheme.of(context);
     return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        child: Row(children: [
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        children: [
           Expanded(child: text(label, color: theme.textWeak)),
           SizedBox(
-              width: 80,
-              child: TextField(
-                  contextMenuBuilder: androidTextContextMenu,
-                  controller: ctrl,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  textAlign: TextAlign.right,
-                  style: TextStyle(fontSize: 14, color: theme.textStrong),
-                  decoration: const InputDecoration(
-                      isDense: true, border: InputBorder.none))),
-          text(' $unit', size: 14)
-        ]));
+            width: 80,
+            child: TextField(
+              contextMenuBuilder: androidTextContextMenu,
+              controller: ctrl,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              textAlign: TextAlign.right,
+              style: TextStyle(fontSize: 14, color: theme.textStrong),
+              decoration: const InputDecoration(
+                isDense: true,
+                border: InputBorder.none,
+              ),
+            ),
+          ),
+          text(' $unit', size: 14),
+        ],
+      ),
+    );
   }
 
   void showSegment(Map<String, dynamic> e) => showTideDialog<void>(
-      context: context,
-      builder: (dialogContext) {
-        final theme = TideTheme.of(dialogContext);
-        final asleep = e['state'] == '睡眠';
-        final color = asleep ? theme.primary : const Color(0xffedb66f);
-        return TideDialogSurface(
-          child: TideDialogs.glassContent(
-            context: dialogContext,
-            children: [
-              Row(children: [
+    context: context,
+    builder: (dialogContext) {
+      final theme = TideTheme.of(dialogContext);
+      final asleep = e['state'] == '睡眠';
+      final color = asleep ? theme.primary : const Color(0xffedb66f);
+      return TideDialogSurface(
+        child: TideDialogs.glassContent(
+          context: dialogContext,
+          children: [
+            Row(
+              children: [
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
@@ -1343,36 +1610,51 @@ class _VitalDetailPageState extends State<VitalDetailPage> {
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                    child: Text('${e['state']}',
-                        style: TextStyle(
-                            color: theme.textStrong,
-                            fontSize: 22,
-                            fontWeight: FontWeight.w700))),
-              ]),
-              const SizedBox(height: 14),
-              Text('${e['reason'] ?? ''}',
-                  style: TextStyle(color: theme.textWeak, height: 1.5)),
-              const SizedBox(height: 12),
-              info('开始', '${vitalDate(e['start'])} ${vitalClock(e['start'])}'),
-              info('结束', '${vitalDate(e['end'])} ${vitalClock(e['end'])}'),
-              info(
-                  '持续时间',
-                  vitalDuration(
-                      (vitalInt(e['end']) - vitalInt(e['start'])) ~/ 60000)),
-              const SizedBox(height: 18),
-              SizedBox(
-                  width: double.infinity,
-                  child: TideDialogs.glassButton('完成',
-                      color: theme.primary,
-                      onTap: () => Navigator.pop(dialogContext))),
-            ],
-          ),
-        );
-      });
+                  child: WallpaperText(
+                    '${e['state']}',
+                    style: TextStyle(
+                      color: theme.textStrong,
+                      fontSize: 22,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            WallpaperText(
+              '${e['reason'] ?? ''}',
+              style: TextStyle(color: theme.textWeak, height: 1.5),
+              secondary: true,
+            ),
+            const SizedBox(height: 12),
+            info('开始', '${vitalDate(e['start'])} ${vitalClock(e['start'])}'),
+            info('结束', '${vitalDate(e['end'])} ${vitalClock(e['end'])}'),
+            info(
+              '持续时间',
+              vitalDuration(
+                (vitalInt(e['end']) - vitalInt(e['start'])) ~/ 60000,
+              ),
+            ),
+            const SizedBox(height: 18),
+            SizedBox(
+              width: double.infinity,
+              child: TideDialogs.glassButton(
+                '完成',
+                color: theme.primary,
+                onTap: () => Navigator.pop(dialogContext),
+              ),
+            ),
+          ],
+        ),
+      );
+    },
+  );
 
   Widget _buildSleepTimeline(
-          TideTheme theme, List<Map<String, dynamic>> segments) =>
-      SleepTimeline(segments: segments, onSelect: showSegment);
+    TideTheme theme,
+    List<Map<String, dynamic>> segments,
+  ) => SleepTimeline(segments: segments, onSelect: showSegment);
 }
 
 class _VitalPage extends StatelessWidget {
@@ -1428,8 +1710,9 @@ class _VitalRefresh extends StatelessWidget {
     final theme = TideTheme.of(context);
     return CustomScrollView(
       controller: topInset > 0 ? controller : null,
-      physics:
-          const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+      physics: const BouncingScrollPhysics(
+        parent: AlwaysScrollableScrollPhysics(),
+      ),
       slivers: [
         if (topInset > 0) SliverToBoxAdapter(child: SizedBox(height: topInset)),
         CupertinoSliverRefreshControl(
@@ -1437,7 +1720,8 @@ class _VitalRefresh extends StatelessWidget {
           refreshTriggerPullDistance: 90,
           refreshIndicatorExtent: 58,
           builder: (context, mode, pulled, trigger, extent) {
-            final active = mode == RefreshIndicatorMode.armed ||
+            final active =
+                mode == RefreshIndicatorMode.armed ||
                 mode == RefreshIndicatorMode.refresh;
             final done = mode == RefreshIndicatorMode.done;
             final progress = (pulled / trigger).clamp(0.0, 1.0);
@@ -1451,38 +1735,50 @@ class _VitalRefresh extends StatelessWidget {
                     opacity: (pulled / extent).clamp(0.0, 1.0),
                     child: Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 16, vertical: 9),
+                        horizontal: 16,
+                        vertical: 9,
+                      ),
                       decoration: BoxDecoration(
                         color: theme.surfaceVariant,
                         borderRadius: BorderRadius.circular(24),
                       ),
-                      child: Row(mainAxisSize: MainAxisSize.min, children: [
-                        if (active)
-                          CupertinoActivityIndicator(
-                              radius: 8, color: theme.primary)
-                        else
-                          Transform.rotate(
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (active)
+                            CupertinoActivityIndicator(
+                              radius: 8,
+                              color: theme.primary,
+                            )
+                          else
+                            Transform.rotate(
                               angle: done ? 0 : progress * pi,
                               child: Icon(
-                                  done
-                                      ? Icons.check_rounded
-                                      : Icons.arrow_downward_rounded,
-                                  size: 17,
-                                  color: theme.primary)),
-                        const SizedBox(width: 9),
-                        Text(
+                                done
+                                    ? Icons.check_rounded
+                                    : Icons.arrow_downward_rounded,
+                                size: 17,
+                                color: theme.primary,
+                              ),
+                            ),
+                          const SizedBox(width: 9),
+                          WallpaperText(
                             done
                                 ? '已更新'
                                 : active
-                                    ? '正在更新'
-                                    : progress >= 1
-                                        ? '松开刷新'
-                                        : '下拉更新',
+                                ? '正在更新'
+                                : progress >= 1
+                                ? '松开刷新'
+                                : '下拉更新',
                             style: TextStyle(
-                                color: theme.textWeak,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500)),
-                      ]),
+                              color: theme.textWeak,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                            ),
+                            secondary: true,
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),

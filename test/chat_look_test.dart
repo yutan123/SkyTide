@@ -9,8 +9,12 @@ import 'package:skytide/db.dart';
 import 'package:skytide/interface_theme_page.dart';
 import 'package:skytide/link_preview_cards.dart';
 import 'package:skytide/theme.dart';
+import 'package:skytide/tide_glass_controls.dart';
 import 'package:skytide/tide_glass_island.dart';
+import 'package:skytide/tide_glass_tuning.dart';
+import 'package:skytide/tide_live_glass.dart';
 import 'package:skytide/tide_liquid_glass.dart';
+import 'package:skytide/tide_satin_glass.dart';
 import 'package:skytide/ui_components.dart';
 
 import 'support/sqlite_bridge.dart';
@@ -26,6 +30,112 @@ class _NoGlassTheme extends TideTheme {
 }
 
 void main() {
+  test('part glass settings survive JSON, clamp, and reset independently', () {
+    final look = ChatLook.decode(
+      '{"bubble.material":"liquid","bubble.glass":{"blur":99,"thickness":0,'
+      '"refraction":"bad","highlight":-1},"voice.glass":{"blur":2},'
+      '"image.glass":{"blur":4}}',
+    );
+    expect(look.glassTuning(ChatLookPart.bubble)?.toJson(), {
+      'blur': 5,
+      'thickness': .4,
+      'refraction': 1,
+      'highlight': 0,
+    });
+    expect(look.glassTuning(ChatLookPart.voice)?.blur, 2);
+    expect(look.glassTuning(ChatLookPart.image), isNull);
+    expect(look.glassTuning(ChatLookPart.header), isNull);
+    expect(ChatLook.decode(look.encode()).encode(), look.encode());
+    final reset = look.resetPart(ChatLookPart.bubble);
+    expect(reset.glassTuning(ChatLookPart.bubble), isNull);
+    expect(reset.glassTuning(ChatLookPart.voice)?.blur, 2);
+    expect(
+      look
+          .withMaterial(ChatLookPart.bubble, ChatLookMaterial.inherit)
+          .affects(ChatLookPart.bubble),
+      isFalse,
+    );
+  });
+
+  testWidgets('liquid controls work independently on every supported part', (
+    tester,
+  ) async {
+    final theme = TideTheme();
+    theme.configureBackgroundPreview(
+      theme,
+      path: '',
+      opacity: .42,
+      enableLiquidGlass: true,
+      glassTuning: const TideGlassTuning(blur: 2),
+    );
+    await tester.pumpWidget(_app(theme, const ChatLookPage()));
+    final preview = find.byKey(const ValueKey('chat-look-preview'));
+    final lenses = find.descendant(
+      of: preview,
+      matching: find.byType(TideLiveGlass),
+    );
+    final controls = find.byType(TideGlassControls);
+    final blur = find.descendant(
+      of: controls,
+      matching: find.byKey(const ValueKey('模糊')),
+    );
+    final categoryList = find.byKey(const ValueKey('chat-look-categories'));
+    final carousel = find.descendant(
+      of: categoryList,
+      matching: find.byType(Scrollable),
+    );
+
+    Future<void> tap(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.pumpAndSettle();
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    final parts = ChatLookPart.values.where((part) => part.supportsMaterial);
+    for (final (index, part) in parts.indexed) {
+      final option = find.descendant(
+        of: categoryList,
+        matching: find.byKey(ValueKey(part)),
+      );
+      if (option.evaluate().isEmpty) {
+        await tester.scrollUntilVisible(option, 100, scrollable: carousel);
+      }
+      await Scrollable.ensureVisible(tester.element(option), alignment: .5);
+      await tester.pumpAndSettle();
+      await tap(option);
+      expect(controls, findsNothing, reason: part.name);
+      await tap(find.text('液态玻璃'));
+      expect(tester.widget<Slider>(blur).value, 2);
+      final value = 2.5 + index * .25;
+      tester.widget<Slider>(blur).onChanged!(value);
+      await tester.pump();
+      expect(tester.widget<Slider>(blur).value, value);
+      expect(
+        tester
+            .widgetList<TideLiveGlass>(lenses)
+            .map((lens) => lens.settings.blur),
+        contains(closeTo(.6 * value, .0001)),
+        reason: part.name,
+      );
+      await tap(find.text('实色'));
+      expect(controls, findsNothing);
+      await tap(find.text('液态玻璃'));
+      expect(tester.widget<Slider>(blur).value, value);
+      if (part == ChatLookPart.composer) {
+        await tap(find.text('跟随全局玻璃效果'));
+        expect(tester.widget<Slider>(blur).value, 2);
+        expect(
+          tester
+              .widgetList<TideLiveGlass>(lenses)
+              .map((lens) => lens.settings.blur),
+          contains(closeTo(1.2, .0001)),
+        );
+      }
+    }
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'global disable keeps explicit liquid appearance saved but renders solid surfaces',
     (tester) async {
@@ -43,7 +153,8 @@ void main() {
           ),
         ),
       );
-      expect(theme.useDockLiquidGlass, isFalse);
+      expect(theme.enableLiquidGlass, isFalse);
+      expect(theme.useDockLiquidGlass, isTrue);
       expect(
         theme.chatLook.material(ChatLookPart.bubble),
         ChatLookMaterial.liquid,
@@ -131,11 +242,13 @@ void main() {
           .withMetric(ChatLookMetric.textSize, 90)
           .withMetric(ChatLookMetric.videoScale, 120)
           .withColor(ChatLookColor.outgoing, const Color(0xFF123456))
+          .withMaterial(ChatLookPart.bubble, ChatLookMaterial.satin)
           .withMaterial(ChatLookPart.image, ChatLookMaterial.liquid)
           .withStyle(ChatLookPart.image, ChatLookStyle.fit)
           .withBold(true);
       final loaded = ChatLook.decode(look.encode());
       expect(loaded.encode(), look.encode());
+      expect(loaded.material(ChatLookPart.bubble), ChatLookMaterial.satin);
       expect(loaded.size(ChatLookMetric.textSize), 28);
       expect(loaded.metric(ChatLookMetric.cardRadius), isNull);
       expect(loaded.size(ChatLookMetric.cardRadius, 14), 14);
@@ -357,10 +470,23 @@ void main() {
             ChatLookMaterial.inherit => .74,
             ChatLookMaterial.solid => 1,
             ChatLookMaterial.frost => .46,
+            ChatLookMaterial.satin => 0,
             ChatLookMaterial.liquid => 0,
           }, .001),
         );
         expect(fill.border, isNotNull);
+        final satin = find.descendant(
+          of: surface,
+          matching: find.byType(TideSatinGlassBackdrop),
+        );
+        if (material == ChatLookMaterial.satin) {
+          expect(
+            tester.widget<TideSatinGlassBackdrop>(satin).radius,
+            BorderRadius.circular(13),
+          );
+        } else {
+          expect(satin, findsNothing);
+        }
         if (material == ChatLookMaterial.liquid) {
           expect(tester.widget<TideLiquidGlass>(lens).radius, 13);
         } else {

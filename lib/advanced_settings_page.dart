@@ -1,11 +1,6 @@
-import 'tide_glass_island.dart';
-import 'android_selection_menu.dart';
 import 'package:flutter/material.dart';
-
-import 'tide_button_feedback.dart';
-
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app_log_service.dart';
 import 'db.dart';
@@ -13,6 +8,9 @@ import 'device_capability_service.dart';
 import 'global_notice.dart';
 import 'log_session_detail_page.dart';
 import 'theme.dart';
+import 'tide_button_feedback.dart';
+import 'tide_glass_island.dart';
+import 'tide_settings_group.dart';
 import 'ui_components.dart';
 
 class AdvancedSettingsPage extends StatefulWidget {
@@ -28,7 +26,6 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
   bool _videoCompression = true;
   bool _haptics = false;
   bool _extraContext = false;
-  List<Map<String, dynamic>> _bots = const [];
   String? _boundContextBotName;
 
   @override
@@ -40,19 +37,19 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
   Future<void> _load() async {
     await TideHaptics.load();
     final prefs = await SharedPreferences.getInstance();
-    final capability = DeviceCapabilityService.instance;
-    final bots = await DBManager().getAllBots();
     final db = DBManager();
-    final boundId = await capability.boundBot(
+    final id = await DeviceCapabilityService.instance.boundBot(
       DeviceCapabilityService.contextFeature,
     );
-    final boundBot = bots.cast<Map<String, dynamic>>().firstWhere(
-      (item) => item['id']?.toString() == boundId,
-      orElse: () => const {},
-    );
-    final boundBotName = boundId == null || boundId.isEmpty
-        ? null
-        : boundBot['name']?.toString() ?? boundId;
+    String? boundContextBotName;
+    if (id != null && id.isNotEmpty) {
+      final bots = await db.getAllBots();
+      final bot = bots.firstWhere(
+        (item) => item['id']?.toString() == id,
+        orElse: () => const {},
+      );
+      boundContextBotName = bot['name']?.toString() ?? id;
+    }
     final audioCompression =
         await db.getKV('audio_compression_enabled') != 'false';
     final videoCompression =
@@ -66,8 +63,7 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
         _videoCompression = videoCompression;
         _haptics = prefs.getBool('tide_haptics_enabled') ?? true;
         _extraContext = prefs.getBool('extra_context_enabled') ?? false;
-        _bots = bots.cast<Map<String, dynamic>>();
-        _boundContextBotName = boundBotName;
+        _boundContextBotName = boundContextBotName;
       });
     }
   }
@@ -122,7 +118,7 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
             const ListTile(title: Text('选择可使用此能力的机器人')),
             for (final bot in bots)
               ListTile(
-                title: Text(_botPickerLabel(bot)),
+                title: Text(_botPickerLabel(bot, bots)),
                 onTap: () => Navigator.pop(context, bot['id']?.toString()),
               ).withTidePress,
           ],
@@ -145,27 +141,12 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
   ) async {
     final existing = await DeviceCapabilityService.instance.whitelist(feature);
     final values = <String>{...defaults, ...existing};
-    final labels = feature == DeviceCapabilityService.contextFeature
-        ? const {
-            'battery': '电量',
-            'location': '位置（用于当地天气等按需信息）',
-            'notifications': '最近通知内容',
-            'app_usage': '应用使用时长',
-          }
-        : const {
-            'back': '返回',
-            'home': '回到桌面',
-            'recents': '打开最近任务',
-            'notifications': '展开通知栏',
-            'click': '按坐标点击',
-            'click_selector': '按文字、描述或资源 ID 点击',
-            'input': '向当前输入框填入文字',
-            'scroll_up': '向上滚动',
-            'scroll_down': '向下滚动',
-            'open_app': '打开应用',
-            'close_app': '关闭应用后台进程',
-            'jump_skytide': '跳转 SkyTide',
-          };
+    const labels = {
+      'battery': '电量',
+      'location': '位置（用于当地天气等按需信息）',
+      'notifications': '最近通知内容',
+      'app_usage': '应用使用时长',
+    };
     values.removeWhere((value) => !labels.containsKey(value));
     values.addAll(defaults);
     if (!mounted) return null;
@@ -234,7 +215,7 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
             for (final bot in bots)
               ListTile(
                 selected: bot['id']?.toString() == currentId,
-                title: Text(_botPickerLabel(bot)),
+                title: Text(_botPickerLabel(bot, bots)),
                 onTap: () => Navigator.pop(context, bot['id']?.toString()),
               ).withTidePress,
           ],
@@ -299,13 +280,15 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
       ),
     ],
   );
-
-  String _botPickerLabel(Map<String, dynamic> bot) {
+  String _botPickerLabel(
+    Map<String, dynamic> bot,
+    List<Map<String, dynamic>> bots,
+  ) {
     String nameOf(Map<String, dynamic> entry) =>
         entry['name']?.toString() ?? '未命名机器人';
     final name = nameOf(bot);
     final id = bot['id']?.toString() ?? '';
-    final isDuplicate = _bots.any(
+    final isDuplicate = bots.any(
       (entry) => entry['id']?.toString() != id && nameOf(entry) == name,
     );
     return isDuplicate && id.isNotEmpty ? '$name · $id' : name;
@@ -319,127 +302,74 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
     required void Function(bool) update,
   }) {
     final theme = TideTheme.of(context);
-    return FrostCard(
-      padding: const EdgeInsets.all(16),
-      child: SwitchListTile.adaptive(
-        contentPadding: EdgeInsets.zero,
-        title: Text(
-          title,
-          style: TextStyle(fontFamily: 'TideFont', color: theme.textStrong),
-        ),
-        subtitle: Text(
-          description,
-          style: TextStyle(
-            fontFamily: 'TideFont',
-            color: theme.textWeak,
-            fontSize: 12,
-          ),
-        ),
-        value: value,
-        activeThumbColor: theme.primary,
-        onChanged: (enabled) async {
-          await DBManager().setKV(setting, '$enabled');
-          if (mounted) update(enabled);
-        },
+    return SwitchListTile.adaptive(
+      contentPadding: EdgeInsets.zero,
+      title: Text(
+        title,
+        style: TextStyle(fontFamily: 'TideFont', color: theme.onGlassStrong),
       ),
+      subtitle: TideSettingsDescription(description),
+      value: value,
+      onChanged: (enabled) async {
+        await DBManager().setKV(setting, '$enabled');
+        if (mounted) update(enabled);
+      },
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = TideTheme.of(context);
     return TideBackground(
       child: TideIslandScaffold(
         header: tidePageHeader(context, title: '高级设置'),
         body: (topInset) => ListView(
           padding: EdgeInsets.fromLTRB(16, topInset + 8, 16, 28),
           children: [
-            FrostCard(
-              padding: const EdgeInsets.all(16),
+            const TideSettingsSectionHeader('媒体压缩'),
+            TideSettingsGroup(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              dividerInset: 0,
+              rows: [
+                _settingToggle(
+                  title: '自动压缩画质',
+                  description: '图片压缩为最高 1080p 的 JPEG，动图保持原样。',
+                  value: _imageCompression,
+                  setting: 'image_compression_enabled',
+                  update: (value) => setState(() => _imageCompression = value),
+                ),
+                _settingToggle(
+                  title: '音频自动压缩',
+                  description: '后台压缩为 M4A / AAC（64/96 kbps）。',
+                  value: _audioCompression,
+                  setting: 'audio_compression_enabled',
+                  update: (value) => setState(() => _audioCompression = value),
+                ),
+                _settingToggle(
+                  title: '视频自动压缩',
+                  description: '发送后将视频压缩为最高 1080p、30 帧的 MP4。',
+                  value: _videoCompression,
+                  setting: 'video_compression_enabled',
+                  update: (value) => setState(() => _videoCompression = value),
+                ),
+              ],
+            ),
+            const TideSettingsSectionHeader('交互反馈'),
+            TideSettingsSurface(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
               child: SwitchListTile.adaptive(
                 contentPadding: EdgeInsets.zero,
-                title: Text(
-                  '自动压缩画质',
-                  style: TextStyle(
-                    fontFamily: 'TideFont',
-                    color: theme.textStrong,
-                  ),
-                ),
-                subtitle: Text(
-                  '默认开启，收发图片保存后自动压缩为最高 1080p 的 JPEG，节省本地空间；小图不放大，动图保留。关闭后保留原图。',
-                  style: TextStyle(
-                    fontFamily: 'TideFont',
-                    color: theme.textWeak,
-                    fontSize: 12,
-                  ),
-                ),
-                value: _imageCompression,
-                activeThumbColor: theme.primary,
+                title: const Text('触感反馈'),
+                subtitle: const TideSettingsDescription('点击按钮和卡片时轻微震动。'),
+                value: _haptics,
                 onChanged: (value) async {
-                  await DBManager().setKV(
-                    'image_compression_enabled',
-                    '$value',
-                  );
-                  if (mounted) setState(() => _imageCompression = value);
+                  await TideHaptics.setEnabled(value);
+                  if (mounted) setState(() => _haptics = value);
+                  if (value) TideHaptics.tap();
                 },
               ),
             ),
-            const SizedBox(height: 12),
-            _settingToggle(
-              title: '音频自动压缩',
-              description:
-                  '默认开启，语音和音频先发送，再后台转为 M4A / AAC 保存；单声道最高 64 kbps，双声道最高 96 kbps。机器人音频同样处理。',
-              value: _audioCompression,
-              setting: 'audio_compression_enabled',
-              update: (value) => setState(() => _audioCompression = value),
-            ),
-            const SizedBox(height: 12),
-            _settingToggle(
-              title: '视频自动压缩',
-              description:
-                  '默认开启，视频先发送，再后台转为 MP4 保存；最高 1080p、30 帧，保持比例，小视频不放大。机器人视频同样处理。',
-              value: _videoCompression,
-              setting: 'video_compression_enabled',
-              update: (value) => setState(() => _videoCompression = value),
-            ),
-            const SizedBox(height: 12),
-            FrostCard(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '触感反馈',
-                    style: TextStyle(
-                      fontFamily: 'TideFont',
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                      color: theme.textStrong,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '开启后，使用 SkyTide 的按钮和卡片时会有轻微震动。',
-                    style: TextStyle(
-                      fontFamily: 'TideFont',
-                      color: theme.textWeak,
-                      fontSize: 13,
-                    ),
-                  ),
-                  Switch.adaptive(
-                    value: _haptics,
-                    activeThumbColor: theme.primary,
-                    onChanged: (value) async {
-                      await TideHaptics.setEnabled(value);
-                      if (mounted) setState(() => _haptics = value);
-                      if (value) TideHaptics.tap();
-                    },
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-            FrostCard(
+            const TideSettingsSectionHeader('设备感知'),
+            TideSettingsSurface(
               padding: const EdgeInsets.all(16),
               child: Column(
                 children: [
@@ -449,9 +379,8 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
                       '额外信息感知',
                       style: TextStyle(fontFamily: 'TideFont'),
                     ),
-                    subtitle: const Text(
-                      '仅在你绑定机器人并授予所需权限后，按需提供设备状态。',
-                      style: TextStyle(fontFamily: 'TideFont'),
+                    subtitle: const TideSettingsDescription(
+                      '向已绑定机器人提供授权的设备状态。',
                     ),
                     value: _extraContext,
                     onChanged: (value) => _setProtectedToggle(
@@ -500,7 +429,7 @@ class LogHistoryPage extends StatelessWidget {
                   '暂无已保存日志',
                   style: TextStyle(
                     fontFamily: 'TideFont',
-                    color: theme.textFaint,
+                    color: theme.onBackgroundWeak,
                   ),
                 ),
               );
@@ -545,7 +474,7 @@ class LogHistoryPage extends StatelessWidget {
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                   fontFamily: 'TideFont',
-                                  color: theme.textStrong,
+                                  color: theme.onGlassStrong,
                                 ),
                               ),
                             ],

@@ -1,8 +1,10 @@
-import 'tide_appearance_surface.dart';
 import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
+import 'tide_appearance_surface.dart';
 import 'tide_button_feedback.dart';
+import 'tide_satin_glass.dart';
 import 'theme.dart';
 
 /// Supplies the trigger geometry and receives the closing animation's recoil.
@@ -46,7 +48,7 @@ class _TidePopoverRoute<T> extends RawDialogRoute<T> {
       Duration(milliseconds: math.min(140, transitionDuration.inMilliseconds));
 }
 
-/// SkyTide compact popovers: solid surface, 24px corners, subtle outline,
+/// SkyTide compact popovers: frosted over live wallpaper, 24px corners,
 /// no dimming, 8px anchor gap, automatic safe-area/keyboard avoidance.
 /// Menus default to 164px wide and 50px rows. Use the trigger's own context.
 Future<T?> showTidePopover<T>({
@@ -89,6 +91,41 @@ Future<T?> showTidePopover<T>({
           final t = opening
               ? const Cubic(0.2, 0.9, 0.3, 1.12).transform(animation.value)
               : Curves.easeInCubic.transform(animation.value);
+          final opacity =
+              ((opening ? animation.value / .18 : animation.value / .55)).clamp(
+                0.0,
+                1.0,
+              );
+          final theme = TideTheme.of(context);
+          final frost = theme.useLiquidGlass && !media.highContrast;
+          final corners = BorderRadius.circular(radius);
+          final customFill =
+              tideAppearanceFill(context, 'dialog.popover') ?? backgroundColor;
+          final panel = Opacity(
+            opacity: opacity,
+            child: Material(
+              color: frost ? Colors.transparent : customFill ?? theme.surface,
+              clipBehavior: Clip.antiAlias,
+              shape: RoundedRectangleBorder(
+                borderRadius: corners,
+                side: BorderSide(
+                  color: frost
+                      ? TideSatinGlassBackdrop.rimColor(theme.isDark)
+                      : theme.textStrong.withValues(alpha: .08),
+                ),
+              ),
+              child: tideAppearanceSurface(
+                context,
+                'dialog.popover',
+                SingleChildScrollView(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: child,
+                ),
+                radius: corners,
+                paintFill: false,
+              ),
+            ),
+          );
           return CustomSingleChildLayout(
             delegate: TidePopoverLayout(
               anchor: anchor,
@@ -98,38 +135,25 @@ Future<T?> showTidePopover<T>({
               alignRight: alignRight,
               progress: t,
             ),
-            child: Opacity(
-              opacity: opening
-                  ? (animation.value / .18).clamp(0, 1)
-                  : (animation.value / .55).clamp(0, 1),
-              child: Transform.scale(
-                scale: 0.08 + 0.92 * t,
-                child: Material(
-                  color:
-                      tideAppearanceFill(context, 'dialog.popover') ??
-                      backgroundColor ??
-                      TideTheme.of(context).surface,
-                  clipBehavior: Clip.antiAlias,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(radius),
-                    side: BorderSide(
-                      color: TideTheme.of(
-                        context,
-                      ).textStrong.withValues(alpha: 0.08),
-                    ),
-                  ),
-                  child: tideAppearanceSurface(
-                    context,
-                    'dialog.popover',
-                    SingleChildScrollView(
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      child: child,
-                    ),
-                    radius: BorderRadius.circular(radius),
-                    paintFill: false,
-                  ),
-                ),
-              ),
+            child: Transform.scale(
+              scale: 0.08 + 0.92 * t,
+              child: frost
+                  ? Stack(
+                      fit: StackFit.passthrough,
+                      children: [
+                        if (opacity > 0)
+                          Positioned.fill(
+                            child: TideSatinGlassBackdrop(
+                              radius: corners,
+                              tint: customFill,
+                              dark: theme.isDark,
+                              visibility: opacity,
+                            ),
+                          ),
+                        panel,
+                      ],
+                    )
+                  : panel,
             ),
           );
         },

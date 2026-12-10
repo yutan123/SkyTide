@@ -1,4 +1,4 @@
-name: Build Android APK
+name: Build Android APKs
 
 on:
   workflow_dispatch:
@@ -19,10 +19,20 @@ permissions:
 
 jobs:
   build-release:
-    name: Android APK 构建
+    name: Android APK 构建 (${{ matrix.abi }})
     if: github.repository == 'yutan123/SkyTide-Dev' || github.repository == 'yutan123/SkyTide'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - abi: arm64-v8a
+            platform: android-arm64
+          - abi: armeabi-v7a
+            platform: android-arm
+          - abi: x86_64
+            platform: android-x64
     env:
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
       ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -40,6 +50,13 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
+          cache-dependency-path: |
+            android/**/*.gradle*
+            android/gradle/wrapper/gradle-wrapper.properties
+            android/gradle.properties
+            pubspec.lock
+            .github/workflows/build.yml
 
       - name: 配置 Flutter 3.44.8
         uses: subosito/flutter-action@v2
@@ -99,31 +116,77 @@ jobs:
           test/platform_editor_form_test.dart
           test/message_delivery_test.dart
           test/video_input_test.dart
+          test/ota_release_test.dart
+          test/ota_route_probe_test.dart
+          test/ota_update_progress_test.dart
 
       - name: 配置 Flutter Gradle 插件依赖仓库
         run: |
           GRADLE_INIT_DIR="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
           mkdir -p "$GRADLE_INIT_DIR"
-          cat > "$GRADLE_INIT_DIR/skytide-flutter-repositories.gradle" <<'GRADLE'
-          gradle.beforeSettings { settings ->
-              if (settings.settingsDir.toPath().endsWith('packages/flutter_tools/gradle')) {
-                  // The included Flutter build resolves plugin dependencies independently.
-                  settings.pluginManagement.repositories {
-                      mavenCentral()
-                      gradlePluginPortal()
-                  }
-              }
-          }
-          GRADLE
+          cp android/gradle/ci-maven-central.init.gradle "$GRADLE_INIT_DIR/skytide-flutter-repositories.gradle"
       - name: 编译已签名 Release APK
-        run: flutter build apk --release --no-pub
-
-      - name: 验证 APK 签名
+        env:
+          SKYTIDE_RELEASE_ABI: ${{ matrix.abi }}
+          FLUTTER_TARGET_PLATFORM: ${{ matrix.platform }}
         run: |
-          APKSIGNER="$(find "${ANDROID_HOME}" -path '*/build-tools/*/apksigner' -type f | sort -V | tail -n 1)"
+          set -euo pipefail
+          # The mirror has an independent hostname; the Plugin Portal alone does
+          # not help because it redirects Central dependencies to the origin.
+          MIRROR_URL=https://maven-central.storage-download.googleapis.com/maven2/
+          CENTRAL_URL=https://repo.maven.apache.org/maven2/
+          build_apk() {
+            # Use the explicit Gradle ABI filter without Flutter overriding it.
+            env "SKYTIDE_CI_MAVEN_CENTRAL_URL=$1" 'ORG_GRADLE_PROJECT_disable-abi-filtering=true' \
+              flutter build apk --release --no-pub --target-platform="$FLUTTER_TARGET_PLATFORM"
+          }
+          BUILD_LOG="$RUNNER_TEMP/skytide-apk-build.log"
+          if build_apk "$MIRROR_URL" 2>&1 | tee "$BUILD_LOG"; then
+            exit 0
+          else
+            build_status=$?
+          fi
+          # Switch endpoints once on a repository throttling or temporary HTTP error.
+          # Do not retry compiler/signing failures or permanent dependency errors.
+          if ! grep -Eq '(maven-central\.storage-download\.googleapis\.com|repo\.maven\.apache\.org)/.*status code (429|50[0-4])([^0-9]|$)' "$BUILD_LOG"; then
+            exit "$build_status"
+          fi
+          echo "::warning::Maven Central dependency download returned a temporary HTTP error; retrying once via the official endpoint."
+          build_apk "$CENTRAL_URL"
+
+      - name: 验证签名、版本号和原生库
+        env:
+          SKYTIDE_RELEASE_ABI: ${{ matrix.abi }}
+        run: |
+          set -euo pipefail
+          BUILD_TOOLS="${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools/36.0.0"
           APK="build/app/outputs/flutter-apk/app-release.apk"
           test -s "$APK" || { echo "::error::未生成 Release APK"; exit 1; }
-          "$APKSIGNER" verify --verbose "$APK"
+          "$BUILD_TOOLS/apksigner" verify --verbose "$APK"
+          "$BUILD_TOOLS/aapt2" dump badging "$APK" > "$RUNNER_TEMP/apk-badging.txt"
+          VERSION_CODE="$(sed -n 's/^flutter\.versionCode=\([0-9][0-9]*\)$/\1/p' android/local.properties)"
+          test -n "$VERSION_CODE"
+          grep -F "versionCode='$VERSION_CODE'" "$RUNNER_TEMP/apk-badging.txt"
+          python3 - "$APK" "$SKYTIDE_RELEASE_ABI" <<'PY'
+          import sys
+          import zipfile
+
+          apk, abi = sys.argv[1:]
+          with zipfile.ZipFile(apk) as archive:
+              libraries = {
+                  path for path in archive.namelist()
+                  if path.startswith("lib/") and path.endswith(".so")
+              }
+          abis = {path.split("/")[1] for path in libraries}
+          if abis != {abi}:
+              sys.exit(f"Expected only {abi} native libraries, found {sorted(abis)}")
+          required = {"libapp.so", "libflutter.so", "libffmpegkit.so"}
+          missing = required - {path.rsplit("/", 1)[-1] for path in libraries}
+          if missing:
+              sys.exit(f"Missing native libraries for {abi}: {sorted(missing)}")
+          PY
+          mkdir -p build/release-apks
+          cp "$APK" "build/release-apks/SkyTide-$SKYTIDE_RELEASE_ABI.apk"
 
       - name: 清理临时签名文件
         if: always()
@@ -132,6 +195,6 @@ jobs:
       - name: 上传已验证的 APK
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ github.repository == 'yutan123/SkyTide-Dev' && 'SkyTide-Dev-APK' || 'Android-Release-APK' }}
-          path: build/app/outputs/flutter-apk/app-release.apk
+          name: ${{ github.repository == 'yutan123/SkyTide-Dev' && 'SkyTide-Dev' || 'SkyTide' }}-${{ matrix.abi }}
+          path: build/release-apks/SkyTide-${{ matrix.abi }}.apk
           if-no-files-found: error

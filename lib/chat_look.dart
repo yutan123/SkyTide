@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
+import 'tide_glass_tuning.dart';
+
 enum ChatLookPart {
   bubble('气泡', Icons.chat_bubble_outline),
   text('文字', Icons.text_fields_rounded),
@@ -113,10 +115,15 @@ enum ChatLookMaterial {
   inherit('默认'),
   solid('实色'),
   frost('毛玻璃'),
+  satin('磨砂玻璃'),
   liquid('液态玻璃');
 
   const ChatLookMaterial(this.label);
   final String label;
+
+  bool get isFloatingHeader => this == frost || this == satin || this == liquid;
+
+  bool get hasFloatingHeaderDefaults => this == liquid || this == satin;
 }
 
 enum ChatLookStyle {
@@ -166,15 +173,16 @@ class ChatLook {
   final Map<String, Object> _values;
 
   bool get isDefault => _values.isEmpty;
-  bool affects(ChatLookPart part) =>
-      _values.keys.any((key) => key.startsWith('${part.name}.'));
+  bool affects(ChatLookPart part) => _values.keys.any(
+    (key) => key.startsWith('${part.name}.') && key != _key(part, 'glass'),
+  );
   static String _key(ChatLookPart part, String key) => '${part.name}.$key';
   double? metric(ChatLookMetric field) =>
       _values[_key(field.part, field.name)] as double?;
   double size(ChatLookMetric field, [double? fallback]) =>
       metric(field) ??
       fallback ??
-      (material(ChatLookPart.header) == ChatLookMaterial.liquid
+      (material(ChatLookPart.header).hasFloatingHeaderDefaults
           ? switch (field) {
               ChatLookMetric.headerRadius => 22,
               ChatLookMetric.headerInset => 8,
@@ -188,6 +196,8 @@ class ChatLook {
 
   ChatLookMaterial material(ChatLookPart part) => ChatLookMaterial.values
       .byName(_values[_key(part, 'material')] as String? ?? 'inherit');
+  TideGlassTuning? glassTuning(ChatLookPart part) =>
+      _values[_key(part, 'glass')] as TideGlassTuning?;
   ChatLookStyle style(ChatLookPart part) => ChatLookStyle.values.byName(
     _values[_key(part, 'style')] as String? ?? 'inherit',
   );
@@ -231,6 +241,10 @@ class ChatLook {
         ? null
         : value.name,
   );
+  ChatLook withGlassTuning(ChatLookPart part, TideGlassTuning? value) =>
+      part.supportsMaterial
+      ? _with(_key(part, 'glass'), value?.copyWith())
+      : this;
   ChatLook withStyle(ChatLookPart part, ChatLookStyle value) => _with(
     _key(part, 'style'),
     !part.styles.contains(value) || value == ChatLookStyle.inherit
@@ -256,7 +270,11 @@ class ChatLook {
   );
 
   String encode() => jsonEncode({
-    for (final key in _values.keys.toList()..sort()) key: _values[key],
+    for (final key in _values.keys.toList()..sort())
+      key: switch (_values[key]) {
+        TideGlassTuning tuning => tuning.toJson(),
+        final value => value,
+      },
   });
 
   static ChatLook decode(String? raw) {
@@ -280,6 +298,13 @@ class ChatLook {
       for (final part in ChatLookPart.values.where(
         (p) => p != ChatLookPart.text,
       )) {
+        final glass = data[_key(part, 'glass')];
+        if (glass is Map<String, dynamic>) {
+          result = result.withGlassTuning(
+            part,
+            TideGlassTuning.fromJson(glass),
+          );
+        }
         for (final material in ChatLookMaterial.values) {
           if (material.name == data[_key(part, 'material')]) {
             result = result.withMaterial(part, material);

@@ -160,7 +160,10 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(_loadError!, style: TextStyle(color: theme.textWeak)),
+                  Text(
+                    _loadError!,
+                    style: TextStyle(color: theme.onBackgroundWeak),
+                  ),
                   const SizedBox(height: 12),
                   TextButton.icon(
                     style: TextButton.styleFrom(foregroundColor: theme.primary),
@@ -173,7 +176,10 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
             )
           : _bots.isEmpty
           ? Center(
-              child: Text('暂无机器人', style: TextStyle(color: theme.textWeak)),
+              child: Text(
+                '暂无机器人',
+                style: TextStyle(color: theme.onBackgroundWeak),
+              ),
             )
           : ListView.builder(
               padding: EdgeInsets.fromLTRB(16, topInset + 12, 16, 120),
@@ -187,7 +193,7 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
                         Text(
                           '选择机器人',
                           style: TextStyle(
-                            color: theme.textWeak,
+                            color: theme.onBackgroundWeak,
                             fontFamily: 'TideFont',
                           ),
                         ),
@@ -195,7 +201,7 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
                         Text(
                           '${_selected.length} 个已选',
                           style: TextStyle(
-                            color: theme.textFaint,
+                            color: theme.onBackgroundFaint,
                             fontFamily: 'TideFont',
                           ),
                         ),
@@ -236,7 +242,7 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
                               fit: BoxFit.cover,
                               errorBuilder: (_, __, ___) => Icon(
                                 Icons.broken_image_outlined,
-                                color: theme.textWeak,
+                                color: theme.onGlassWeak,
                               ),
                             ),
                           ),
